@@ -177,6 +177,22 @@ Then:
 
 `/health/ready` returning 503 while Ollama is still starting is correct behaviour, not a bug.
 
+### Your first request
+
+```powershell
+./scripts/demo.ps1 -Demo Health   # is the stack up?
+./scripts/demo.ps1 -Demo Order    # ask about a real order
+./scripts/demo.ps1 -Demo Tenant   # see tenant isolation
+./scripts/demo.ps1 -Demo Rbac     # see separation of duties
+./scripts/demo.ps1 -Demo All      # all of the above
+```
+
+`-Demo Order` asks *"What is the status of order ORD-1001?"*. The model has no order data of its
+own, so it has to call `get_order_status`, which queries PostgreSQL. The answer comes back with
+the real carrier, tracking number and line items.
+
+Or drive it by hand:
+
 ### Get a token
 
 Every endpoint except health requires authentication — there is no development bypass, because a bypass means local runs exercise different code from production. Local development signs its own tokens through the same pipeline an Entra ID deployment uses.

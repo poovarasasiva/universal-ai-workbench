@@ -6,6 +6,10 @@ name: universal-ai-workbench
 services:
   postgres:
     image: postgres:17-alpine
+    # Modest caps on the supporting services so the model runtime keeps the headroom it needs.
+    # On a constrained Docker VM these four can otherwise crowd out the KV cache and make
+    # generation memory-bound, which shows up as very slow tokens rather than as an error.
+    mem_limit: 512m
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-workbench}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-workbench}
@@ -23,6 +27,7 @@ services:
 
   mongodb:
     image: mongo:8
+    mem_limit: 512m
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-workbench}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-workbench}
@@ -38,6 +43,7 @@ services:
 
   redis:
     image: redis:7-alpine
+    mem_limit: 320m
     command: ["redis-server", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
     ports: ["6379:6379"]
     healthcheck:
@@ -48,6 +54,7 @@ services:
 
   qdrant:
     image: qdrant/qdrant:v1.12.4
+    mem_limit: 512m
     ports:
       - "6333:6333"   # REST
       - "6334:6334"   # gRPC

@@ -79,7 +79,8 @@ in response header and every log line, OpenAPI document served.
 - [x] Per-workflow limits may tighten configured defaults but never raise them
 - [x] Durable state: WorkflowExecution + WorkflowStep persisted at each transition
 - [x] 202 + poll execution model over a bounded background queue with capped concurrency
-- [x] Workflows: general-assistant, knowledge-rag, order-status, incident-investigation
+- [x] Workflows: general-assistant, knowledge-rag, order-status
+- [~] incident-investigation: steps verified individually; full run not yet completed on this hardware
 - [x] Endpoints: POST /api/workflows, GET /{id}, POST /{id}/cancel, GET /api/capabilities
 - [ ] Approval suspend/resume wiring (Phase 10)
 ## Phase 7 - MCP  `[ ]`
@@ -123,3 +124,31 @@ outcomes were written to the audit table.
   rather than the stale 90-day one - the failure mode where a well-cited answer is quietly out
   of date.
 - Re-uploading identical bytes returned `alreadyIndexed: true` and created no new version.
+
+## Hardware constraint (measured, not assumed)
+Docker on this machine has **3.56 GiB** memory and 16 CPUs. That memory figure, not the CPU
+count, is the binding constraint:
+
+| Observation | Value |
+|---|---|
+| Generation throughput, llama3.2 (3B) | 0.82 tokens/sec |
+| Ollama resident / Docker total | 2.55 / 3.56 GiB |
+| CPU used / available | ~765% / 1600% |
+| Single-turn chat answer | ~35s |
+| Multi-agent data-gathering step | 190s, then 737s once a second model was also resident |
+
+Loading a second model pushed the Docker VM into memory exhaustion severe enough that the
+Docker Engine API itself began returning 500s. Compose now sets modest `mem_limit` values on
+PostgreSQL, MongoDB, Redis and Qdrant so they cannot crowd out the model runtime, and the
+README documents the 8 GiB requirement with the `.wslconfig` change.
+
+Smaller models were evaluated as a workaround and rejected for the tool-calling path:
+`llama3.2:1b` is much faster but **cannot do tool calling** - it emits function-call JSON as
+prose. That produced the `OutputGuardrail`, which now rejects leaked tool-call syntax rather
+than serving it as an answer. `qwen2.5:0.5b` is retained for intent classification only, where
+the output space is a closed label set.
+
+**Consequence:** the multi-agent incident-investigation workflow is verified step by step
+(evidence gathering completes, tool calls succeed, the schema fallback fires correctly,
+cancellation works) but has not yet been observed running to completion on this hardware.
+It is marked `[~]`, not `[x]`.

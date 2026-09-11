@@ -2,6 +2,8 @@ using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using UniversalAIWorkbench.Application.Configuration;
 using UniversalAIWorkbench.Domain.Common;
 
 namespace UniversalAIWorkbench.AI.Structured;
@@ -20,9 +22,15 @@ namespace UniversalAIWorkbench.AI.Structured;
 /// </summary>
 public sealed class StructuredOutputService
 {
+    private readonly IOptionsMonitor<AiOptions> _aiOptions;
     private readonly ILogger<StructuredOutputService> _logger;
 
-    public StructuredOutputService(ILogger<StructuredOutputService> logger) => _logger = logger;
+    public StructuredOutputService(
+        IOptionsMonitor<AiOptions> aiOptions, ILogger<StructuredOutputService> logger)
+    {
+        _aiOptions = aiOptions;
+        _logger = logger;
+    }
 
     public async Task<Result<T>> GenerateAsync<T>(
         IChatClient client,
@@ -31,6 +39,7 @@ public sealed class StructuredOutputService
         ChatOptions? options = null)
         where T : class
     {
+        options = ApplyDefaults(options);
         var conversation = messages.ToList();
 
         var first = await TryOnceAsync<T>(client, conversation, options, cancellationToken)
@@ -67,6 +76,37 @@ public sealed class StructuredOutputService
         }
 
         return repaired;
+    }
+
+    /// <summary>
+    /// Applies the configured output ceiling and a low temperature to every structured call.
+    ///
+    /// An unbounded structured response is a real risk, not a theoretical one: a model that starts
+    /// enumerating evidence has no natural stopping point, and the cost and latency of that scale
+    /// with however much it decides to produce. Bounding it makes a runaway generation a truncated
+    /// response that fails validation - a clean, fast failure - rather than a request that simply
+    /// does not come back.
+    ///
+    /// Temperature is pinned low because sampling variety has no value when the goal is to conform
+    /// to a fixed schema; it only increases the chance of malformed output.
+    /// </summary>
+    private ChatOptions ApplyDefaults(ChatOptions? options)
+    {
+        var configured = _aiOptions.CurrentValue;
+
+        if (options is null)
+        {
+            return new ChatOptions
+            {
+                MaxOutputTokens = configured.MaxOutputTokens,
+                Temperature = 0.1f
+            };
+        }
+
+        options.MaxOutputTokens ??= configured.MaxOutputTokens;
+        options.Temperature ??= 0.1f;
+
+        return options;
     }
 
     private async Task<Result<T>> TryOnceAsync<T>(

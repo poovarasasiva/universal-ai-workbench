@@ -65,15 +65,20 @@ public sealed class ChatService
 
         stopwatch.Stop();
 
-        var answer = response.Text;
-        if (string.IsNullOrWhiteSpace(answer))
+        // Checked before anything is returned: an empty completion is a dependency failure rather
+        // than an answer, and leaked tool-call syntax means the model cannot do what was asked of
+        // it. Neither should reach a user dressed as a response.
+        var validated = OutputGuardrail.Validate(response.Text);
+        if (!validated.IsSuccess)
         {
-            // An empty completion is a dependency failure, not an answer. Returning it as one would
-            // present silence to the user as though the model had considered the question.
-            _logger.LogWarning("Model {ModelId} returned an empty completion.", _router.ResolveModelId(role));
-            return Result<ChatResult>.Failure(
-                Error.Dependency("chat.empty_completion", "The model returned no content. Please retry."));
+            _logger.LogWarning(
+                "Model {ModelId} produced unusable output: {Code}.",
+                _router.ResolveModelId(role), validated.Error!.Code);
+
+            return Result<ChatResult>.Failure(validated.Error!);
         }
+
+        var answer = validated.Value;
 
         return Result<ChatResult>.Success(new ChatResult
         {

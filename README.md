@@ -76,6 +76,37 @@ A modular monolith ([ADR-001](docs/architecture-decisions/ADR-001-modular-monoli
 
 Prerequisites: .NET 10 SDK, Docker Desktop, Node 20+ (frontend only).
 
+### Give Docker enough memory first
+
+This matters more than CPU count, and getting it wrong looks like a performance mystery rather than an error.
+
+**Allow Docker at least 8 GiB.** The chat model alone occupies ~2.6 GiB resident, and it needs headroom beyond that for its KV cache, alongside PostgreSQL, MongoDB, Redis and Qdrant.
+
+Measured on a machine with 16 CPUs but only 3.56 GiB allotted to Docker: generation ran at **0.82 tokens/sec** while Ollama used 2.55 of 3.56 GiB. CPU sat at ~765% of a possible 1600% — the bottleneck was memory, not compute. A single-turn answer took ~35s and a multi-agent workflow step took over 12 minutes.
+
+On Windows, Docker Desktop uses WSL2, so set it in `%UserProfile%\.wslconfig`:
+
+```ini
+[wsl2]
+memory=10GB
+processors=8
+```
+
+Then `wsl --shutdown` and restart Docker Desktop. On macOS and Linux, raise the memory limit in Docker Desktop's Resources settings.
+
+Check what you actually have:
+
+```bash
+docker info --format '{{.MemTotal}} {{.NCPU}}'
+```
+
+If you cannot spare the memory, use smaller models — the platform routes by role, so this is configuration only:
+
+```bash
+AI__Models__Chat=llama3.2:1b
+AI__Models__Reasoning=llama3.2:1b
+```
+
 ```powershell
 # Windows
 Copy-Item .env.example .env

@@ -76,7 +76,13 @@ public static class CallerContextResolver
             Permissions.IncidentRead,
             Permissions.DocumentRead,
             Permissions.DocumentWrite,
-            Permissions.KnowledgeRead
+            Permissions.KnowledgeRead,
+            // Write and elevated grants are included so the approval flow is demonstrable locally.
+            // They are separate permissions on purpose: holding order.write alone is not enough to
+            // perform a high-risk write, and highrisk.execute is also what gates deciding an
+            // approval - someone who could not perform an action must not be able to authorise it.
+            Permissions.OrderWrite,
+            Permissions.HighRiskExecute
         }
     };
 }

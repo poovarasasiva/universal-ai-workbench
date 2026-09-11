@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using UniversalAIWorkbench.Application.Approvals;
 using UniversalAIWorkbench.Application.Audit;
 using UniversalAIWorkbench.Application.Capabilities;
 using UniversalAIWorkbench.Application.Capabilities.Business;
@@ -42,6 +43,15 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<ICapability, GetCustomer>();
         services.AddScoped<ICapability, SearchCustomers>();
         services.AddScoped<ICapability, SearchIncidents>();
+        services.AddScoped<ICapability, CancelOrder>();
+        services.AddScoped<IOrderWriteStore, OrderWriteStore>();
+
+        // One implementation serves both ports: the gate the invoker consults, and the service the
+        // API uses. They are separate interfaces because they have different callers and different
+        // permissions, but splitting the storage would mean two views of one decision.
+        services.AddScoped<Approvals.ApprovalStore>();
+        services.AddScoped<IApprovalGate>(sp => sp.GetRequiredService<Approvals.ApprovalStore>());
+        services.AddScoped<IApprovalService>(sp => sp.GetRequiredService<Approvals.ApprovalStore>());
         services.AddScoped<IIncidentReadStore, IncidentReadStore>();
         services.AddScoped<IWorkflowStateStore, WorkflowStateStore>();
 

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using UniversalAIWorkbench.Application.Approvals;
 using UniversalAIWorkbench.Application.Audit;
 using UniversalAIWorkbench.Application.Configuration;
 using UniversalAIWorkbench.Domain.Common;
@@ -27,6 +28,7 @@ public sealed record CapabilityInvocation(
 /// therefore displayed as an unverified claim, never as a justification the platform vouches for.
 /// </param>
 public sealed record ApprovalRequest(
+    Guid ApprovalId,
     string CapabilityName,
     string Rationale,
     JsonElement Arguments,
@@ -42,6 +44,7 @@ public sealed class CapabilityInvoker
 {
     private readonly CapabilityRegistry _registry;
     private readonly CapabilityAuthorizer _authorizer;
+    private readonly IApprovalGate _approvalGate;
     private readonly IAuditSink _audit;
     private readonly IOptionsMonitor<WorkflowOptions> _limits;
     private readonly ILogger<CapabilityInvoker> _logger;
@@ -49,12 +52,14 @@ public sealed class CapabilityInvoker
     public CapabilityInvoker(
         CapabilityRegistry registry,
         CapabilityAuthorizer authorizer,
+        IApprovalGate approvalGate,
         IAuditSink audit,
         IOptionsMonitor<WorkflowOptions> limits,
         ILogger<CapabilityInvoker> logger)
     {
         _registry = registry;
         _authorizer = authorizer;
+        _approvalGate = approvalGate;
         _audit = audit;
         _limits = limits;
         _logger = logger;
@@ -84,20 +89,45 @@ public sealed class CapabilityInvoker
             return Result<CapabilityInvocation>.Failure(authorization.Error!);
         }
 
-        if (authorization.Value == AuthorizationOutcome.ApprovalRequired && !context.ApprovalGranted)
-        {
-            await AuditAsync(caller, descriptor, context, "approval_required", null, cancellationToken);
+        ApprovalGrant? grant = null;
 
-            return Result<CapabilityInvocation>.Success(new CapabilityInvocation(
-                Output: null,
-                Approval: new ApprovalRequest(
-                    descriptor.Name,
-                    context.Rationale ?? "No rationale supplied.",
-                    arguments,
-                    descriptor.Risk,
-                    descriptor.Description),
-                DurationMs: 0,
-                Truncated: false));
+        if (authorization.Value == AuthorizationOutcome.ApprovalRequired)
+        {
+            // The hash is computed from the arguments about to be executed, and matched against an
+            // approval recorded for that exact hash. Approving one action therefore cannot
+            // authorise a different one - the check is on what will happen, not on what was asked.
+            var argumentsHash = ArgumentsHasher.Hash(arguments);
+
+            grant = context.WorkflowExecutionId is { } executionId
+                ? await _approvalGate
+                    .FindGrantAsync(executionId, descriptor.Name, argumentsHash, cancellationToken)
+                    .ConfigureAwait(false)
+                : null;
+
+            if (grant is null)
+            {
+                var approvalId = await RequestApprovalAsync(
+                    descriptor, arguments, argumentsHash, caller, context, cancellationToken)
+                    .ConfigureAwait(false);
+
+                await AuditAsync(caller, descriptor, context, "approval_required", null, cancellationToken);
+
+                return Result<CapabilityInvocation>.Success(new CapabilityInvocation(
+                    Output: null,
+                    Approval: new ApprovalRequest(
+                        approvalId,
+                        descriptor.Name,
+                        context.Rationale ?? "No rationale supplied.",
+                        arguments,
+                        descriptor.Risk,
+                        descriptor.Description),
+                    DurationMs: 0,
+                    Truncated: false));
+            }
+
+            _logger.LogInformation(
+                "Capability {Capability} proceeding under approval {ApprovalId} granted by {DecidedBy}.",
+                descriptor.Name, grant.ApprovalId, grant.DecidedBy);
         }
 
         // Every capability runs under its own timeout, linked to the caller token so a cancelled
@@ -122,6 +152,15 @@ public sealed class CapabilityInvoker
             }
 
             var (output, truncated) = BoundResult(result.Value, descriptor.Name);
+
+            // Consumed only after the effect has actually happened, so a single approval cannot
+            // authorise a second execution - which is what stops a retry from silently repeating
+            // a destructive action.
+            if (grant is not null)
+            {
+                await _approvalGate.ConsumeAsync(grant.ApprovalId, CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
 
             await AuditAsync(caller, descriptor, context, "succeeded", null, cancellationToken);
 
@@ -149,6 +188,42 @@ public sealed class CapabilityInvoker
             return Result<CapabilityInvocation>.Failure(Error.Dependency(
                 $"{descriptor.Name}.failed", $"'{descriptor.Name}' could not be completed."));
         }
+    }
+
+    /// <summary>
+    /// Records the pending approval, storing the canonical arguments alongside their hash.
+    ///
+    /// Both are persisted on purpose: the canonical form is what a human is shown and must be able
+    /// to read, and the hash is what the execution check matches. Storing only the hash would make
+    /// the approval unreviewable; storing only the arguments would make the match depend on
+    /// re-canonicalising identically at a later moment.
+    /// </summary>
+    private async Task<Guid> RequestApprovalAsync(
+        CapabilityDescriptor descriptor,
+        JsonElement arguments,
+        string argumentsHash,
+        CallerContext caller,
+        CapabilityInvocationContext context,
+        CancellationToken cancellationToken)
+    {
+        if (context.WorkflowExecutionId is not { } executionId)
+        {
+            // A capability needing approval cannot be invoked outside a workflow run, because
+            // there would be nothing durable to attach the decision to and nothing to resume.
+            throw new InvalidOperationException(
+                $"'{descriptor.Name}' requires approval and can only be invoked within a workflow run.");
+        }
+
+        return await _approvalGate.RequestAsync(
+            executionId,
+            caller,
+            descriptor.Name,
+            descriptor.Risk,
+            ArgumentsHasher.Canonicalise(arguments),
+            argumentsHash,
+            context.Rationale ?? "No rationale supplied.",
+            descriptor.Description,
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -203,11 +278,15 @@ public sealed class CapabilityInvoker
 }
 
 /// <param name="AllowedCapabilities">Workflow-declared allow-list; null means unrestricted by workflow.</param>
-/// <param name="ApprovalGranted">True only when a human has already approved this exact call.</param>
+/// <param name="WorkflowExecutionId">
+/// The run this call belongs to. Required for any capability that needs approval, because an
+/// approval is recorded against a specific run - there is deliberately no way to approve an action
+/// in the abstract.
+/// </param>
 /// <param name="Rationale">Model-stated reason, surfaced to the approver as an unverified claim.</param>
 public sealed record CapabilityInvocationContext(
     string? WorkflowId = null,
     IReadOnlySet<string>? AllowedCapabilities = null,
-    bool ApprovalGranted = false,
+    Guid? WorkflowExecutionId = null,
     string? Rationale = null,
     string? IdempotencyKey = null);

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using UniversalAIWorkbench.Application.Approvals;
 using UniversalAIWorkbench.Application.Audit;
 using UniversalAIWorkbench.Application.Capabilities;
 using UniversalAIWorkbench.Application.Configuration;
@@ -13,6 +14,8 @@ namespace UniversalAIWorkbench.UnitTests.Capabilities;
 
 public class CapabilityInvokerTests
 {
+    private static readonly Guid ExecutionId = Guid.Parse("01a09999-0000-7000-8000-000000000001");
+
     private static readonly CallerContext Caller = new()
     {
         TenantId = "acme",
@@ -63,16 +66,17 @@ public class CapabilityInvokerTests
     public async Task DoesNotExecute_WhenApprovalIsRequiredButNotYetGranted()
     {
         // The decisive property: a high-risk action returns an approval request and the handler
-        // has NOT run. The effect must not have happened by the time the user is asked.
+        // has NOT run. The effect must not have happened by the time a human is asked about it.
         var audit = new RecordingAuditSink();
         var capability = new StubCapability(RiskLevel.HighRiskWrite, Permissions.OrderWrite);
-        var invoker = Create(capability, audit);
+        var invoker = Create(capability, audit, gate: new FakeApprovalGate());
 
         var result = await invoker.InvokeAsync(
             capability.Descriptor.Name,
             Arguments(),
             Caller,
-            new CapabilityInvocationContext(Rationale: "The user asked me to."),
+            new CapabilityInvocationContext(
+                WorkflowExecutionId: ExecutionId, Rationale: "The user asked me to."),
             CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
@@ -84,20 +88,80 @@ public class CapabilityInvokerTests
     }
 
     [Fact]
-    public async Task Executes_WhenApprovalHasBeenGranted()
+    public async Task Executes_WhenApprovalHasBeenGrantedForTheseExactArguments()
     {
         var capability = new StubCapability(RiskLevel.HighRiskWrite, Permissions.OrderWrite);
-        var invoker = Create(capability, new RecordingAuditSink());
+        var gate = new FakeApprovalGate();
+        gate.Grant(ExecutionId, capability.Descriptor.Name, ArgumentsHasher.Hash(Arguments()));
+
+        var invoker = Create(capability, new RecordingAuditSink(), gate: gate);
 
         var result = await invoker.InvokeAsync(
             capability.Descriptor.Name,
             Arguments(),
             Caller,
-            new CapabilityInvocationContext(ApprovalGranted: true),
+            new CapabilityInvocationContext(WorkflowExecutionId: ExecutionId),
             CancellationToken.None);
 
         result.Value.RequiresApproval.Should().BeFalse();
         capability.Executed.Should().BeTrue();
+
+        // Consumed after the effect, so the same approval cannot authorise a second execution.
+        gate.Consumed.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task DoesNotExecute_WhenApprovalWasGrantedForDifferentArguments()
+    {
+        // The heart of the design. An approval for "cancel ORD-1005" must not authorise
+        // "cancel ORD-1001". Without the argument binding, an approval degrades into a general
+        // permission slip, and consent obtained for a harmless action would cover a damaging one.
+        var capability = new StubCapability(RiskLevel.HighRiskWrite, Permissions.OrderWrite);
+        var gate = new FakeApprovalGate();
+
+        var approved = JsonSerializer.Deserialize<JsonElement>(Json("ORD-1005"));
+        gate.Grant(ExecutionId, capability.Descriptor.Name, ArgumentsHasher.Hash(approved));
+
+        var invoker = Create(capability, new RecordingAuditSink(), gate: gate);
+        var substituted = JsonSerializer.Deserialize<JsonElement>(Json("ORD-1001"));
+
+        var result = await invoker.InvokeAsync(
+            capability.Descriptor.Name,
+            substituted,
+            Caller,
+            new CapabilityInvocationContext(WorkflowExecutionId: ExecutionId),
+            CancellationToken.None);
+
+        result.Value.RequiresApproval.Should().BeTrue();
+        capability.Executed.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task MatchesAnApproval_RegardlessOfPropertyOrder()
+    {
+        // Canonical hashing. The same logical arguments must match even when serialized in a
+        // different order, or an approval would fail against its own action for cosmetic reasons.
+        var capability = new StubCapability(RiskLevel.HighRiskWrite, Permissions.OrderWrite);
+        var gate = new FakeApprovalGate();
+
+        var approved = JsonSerializer.Deserialize<JsonElement>(
+            "{\"orderCode\":\"ORD-1005\",\"reason\":\"duplicate\"}");
+        gate.Grant(ExecutionId, capability.Descriptor.Name, ArgumentsHasher.Hash(approved));
+
+        var reordered = JsonSerializer.Deserialize<JsonElement>(
+            "{\"reason\":\"duplicate\",\"orderCode\":\"ORD-1005\"}");
+
+        var invoker = Create(capability, new RecordingAuditSink(), gate: gate);
+
+        var result = await invoker.InvokeAsync(
+            capability.Descriptor.Name,
+            reordered,
+            Caller,
+            new CapabilityInvocationContext(WorkflowExecutionId: ExecutionId),
+            CancellationToken.None);
+
+        capability.Executed.Should().BeTrue();
+        result.Value.RequiresApproval.Should().BeFalse();
     }
 
     [Fact]
@@ -148,7 +212,7 @@ public class CapabilityInvokerTests
         var capability = new ValidatingCapability();
         var invoker = Create(capability, new RecordingAuditSink());
 
-        var badArguments = JsonSerializer.Deserialize<JsonElement>("""{"orderCode":""}""");
+        var badArguments = JsonSerializer.Deserialize<JsonElement>("{\"orderCode\":\"\"}");
 
         var result = await invoker.InvokeAsync(
             capability.Descriptor.Name, badArguments, Caller, new CapabilityInvocationContext(), CancellationToken.None);
@@ -158,15 +222,58 @@ public class CapabilityInvokerTests
         capability.Executed.Should().BeFalse();
     }
 
+    private static string Json(string orderCode) => "{\"orderCode\":\"" + orderCode + "\"}";
+
     private static JsonElement Arguments() => JsonSerializer.Deserialize<JsonElement>("{}");
 
     private static CapabilityInvoker Create(
-        ICapability capability, IAuditSink audit, int maxToolResultBytes = 32_768) =>
+        ICapability capability,
+        IAuditSink audit,
+        int maxToolResultBytes = 32_768,
+        IApprovalGate? gate = null) =>
         new(new CapabilityRegistry([capability]),
             new CapabilityAuthorizer(new StaticOptionsMonitor<SecurityOptions>(new SecurityOptions())),
+            gate ?? new FakeApprovalGate(),
             audit,
             new StaticOptionsMonitor<WorkflowOptions>(new WorkflowOptions { MaxToolResultBytes = maxToolResultBytes }),
             NullLogger<CapabilityInvoker>.Instance);
+}
+
+/// <summary>In-memory approval gate, keyed exactly as the database-backed store keys grants.</summary>
+internal sealed class FakeApprovalGate : IApprovalGate
+{
+    private readonly HashSet<string> _grants = new(StringComparer.Ordinal);
+
+    public List<Guid> Consumed { get; } = [];
+
+    public void Grant(Guid executionId, string capabilityName, string argumentsHash) =>
+        _grants.Add(Key(executionId, capabilityName, argumentsHash));
+
+    public Task<ApprovalGrant?> FindGrantAsync(
+        Guid workflowExecutionId, string capabilityName, string argumentsHash, CancellationToken cancellationToken) =>
+        Task.FromResult(_grants.Contains(Key(workflowExecutionId, capabilityName, argumentsHash))
+            ? new ApprovalGrant(Guid.CreateVersion7(), "approver", DateTimeOffset.UtcNow)
+            : null);
+
+    public Task<Guid> RequestAsync(
+        Guid workflowExecutionId,
+        CallerContext caller,
+        string capabilityName,
+        RiskLevel risk,
+        string arguments,
+        string argumentsHash,
+        string rationale,
+        string expectedEffect,
+        CancellationToken cancellationToken) => Task.FromResult(Guid.CreateVersion7());
+
+    public Task ConsumeAsync(Guid approvalId, CancellationToken cancellationToken)
+    {
+        Consumed.Add(approvalId);
+        return Task.CompletedTask;
+    }
+
+    private static string Key(Guid executionId, string capabilityName, string argumentsHash) =>
+        $"{executionId:N}|{capabilityName}|{argumentsHash}";
 }
 
 internal sealed class RecordingAuditSink : IAuditSink
@@ -192,7 +299,7 @@ internal sealed class StubCapability : ICapability
         {
             Name = "stub_capability",
             Description = "Stub.",
-            InputSchema = JsonSerializer.Deserialize<JsonElement>("""{"type":"object","properties":{}}"""),
+            InputSchema = JsonSerializer.Deserialize<JsonElement>("{\"type\":\"object\",\"properties\":{}}"),
             Risk = risk,
             RequiredPermission = permission
         };
@@ -222,7 +329,7 @@ internal sealed class SlowCapability : ICapability
         {
             Name = "slow_capability",
             Description = "Takes longer than its timeout.",
-            InputSchema = JsonSerializer.Deserialize<JsonElement>("""{"type":"object","properties":{}}"""),
+            InputSchema = JsonSerializer.Deserialize<JsonElement>("{\"type\":\"object\",\"properties\":{}}"),
             Risk = RiskLevel.Read,
             RequiredPermission = Permissions.OrderRead,
             Timeout = TimeSpan.FromMilliseconds(50)
@@ -255,7 +362,7 @@ internal sealed class ValidatingCapability : Capability<ValidatingArguments>
         Name = "validating_capability",
         Description = "Requires a well-formed order code.",
         InputSchema = JsonSerializer.Deserialize<JsonElement>(
-            """{"type":"object","properties":{"orderCode":{"type":"string"}},"required":["orderCode"]}"""),
+            "{\"type\":\"object\",\"properties\":{\"orderCode\":{\"type\":\"string\"}},\"required\":[\"orderCode\"]}"),
         Risk = RiskLevel.Read,
         RequiredPermission = Permissions.OrderRead
     };

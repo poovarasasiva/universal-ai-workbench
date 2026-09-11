@@ -142,15 +142,29 @@ public sealed class WorkflowStateStore : IWorkflowStateStore
         UpdateAsync(executionId, execution => execution.Status = WorkflowStatus.WaitingForApproval,
             cancellationToken);
 
+    /// <summary>
+    /// Records a step, numbering it from what is already persisted rather than from the caller's
+    /// counter.
+    ///
+    /// A run that suspends for approval and resumes executes twice, and an in-memory counter
+    /// restarts at 1 on the second pass - producing two step 1 records and an ambiguous timeline.
+    /// Deriving the sequence from the database makes the history read correctly across a resume,
+    /// which is exactly the case where someone is most likely to be reading it.
+    /// </summary>
     public async Task<Guid> BeginStepAsync(
         Guid executionId, int sequence, string actor, string name, CancellationToken cancellationToken)
     {
         await using var db = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
+        var lastSequence = await db.WorkflowSteps
+            .Where(record => record.WorkflowExecutionId == executionId)
+            .MaxAsync(record => (int?)record.Sequence, cancellationToken)
+            .ConfigureAwait(false) ?? 0;
+
         var step = new WorkflowStep
         {
             WorkflowExecutionId = executionId,
-            Sequence = sequence,
+            Sequence = lastSequence + 1,
             Actor = actor,
             Name = name,
             Status = "running"

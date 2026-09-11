@@ -64,6 +64,7 @@ builder.Services.AddScoped<IWorkflow, GeneralAssistantWorkflow>();
 builder.Services.AddScoped<IWorkflow, KnowledgeRagWorkflow>();
 builder.Services.AddScoped<IWorkflow, OrderStatusWorkflow>();
 builder.Services.AddScoped<IWorkflow, IncidentInvestigationWorkflow>();
+builder.Services.AddScoped<IWorkflow, OrderActionWorkflow>();
 builder.Services.AddSingleton<BackgroundWorkflowRunner>();
 builder.Services.AddSingleton<IBackgroundWorkflowRunner>(sp => sp.GetRequiredService<BackgroundWorkflowRunner>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<BackgroundWorkflowRunner>());
@@ -174,6 +175,7 @@ app.MapHealthChecks("/health/ready", new()
 app.MapChatEndpoints();
 app.MapKnowledgeEndpoints();
 app.MapWorkflowEndpoints();
+app.MapApprovalEndpoints();
 
 if (app.Configuration.GetValue<bool>($"{FeatureOptions.SectionName}:Mcp"))
 {

@@ -72,7 +72,7 @@ in response header and every log line, OpenAPI document served.
 - [x] Provider schema-rejection fallback to prompt-based JSON (same validation applied)
 - [x] IntentRouter on the fast model with few-shot examples and escalation on low confidence
 - [x] No ResponseAgent: composition from structured analysis is deterministic
-## Phase 6 - Workflow engine  `[~]`
+## Phase 6 - Workflow engine  `[x]`
 - [x] Plug-in IWorkflow model; new workflows need no engine change
 - [x] Engine owns authorization, tool set, limits, persistence, timeout, cancellation
 - [x] Declared capability allow-list enforced by never creating the other tools
@@ -82,7 +82,7 @@ in response header and every log line, OpenAPI document served.
 - [x] Workflows: general-assistant, knowledge-rag, order-status
 - [~] incident-investigation: steps verified individually; full run not yet completed on this hardware
 - [x] Endpoints: POST /api/workflows, GET /{id}, POST /{id}/cancel, GET /api/capabilities
-- [ ] Approval suspend/resume wiring (Phase 10)
+- [x] Approval suspend/resume wiring (durable, survives process restart)
 ## Phase 7 - MCP  `[x]`
 - [x] MCP server over streamable HTTP at /mcp, gated on Features:Mcp
 - [x] Tools filtered by ExposeViaMcp AND caller permission at listing time
@@ -95,7 +95,17 @@ in response header and every log line, OpenAPI document served.
 - [x] External results fenced as untrusted data and size-capped
 ## Phase 8 - Deep research  `[ ]`
 ## Phase 9 - Documents  `[ ]`
-## Phase 10 - Human-in-the-loop  `[ ]`
+## Phase 10 - Human-in-the-loop  `[x]`
+- [x] Approvals bound to exact arguments by SHA-256 hash, not to intent or session
+- [x] Approval is a gate lookup, not a caller-set flag
+- [x] Canonical hashing: property order and whitespace insignificant, values significant
+- [x] Single use - consumed after execution, so a retry cannot repeat the effect
+- [x] Expiry, double-decision conflict, tenant-scoped lookup
+- [x] Deciding requires highrisk.execute (the same grant needed to act)
+- [x] Resume runs under the ORIGINAL requester, not the approver
+- [x] cancel_order capability (HighRiskWrite) with business-rule and concurrency checks
+- [x] order-action workflow suspending and resuming across the gate
+- [x] Endpoints: GET /api/approvals, POST /api/workflows/{id}/approve|reject
 ## Phase 11 - Security hardening  `[ ]`
 ## Phase 12 - Resilience  `[ ]`
 ## Phase 13 - Observability  `[~]` (baseline delivered in Phase 0)
@@ -171,3 +181,24 @@ Exercised with a real MCP client against the running server:
 - `customer://CUST-1001` resolved through the capability layer.
 - `investigate_incident` prompt rendered with arguments substituted.
 - All calls present in the audit table.
+
+### Phase 10 runtime verification (Demo 6)
+Full cycle against the running system, on order ORD-1003 (initial status Processing):
+
+1. `POST /api/workflows` with "cancel order ORD-1003" -> run suspended, status
+   `WaitingForApproval`. **Order still Processing** - the effect had not happened.
+2. `GET /api/approvals` showed the exact arguments that would execute
+   (`{"orderCode":"ORD-1003",...}`), the risk level, and who requested it.
+3. `POST /api/workflows/{id}/approve` -> 202, run re-enqueued under the original requester.
+4. Second pass found the recorded grant for that exact hash and executed.
+5. Order now **Cancelled**; result "Order ORD-1003 was cancelled."
+6. Approval row: Approved, decided by dev-user, reason recorded, and consumed
+   (expiry pushed to consumption time) so it cannot authorise a second execution.
+7. Audit trail shows the whole chain: `approval_required` -> `approval.granted` ->
+   `cancel_order succeeded`.
+8. Re-approving returns 404 `approval.none_pending`; the queue is empty.
+
+Fixed while verifying: a resumed run restarted its step numbering at 1, colliding with the
+first pass and producing an ambiguous timeline. Step sequence is now derived from what is
+already persisted, so history reads correctly across a resume - which is exactly when someone
+is most likely to be reading it.

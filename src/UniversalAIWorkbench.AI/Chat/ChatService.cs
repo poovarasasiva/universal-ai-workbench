@@ -1,0 +1,182 @@
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using UniversalAIWorkbench.AI.Prompts;
+using UniversalAIWorkbench.AI.Providers;
+using UniversalAIWorkbench.Application.Chat;
+using UniversalAIWorkbench.Application.Configuration;
+using UniversalAIWorkbench.Application.Guardrails;
+using UniversalAIWorkbench.Domain.Common;
+using UniversalAIWorkbench.Domain.Security;
+
+namespace UniversalAIWorkbench.AI.Chat;
+
+/// <summary>
+/// Single-turn assistant over <see cref="IChatClient"/>. This path deliberately does not use the
+/// agent framework: a one-shot completion needs no planner, no tool loop and no checkpointing, so
+/// routing it through an agent runtime would add latency and failure modes for no benefit.
+/// Multi-step goals go through the workflow engine instead.
+/// </summary>
+public sealed class ChatService
+{
+    private readonly IModelRouter _router;
+    private readonly InputGuardrail _guardrail;
+    private readonly IOptionsMonitor<AiOptions> _aiOptions;
+    private readonly ILogger<ChatService> _logger;
+
+    public ChatService(
+        IModelRouter router,
+        InputGuardrail guardrail,
+        IOptionsMonitor<AiOptions> aiOptions,
+        ILogger<ChatService> logger)
+    {
+        _router = router;
+        _guardrail = guardrail;
+        _aiOptions = aiOptions;
+        _logger = logger;
+    }
+
+    public async Task<Result<ChatResult>> CompleteAsync(
+        ChatRequest request,
+        CallerContext caller,
+        CancellationToken cancellationToken)
+    {
+        var prepared = Prepare(request);
+        if (!prepared.IsSuccess)
+        {
+            return Result<ChatResult>.Failure(prepared.Error!);
+        }
+
+        var (messages, role) = prepared.Value;
+        var client = _router.GetClient(role);
+        var stopwatch = Stopwatch.StartNew();
+
+        var response = await client
+            .GetResponseAsync(messages, BuildOptions(role), cancellationToken)
+            .ConfigureAwait(false);
+
+        stopwatch.Stop();
+
+        var answer = response.Text;
+        if (string.IsNullOrWhiteSpace(answer))
+        {
+            // An empty completion is a dependency failure, not an answer. Returning it as one would
+            // present silence to the user as though the model had considered the question.
+            _logger.LogWarning("Model {ModelId} returned an empty completion.", _router.ResolveModelId(role));
+            return Result<ChatResult>.Failure(
+                Error.Dependency("chat.empty_completion", "The model returned no content. Please retry."));
+        }
+
+        return Result<ChatResult>.Success(new ChatResult
+        {
+            Answer = answer,
+            CorrelationId = caller.CorrelationId,
+            ModelId = response.ModelId ?? _router.ResolveModelId(role),
+            InputTokens = response.Usage?.InputTokenCount,
+            OutputTokens = response.Usage?.OutputTokenCount,
+            DurationMs = stopwatch.ElapsedMilliseconds
+        });
+    }
+
+    /// <summary>
+    /// Streams the answer as it is produced. Only assistant-visible text is yielded, never
+    /// intermediate reasoning, so the transport cannot leak content the response contract excludes.
+    /// </summary>
+    public async IAsyncEnumerable<Result<string>> StreamAsync(
+        ChatRequest request,
+        CallerContext caller,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var prepared = Prepare(request);
+        if (!prepared.IsSuccess)
+        {
+            yield return Result<string>.Failure(prepared.Error!);
+            yield break;
+        }
+
+        var (messages, role) = prepared.Value;
+        var client = _router.GetClient(role);
+
+        await foreach (var update in client
+                           .GetStreamingResponseAsync(messages, BuildOptions(role), cancellationToken)
+                           .ConfigureAwait(false))
+        {
+            foreach (var content in update.Contents)
+            {
+                if (content is TextContent { Text.Length: > 0 } text)
+                {
+                    yield return Result<string>.Success(text.Text);
+                }
+            }
+        }
+    }
+
+    private Result<(List<ChatMessage> Messages, ModelRole Role)> Prepare(ChatRequest request)
+    {
+        var historyText = request.History.Select(turn => turn.Text).ToList();
+
+        var validation = _guardrail.Validate(request.Message, historyText);
+        if (!validation.IsSuccess)
+        {
+            return Result<(List<ChatMessage>, ModelRole)>.Failure(validation.Error!);
+        }
+
+        if (!TryParseRole(request.ModelRole, out var role))
+        {
+            return Result<(List<ChatMessage>, ModelRole)>.Failure(
+                Error.Validation("chat.unknown_model_role", $"Unknown model role '{request.ModelRole}'."));
+        }
+
+        if (!_router.Supports(role))
+        {
+            return Result<(List<ChatMessage>, ModelRole)>.Failure(
+                Error.Validation(
+                    "chat.role_unavailable",
+                    $"The active AI provider profile has no model configured for the '{role}' role."));
+        }
+
+        // System instructions are constructed here and never taken from the caller, so a client
+        // cannot redefine the rules of the assistant by sending a system turn of its own.
+        var messages = new List<ChatMessage>(request.History.Count + 2)
+        {
+            new(ChatRole.System, SystemPrompts.GeneralAssistant)
+        };
+
+        foreach (var turn in request.History)
+        {
+            var chatRole = turn.Role.Equals("assistant", StringComparison.OrdinalIgnoreCase)
+                ? ChatRole.Assistant
+                : ChatRole.User;
+
+            messages.Add(new ChatMessage(chatRole, turn.Text));
+        }
+
+        messages.Add(new ChatMessage(ChatRole.User, request.Message));
+
+        return Result<(List<ChatMessage>, ModelRole)>.Success((messages, role));
+    }
+
+    private static bool TryParseRole(string? value, out ModelRole role)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            role = ModelRole.Chat;
+            return true;
+        }
+
+        return Enum.TryParse(value, ignoreCase: true, out role);
+    }
+
+    private ChatOptions BuildOptions(ModelRole role)
+    {
+        var options = _aiOptions.CurrentValue;
+        return new ChatOptions
+        {
+            ModelId = _router.ResolveModelId(role),
+            Temperature = (float)options.Temperature,
+            MaxOutputTokens = options.MaxOutputTokens
+        };
+    }
+}

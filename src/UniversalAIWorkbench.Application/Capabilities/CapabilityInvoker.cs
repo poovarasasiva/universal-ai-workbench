@@ -1,0 +1,213 @@
+using System.Diagnostics;
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using UniversalAIWorkbench.Application.Audit;
+using UniversalAIWorkbench.Application.Configuration;
+using UniversalAIWorkbench.Domain.Common;
+using UniversalAIWorkbench.Domain.Security;
+
+namespace UniversalAIWorkbench.Application.Capabilities;
+
+/// <param name="Approval">
+/// Set when the capability needs human approval. The effect has NOT happened; the caller is
+/// expected to suspend the workflow and wait.
+/// </param>
+public sealed record CapabilityInvocation(
+    CapabilityOutput? Output,
+    ApprovalRequest? Approval,
+    long DurationMs,
+    bool Truncated)
+{
+    public bool RequiresApproval => Approval is not null;
+}
+
+/// <param name="Rationale">
+/// The stated reason for the action, shown to the approving human. It comes from the model and is
+/// therefore displayed as an unverified claim, never as a justification the platform vouches for.
+/// </param>
+public sealed record ApprovalRequest(
+    string CapabilityName,
+    string Rationale,
+    JsonElement Arguments,
+    RiskLevel Risk,
+    string ExpectedEffect);
+
+/// <summary>
+/// The single path through which any capability runs. Nothing - not a workflow, not an agent, not
+/// the MCP server - may call a capability handler directly, because this is where authorization,
+/// timeouts, result bounding and auditing are applied.
+/// </summary>
+public sealed class CapabilityInvoker
+{
+    private readonly CapabilityRegistry _registry;
+    private readonly CapabilityAuthorizer _authorizer;
+    private readonly IAuditSink _audit;
+    private readonly IOptionsMonitor<WorkflowOptions> _limits;
+    private readonly ILogger<CapabilityInvoker> _logger;
+
+    public CapabilityInvoker(
+        CapabilityRegistry registry,
+        CapabilityAuthorizer authorizer,
+        IAuditSink audit,
+        IOptionsMonitor<WorkflowOptions> limits,
+        ILogger<CapabilityInvoker> logger)
+    {
+        _registry = registry;
+        _authorizer = authorizer;
+        _audit = audit;
+        _limits = limits;
+        _logger = logger;
+    }
+
+    public async Task<Result<CapabilityInvocation>> InvokeAsync(
+        string capabilityName,
+        JsonElement arguments,
+        CallerContext caller,
+        CapabilityInvocationContext context,
+        CancellationToken cancellationToken)
+    {
+        var resolved = _registry.Resolve(capabilityName);
+        if (!resolved.IsSuccess)
+        {
+            // A model asking for a tool that does not exist is routine - it is told so and moves on.
+            return Result<CapabilityInvocation>.Failure(resolved.Error!);
+        }
+
+        var capability = resolved.Value;
+        var descriptor = capability.Descriptor;
+
+        var authorization = _authorizer.Authorize(descriptor, caller, context.AllowedCapabilities);
+        if (!authorization.IsSuccess)
+        {
+            await AuditAsync(caller, descriptor, context, "denied", authorization.Error!.Code, cancellationToken);
+            return Result<CapabilityInvocation>.Failure(authorization.Error!);
+        }
+
+        if (authorization.Value == AuthorizationOutcome.ApprovalRequired && !context.ApprovalGranted)
+        {
+            await AuditAsync(caller, descriptor, context, "approval_required", null, cancellationToken);
+
+            return Result<CapabilityInvocation>.Success(new CapabilityInvocation(
+                Output: null,
+                Approval: new ApprovalRequest(
+                    descriptor.Name,
+                    context.Rationale ?? "No rationale supplied.",
+                    arguments,
+                    descriptor.Risk,
+                    descriptor.Description),
+                DurationMs: 0,
+                Truncated: false));
+        }
+
+        // Every capability runs under its own timeout, linked to the caller token so a cancelled
+        // request stops downstream work rather than orphaning it.
+        using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutSource.CancelAfter(descriptor.Timeout);
+
+        var stopwatch = Stopwatch.StartNew();
+
+        try
+        {
+            var result = await capability
+                .ExecuteAsync(arguments, caller, timeoutSource.Token)
+                .ConfigureAwait(false);
+
+            stopwatch.Stop();
+
+            if (!result.IsSuccess)
+            {
+                await AuditAsync(caller, descriptor, context, "failed", result.Error!.Code, cancellationToken);
+                return Result<CapabilityInvocation>.Failure(result.Error!);
+            }
+
+            var (output, truncated) = BoundResult(result.Value, descriptor.Name);
+
+            await AuditAsync(caller, descriptor, context, "succeeded", null, cancellationToken);
+
+            return Result<CapabilityInvocation>.Success(
+                new CapabilityInvocation(output, Approval: null, stopwatch.ElapsedMilliseconds, truncated));
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // The capability timed out rather than the caller cancelling.
+            stopwatch.Stop();
+            await AuditAsync(caller, descriptor, context, "timed_out", null, cancellationToken);
+
+            return Result<CapabilityInvocation>.Failure(Error.Timeout(
+                $"{descriptor.Name}.timeout",
+                $"'{descriptor.Name}' did not complete within {descriptor.Timeout.TotalSeconds:N0} seconds."));
+        }
+        catch (Exception ex)
+        {
+            // Detail is logged internally; the caller and the model receive a safe message only,
+            // so an exception cannot leak a connection string or an internal hostname.
+            stopwatch.Stop();
+            _logger.LogError(ex, "Capability {Capability} failed unexpectedly.", descriptor.Name);
+            await AuditAsync(caller, descriptor, context, "error", null, CancellationToken.None);
+
+            return Result<CapabilityInvocation>.Failure(Error.Dependency(
+                $"{descriptor.Name}.failed", $"'{descriptor.Name}' could not be completed."));
+        }
+    }
+
+    /// <summary>
+    /// Caps tool output so a large result cannot blow up the prompt, the context window, or the
+    /// cost of the remaining workflow. Truncation is reported so the model is told the result is
+    /// partial rather than silently reasoning over a fragment.
+    /// </summary>
+    private (CapabilityOutput Output, bool Truncated) BoundResult(CapabilityOutput output, string capabilityName)
+    {
+        var maxBytes = _limits.CurrentValue.MaxToolResultBytes;
+        var json = JsonSerializer.Serialize(output.Data, CapabilityJson.Options);
+
+        if (json.Length <= maxBytes)
+        {
+            return (output, false);
+        }
+
+        _logger.LogWarning(
+            "Capability {Capability} produced {Size} bytes, truncated to {Limit}.",
+            capabilityName, json.Length, maxBytes);
+
+        var truncated = new
+        {
+            truncated = true,
+            note = "The result was too large to return in full. Narrow the query and call again.",
+            preview = json[..maxBytes]
+        };
+
+        return (output with { Data = truncated }, true);
+    }
+
+    private Task AuditAsync(
+        CallerContext caller,
+        CapabilityDescriptor descriptor,
+        CapabilityInvocationContext context,
+        string result,
+        string? reasonCode,
+        CancellationToken cancellationToken) =>
+        _audit.WriteAsync(new AuditEntry
+        {
+            CorrelationId = caller.CorrelationId,
+            TenantId = caller.TenantId,
+            UserId = caller.UserId,
+            Action = descriptor.Name,
+            Resource = context.WorkflowId,
+            Tool = descriptor.Name,
+            Risk = descriptor.Risk,
+            Result = result,
+            ReasonCode = reasonCode,
+            TimestampUtc = DateTimeOffset.UtcNow
+        }, cancellationToken);
+}
+
+/// <param name="AllowedCapabilities">Workflow-declared allow-list; null means unrestricted by workflow.</param>
+/// <param name="ApprovalGranted">True only when a human has already approved this exact call.</param>
+/// <param name="Rationale">Model-stated reason, surfaced to the approver as an unverified claim.</param>
+public sealed record CapabilityInvocationContext(
+    string? WorkflowId = null,
+    IReadOnlySet<string>? AllowedCapabilities = null,
+    bool ApprovalGranted = false,
+    string? Rationale = null,
+    string? IdempotencyKey = null);

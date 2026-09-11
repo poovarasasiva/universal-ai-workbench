@@ -5,6 +5,9 @@ using OpenTelemetry.Trace;
 using Scalar.AspNetCore;
 using Serilog;
 using UniversalAIWorkbench.AI;
+using UniversalAIWorkbench.AI.Chat;
+using UniversalAIWorkbench.Api.Endpoints;
+using UniversalAIWorkbench.Application.Guardrails;
 using UniversalAIWorkbench.AI.Middleware;
 using UniversalAIWorkbench.Api.HealthChecks;
 using UniversalAIWorkbench.Api.Infrastructure;
@@ -36,6 +39,8 @@ builder.Services.AddOptions<FeatureOptions>()
 
 // ---- AI ------------------------------------------------------------------
 builder.Services.AddWorkbenchAi(builder.Configuration);
+builder.Services.AddSingleton<InputGuardrail>();
+builder.Services.AddSingleton<ChatService>();
 
 // ---- Observability -------------------------------------------------------
 var serviceName = builder.Environment.ApplicationName;
@@ -93,6 +98,8 @@ app.MapHealthChecks("/health/ready", new()
 {
     Predicate = check => check.Tags.Contains("ready")
 }).AllowAnonymous();
+
+app.MapChatEndpoints();
 
 app.MapHealthChecks("/health").AllowAnonymous();
 

@@ -25,15 +25,18 @@ Verified: API starts, `/health/live` -> 200, `/health/ready` -> 503 while Ollama
 (correct - readiness must fail when a critical dependency is missing), correlation id present
 in response header and every log line, OpenAPI document served.
 
-## Phase 1 - Basic AI  `[ ]`
-- [ ] `/api/chat` non-streaming
-- [ ] `/api/chat` streaming (SSE)
-- [ ] Prompt size guardrail + input validation
-- [ ] Chat integration verified against local Ollama
+## Phase 1 - Basic AI  `[x]`
+- [x] `/api/chat` non-streaming, verified against local llama3.2
+- [x] `/api/chat/stream` server-sent events
+- [x] Prompt size guardrail, application-owned system prompt, ProblemDetails mapping
+- [x] Model-role capability detection (Vision role refuses rather than degrading)
+- [x] 17 unit tests covering guardrails, prompt ownership, streaming, cancellation
 
-## Phase 2 - Tool calling  `[ ]`
-- [ ] Capability registry (schema, risk, permission, handler)
-- [ ] Authorization pipeline executed before any tool runs
+## Phase 2 - Tool calling  `[~]`
+- [x] Capability registry (schema, risk, permission, handler)
+- [x] Authorization pipeline: global + workflow allow-list, permission, elevated grant, approval gate
+- [x] Invoker: per-call timeout, result bounding, audit on every outcome
+- [x] AIFunction adapter publishing the declared schema; tool-call budget
 - [ ] `GetOrderStatus`, `GetCustomer`
 - [ ] Structured output with validation
 
@@ -56,3 +59,9 @@ in response header and every log line, OpenAPI document served.
 - Azure OpenAI and OpenAI provider paths compile and are wired, but have not been executed
   against live endpoints. Only the Ollama path is runtime-verified.
 - Frontend not started.
+
+## Measured locally (llama3.2 on CPU, no GPU)
+- Cold model load before first token: ~200s. The Development profile sets
+  `AI:TimeoutSeconds=300` to accommodate it; the 120s base default is correct for a
+  hosted endpoint.
+- Warm single-turn completion: ~35s. Slow hardware, not a platform characteristic.

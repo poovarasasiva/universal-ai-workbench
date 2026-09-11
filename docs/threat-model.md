@@ -54,9 +54,9 @@ The load-bearing control is not the sanitiser — a determined injection passes 
 
 ### T4 — Cross-tenant access
 
-**Mitigated.** `TenantId` comes from the authenticated identity only, never from a request body or a model-supplied argument. EF Core global query filters apply it in the data layer, so a forgotten `WHERE` leaks nothing. RAG pushes the tenant filter into the vector query itself rather than filtering results afterwards.
+**Mitigated.** `TenantId` comes from the authenticated token claim only — never from a request body, a header, a query string, or a model-supplied argument. EF Core global query filters apply it in the data layer, so a forgotten `WHERE` leaks nothing. RAG pushes the tenant filter into the vector query itself rather than filtering results afterwards.
 
-Verified at runtime: an order belonging to another tenant returns not-found over both HTTP and MCP.
+Verified at runtime with two genuinely different tokens. Tenant `acme` indexed a document and retrieved it; tenant `contoso` ran the **identical query** and got zero results — not even the other seeded documents. A forged `X-Tenant-Id` header is ignored entirely, and a unit test pins that behaviour.
 
 ### T5 — Excessive agency
 
@@ -119,4 +119,10 @@ The most insidious failure, because it looks like success.
 
 ## What would change my assessment
 
-The controls above assume the authenticated identity is sound. Local development uses a hard-coded development identity that is unreachable outside `Development` by construction. Production identity (Entra ID) is Phase 11 — until then, the deployment story is incomplete, and this document should not be read as describing a production-ready system.
+The controls above rest on the authenticated identity being sound, so that is where the most care went.
+
+There is **no development bypass**. An earlier version returned a hard-coded identity for unauthenticated requests in `Development`, which meant local runs exercised a different code path from production — a defect in claims handling or policy evaluation could not have surfaced until deployment. Local development now authenticates with a real, locally-signed JWT through the same middleware, the same claims parsing and the same authorization policies as an Entra ID deployment. Only the issuer differs, and `LocalDevelopment` mode **refuses to start** outside the `Development` environment.
+
+`CallerContextResolver` throws rather than returning an anonymous context, because every caller of it is about to make an authorization decision and there is no safe default identity to make one against. A token with no tenant claim is rejected outright — choosing a default tenant would be a cross-tenant read waiting to happen.
+
+Remaining gaps for a production deployment: the audit table is append-only by application convention rather than database grant; there is no token-based quota; and the cloud profile (Key Vault, managed identity end to end, Application Insights) is Phase 15.

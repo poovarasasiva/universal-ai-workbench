@@ -105,6 +105,9 @@ if (builder.Configuration.GetValue<bool>($"{FeatureOptions.SectionName}:Mcp"))
     builder.Services.AddWorkbenchMcpServer(builder.Configuration);
 }
 
+// ---- Identity -------------------------------------------------------------
+builder.Services.AddWorkbenchIdentity(builder.Configuration, builder.Environment);
+
 // ---- Resilience -----------------------------------------------------------
 builder.Services.AddOptions<RateLimitOptions>()
     .Bind(builder.Configuration.GetSection(RateLimitOptions.SectionName))
@@ -190,6 +193,9 @@ app.UseMiddleware<CorrelationIdMiddleware>();
 // budget still bounds real work. Volumetric floods of replayed keys are a packet-level concern
 // for the ingress or reverse proxy; application rate limiting here exists to bound expensive
 // work, not traffic.
+app.UseAuthentication();
+app.UseAuthorization();
+
 app.UseMiddleware<IdempotencyMiddleware>();
 app.UseRateLimiter();
 
@@ -213,6 +219,13 @@ app.MapHealthChecks("/health/ready", new()
 {
     Predicate = check => check.Tags.Contains("ready")
 }).AllowAnonymous();
+
+// The local token issuer is mapped only in Development, so it is unreachable elsewhere by
+// construction rather than by a flag that could be set wrongly.
+if (app.Environment.IsDevelopment())
+{
+    app.MapDevelopmentTokenEndpoints();
+}
 
 app.MapChatEndpoints();
 app.MapKnowledgeEndpoints();

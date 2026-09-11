@@ -7,82 +7,73 @@ namespace UniversalAIWorkbench.Api.Infrastructure;
 /// Builds the <see cref="CallerContext"/> that every downstream authorization decision is made
 /// against.
 ///
-/// The critical invariant: tenant, user and permissions come from the authenticated principal
-/// only. They are never read from a request body, a query string, or anything the model produced.
-/// A client that sends its own tenant id is ignored, because honouring it would make cross-tenant
-/// access a single header away.
+/// The critical invariant: tenant, user and permissions come from the authenticated principal and
+/// from nowhere else. They are never read from a request body, a query string, a header, or
+/// anything the model produced. A client that sends its own tenant id is ignored, because
+/// honouring it would put cross-tenant access one header away.
 ///
-/// Phase 11 replaces the development fallback with Entra ID claims; the contract above does not
-/// change, only where the claims originate.
+/// There is no development bypass. An earlier version returned a hard-coded identity for
+/// unauthenticated requests in Development, which meant local runs exercised a different code path
+/// from production - so a defect in claims handling or policy evaluation could not surface until
+/// deployment. Local development now authenticates with a real, locally-signed token instead.
 /// </summary>
 public static class CallerContextResolver
 {
     public const string TenantClaim = "tenant_id";
     public const string PermissionClaim = "permission";
 
-    public static CallerContext Resolve(HttpContext context, IHostEnvironment environment)
+    /// <summary>
+    /// Resolves the caller, or throws if the request is not authenticated.
+    ///
+    /// Throwing rather than returning an anonymous context is deliberate: every caller of this
+    /// method is about to make an authorization decision, and there is no safe default identity to
+    /// make it against. The authorization middleware rejects unauthenticated requests before they
+    /// reach an endpoint, so arriving here without a principal is a wiring bug worth surfacing
+    /// loudly rather than papering over.
+    /// </summary>
+    public static CallerContext Resolve(HttpContext context)
     {
         var principal = context.User;
-        var correlationId = context.GetCorrelationId();
 
-        if (principal.Identity?.IsAuthenticated == true)
-        {
-            return FromPrincipal(principal, correlationId);
-        }
-
-        if (!environment.IsDevelopment())
+        if (principal.Identity?.IsAuthenticated != true)
         {
             throw new InvalidOperationException(
-                "Anonymous access reached a caller-context boundary outside Development.");
+                "An unauthenticated request reached a caller-context boundary. "
+                + "The endpoint is missing an authorization requirement.");
         }
 
-        return DevelopmentCaller(correlationId);
-    }
+        var tenantId = principal.FindFirstValue(TenantClaim);
 
-    private static CallerContext FromPrincipal(ClaimsPrincipal principal, string correlationId)
-    {
-        var tenantId = principal.FindFirstValue(TenantClaim)
-            ?? throw new InvalidOperationException("The authenticated principal carries no tenant claim.");
+        if (string.IsNullOrWhiteSpace(tenantId))
+        {
+            // A token with no tenant cannot be scoped to any data. Failing is the only safe
+            // outcome: there is no sensible default tenant, and choosing one would be a
+            // cross-tenant read waiting to happen.
+            throw new InvalidOperationException("The authenticated principal carries no tenant claim.");
+        }
 
         var userId = principal.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? principal.FindFirstValue("sub")
             ?? throw new InvalidOperationException("The authenticated principal carries no subject claim.");
 
         return new CallerContext
         {
             TenantId = tenantId,
             UserId = userId,
-            CorrelationId = correlationId,
-            Roles = principal.FindAll(ClaimTypes.Role).Select(claim => claim.Value).ToHashSet(StringComparer.Ordinal),
-            Permissions = principal.FindAll(PermissionClaim).Select(claim => claim.Value).ToHashSet(StringComparer.Ordinal)
+            CorrelationId = context.GetCorrelationId(),
+            Roles = principal.FindAll(ClaimTypes.Role)
+                .Select(claim => claim.Value)
+                .ToHashSet(StringComparer.Ordinal),
+            Permissions = principal.FindAll(PermissionClaim)
+                .Select(claim => claim.Value)
+                .ToHashSet(StringComparer.Ordinal)
         };
     }
 
     /// <summary>
-    /// Development-only identity so the workbench is usable before Phase 11 wires real identity.
-    /// It is unreachable outside Development by construction, not by configuration, so it cannot
-    /// be enabled in production by an environment variable.
+    /// Overload kept for call sites that already hold the environment. The environment no longer
+    /// affects the result - identity is identity in every environment - so it is ignored.
     /// </summary>
-    private static CallerContext DevelopmentCaller(string correlationId) => new()
-    {
-        TenantId = "acme",
-        UserId = "dev-user",
-        CorrelationId = correlationId,
-        Roles = new HashSet<string>(StringComparer.Ordinal) { Roles.Analyst },
-        Permissions = new HashSet<string>(StringComparer.Ordinal)
-        {
-            Permissions.WorkflowExecute,
-            Permissions.CustomerRead,
-            Permissions.OrderRead,
-            Permissions.IncidentRead,
-            Permissions.DocumentRead,
-            Permissions.DocumentWrite,
-            Permissions.KnowledgeRead,
-            // Write and elevated grants are included so the approval flow is demonstrable locally.
-            // They are separate permissions on purpose: holding order.write alone is not enough to
-            // perform a high-risk write, and highrisk.execute is also what gates deciding an
-            // approval - someone who could not perform an action must not be able to authorise it.
-            Permissions.OrderWrite,
-            Permissions.HighRiskExecute
-        }
-    };
+    public static CallerContext Resolve(HttpContext context, IHostEnvironment environment) =>
+        Resolve(context);
 }

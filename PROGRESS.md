@@ -106,7 +106,16 @@ in response header and every log line, OpenAPI document served.
 - [x] cancel_order capability (HighRiskWrite) with business-rule and concurrency checks
 - [x] order-action workflow suspending and resuming across the gate
 - [x] Endpoints: GET /api/approvals, POST /api/workflows/{id}/approve|reject
-## Phase 11 - Security hardening  `[ ]`
+## Phase 11 - Identity, RBAC, tenant isolation  `[x]`
+- [x] Real JWT pipeline in every environment; no development bypass
+- [x] LocalDevelopment mode refuses to start outside the Development environment
+- [x] Local token issuer mapped only in Development (by construction, not configuration)
+- [x] JwtBearer mode ready for Entra ID (Authority/Audience/TenantClaim configurable)
+- [x] Role -> permission mapping at the token boundary; permission-per-policy authorization
+- [x] Fallback authorization policy: endpoints are closed unless explicitly anonymous
+- [x] CallerContextResolver throws rather than inventing an identity; no tenant claim = refused
+- [x] WWW-Authenticate suppressed so validation detail is not disclosed
+- [x] Separation of duties: Analyst may request a high-risk write, only Admin may approve
 ## Phase 12 - Resilience  `[x]`
 - [x] Rate limiting tiered by cost: api (sliding), ai (concurrency), workflows (token bucket), mcp
 - [x] Partitioned by authenticated tenant+user, never by IP
@@ -225,3 +234,19 @@ Corrected while verifying: idempotency was originally placed **after** rate limi
 replay consumed a workflow token. A replay is the same logical operation as the original, which
 already paid - charging it again throttles a correctly-retrying client faster than a careless
 one. Idempotency now runs first.
+
+### Phase 11 runtime verification
+With genuinely different tokens through the real middleware:
+- Unauthenticated request to `/api/capabilities` -> **401**; `/health/ready` stays **200**.
+- Viewer sees 4 capabilities, Analyst and Admin see 6 - filtered by permission, not by role name.
+- `/api/approvals`: Analyst -> **403**, Admin -> **200**. An analyst can request a high-risk
+  write but cannot authorise one.
+- **Tenant isolation, definitively:** tenant `acme` indexed "Acme Secret Pricing" and retrieved
+  it; tenant `contoso` ran the identical query and got **zero** results - not even the other
+  seeded documents. Same endpoint, same question, different token.
+- A forged `X-Tenant-Id: contoso` header alongside an acme token changed nothing; the tenant
+  comes from the token claim. A unit test pins that behaviour.
+
+Fixed during this phase: `Microsoft.AspNetCore.Authentication.JwtBearer` 10.0.12 requires
+`System.IdentityModel.Tokens.Jwt` 8.19.2, and the 8.16.0 pin produced a runtime
+FileNotFoundException at first request rather than a build error.

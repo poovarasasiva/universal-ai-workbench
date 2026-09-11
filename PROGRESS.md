@@ -52,7 +52,18 @@ in response header and every log line, OpenAPI document served.
 - [x] Seed data across two tenants, so isolation is testable from the first run
 - [ ] MongoDB operational-events data source and data tool
 - [ ] CRUD API surface for Customer/Order/Incident/Document
-## Phase 4 - RAG  `[ ]`
+## Phase 4 - RAG  `[x]`
+- [x] Boundary-aware chunking with overlap (paragraph > sentence > word > hard cut)
+- [x] Batched embeddings via the configured local embedding model
+- [x] Qdrant behind a narrow IVectorStore port; all Qdrant types confined to the adapter
+- [x] Tenant, embedding-version and current-version filters pushed into the vector query
+- [x] Hybrid retrieval: dense + lexical, fused with reciprocal-rank fusion
+- [x] Score threshold, bounded context packing, citations with document version
+- [x] Citation validation: markers the model invents are reported, not passed through
+- [x] Refusal path when nothing clears the threshold (the model is not called at all)
+- [x] Document versioning end to end, with supersession and duplicate detection
+- [x] Endpoints: /api/knowledge/index, /search, /ask
+- [ ] File upload and parsing (PDF/DOCX) - Phase 9
 ## Phase 5 - Agents  `[ ]`
 ## Phase 6 - Workflow engine  `[ ]`
 ## Phase 7 - MCP  `[ ]`
@@ -85,3 +96,14 @@ EUR 4,850.00, DHL, tracking DHL-4411900237.
 Cross-tenant isolation confirmed against the live system: `ORD-2001` exists in the database
 under tenant `contoso`, and the same question asked as tenant `acme` returned not-found. Both
 outcomes were written to the audit table.
+
+### Phase 4 runtime verification
+- Indexed three policy documents; retrieval returned the right sources for an auth question.
+- Grounded answer cited `[1] Authentication Policy (version 1)` and stated the cause correctly.
+- Refusal path: an uncovered question produced no citations, `grounded: false`, and a warning,
+  without inventing an answer.
+- Versioning: re-indexing Authentication Policy created v2, marked v1 superseded, and dropped
+  v1 from the vector store. The next answer cited **version 2** with the revised 30-day figure
+  rather than the stale 90-day one - the failure mode where a well-cited answer is quietly out
+  of date.
+- Re-uploading identical bytes returned `alreadyIndexed: true` and created no new version.

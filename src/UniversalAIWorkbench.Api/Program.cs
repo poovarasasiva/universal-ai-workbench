@@ -10,6 +10,7 @@ using UniversalAIWorkbench.AI.Chat;
 using UniversalAIWorkbench.Api.Endpoints;
 using UniversalAIWorkbench.Application.Guardrails;
 using UniversalAIWorkbench.AI.Tools;
+using UniversalAIWorkbench.AI.Rag;
 using UniversalAIWorkbench.Infrastructure;
 using UniversalAIWorkbench.Infrastructure.Persistence;
 using UniversalAIWorkbench.AI.Middleware;
@@ -46,6 +47,7 @@ builder.Services.AddWorkbenchAi(builder.Configuration);
 builder.Services.AddSingleton<InputGuardrail>();
 builder.Services.AddSingleton<ChatService>();
 builder.Services.AddScoped<CapabilityToolFactory>();
+builder.Services.AddScoped<GroundedAnswerService>();
 
 // ---- Infrastructure ------------------------------------------------------
 builder.Services.AddWorkbenchInfrastructure(builder.Configuration);
@@ -82,6 +84,13 @@ if (aiProvider == AiProvider.Ollama)
 }
 
 healthChecks.AddDbContextCheck<WorkbenchDbContext>("postgres", tags: ["ready", "data"]);
+
+// Gated on the feature flag: a deployment with RAG disabled must not be marked unhealthy for a
+// dependency it never calls.
+if (builder.Configuration.GetValue<bool>($"{FeatureOptions.SectionName}:Rag"))
+{
+    healthChecks.AddCheck<QdrantHealthCheck>("qdrant", HealthStatus.Unhealthy, tags: ["ready", "rag"]);
+}
 
 var app = builder.Build();
 
@@ -126,6 +135,7 @@ app.MapHealthChecks("/health/ready", new()
 }).AllowAnonymous();
 
 app.MapChatEndpoints();
+app.MapKnowledgeEndpoints();
 
 app.MapHealthChecks("/health").AllowAnonymous();
 

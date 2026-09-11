@@ -75,6 +75,7 @@ public static class CallerContextResolver
             Permissions.OrderRead,
             Permissions.IncidentRead,
             Permissions.DocumentRead,
+            Permissions.DocumentWrite,
             Permissions.KnowledgeRead
         }
     };

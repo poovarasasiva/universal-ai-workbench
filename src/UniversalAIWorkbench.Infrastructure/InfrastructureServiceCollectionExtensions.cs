@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using UniversalAIWorkbench.Application.Audit;
 using UniversalAIWorkbench.Application.Capabilities;
 using UniversalAIWorkbench.Application.Capabilities.Business;
+using UniversalAIWorkbench.Application.Rag;
 using UniversalAIWorkbench.Infrastructure.Persistence;
 
 namespace UniversalAIWorkbench.Infrastructure;
@@ -39,6 +40,14 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<ICapability, GetCustomerOrders>();
         services.AddScoped<ICapability, GetCustomer>();
         services.AddScoped<ICapability, SearchCustomers>();
+
+        // ---- RAG ----
+        var qdrantUri = new Uri(configuration.GetConnectionString("Qdrant") ?? "http://localhost:6334");
+        services.AddSingleton(_ => new Qdrant.Client.QdrantClient(qdrantUri.Host, qdrantUri.Port, https: qdrantUri.Scheme == "https"));
+        services.AddSingleton<IVectorStore, Rag.QdrantVectorStore>();
+        services.AddScoped<IDocumentStore, DocumentStore>();
+        services.AddScoped<Retriever>();
+        services.AddScoped<IngestionService>();
 
         services.AddScoped<CapabilityRegistry>();
         services.AddScoped<CapabilityAuthorizer>();

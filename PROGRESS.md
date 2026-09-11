@@ -32,15 +32,26 @@ in response header and every log line, OpenAPI document served.
 - [x] Model-role capability detection (Vision role refuses rather than degrading)
 - [x] 17 unit tests covering guardrails, prompt ownership, streaming, cancellation
 
-## Phase 2 - Tool calling  `[~]`
+## Phase 2 - Tool calling  `[x]`
 - [x] Capability registry (schema, risk, permission, handler)
 - [x] Authorization pipeline: global + workflow allow-list, permission, elevated grant, approval gate
 - [x] Invoker: per-call timeout, result bounding, audit on every outcome
 - [x] AIFunction adapter publishing the declared schema; tool-call budget
-- [ ] `GetOrderStatus`, `GetCustomer`
-- [ ] Structured output with validation
+- [x] Capabilities: get_order_status, get_customer_orders, get_customer, search_customers
+- [x] Typed arguments with DataAnnotations validation before any handler runs
+- [x] Verified end to end: the model called get_order_status and answered from real data
 
-## Phase 3 - Database  `[ ]`
+## Phase 3 - Database  `[~]`
+- [x] Domain entities: Customer, Order, OrderLine, Incident, Document, DocumentVersion,
+      WorkflowExecution, WorkflowStep, Approval, AuditRecord
+- [x] EF Core + PostgreSQL, initial migration applied
+- [x] Tenant isolation via global query filters (write-once TenantProvider)
+- [x] Optimistic concurrency via the PostgreSQL xmin system column
+- [x] Indexes for the actual access paths; per-tenant unique business codes
+- [x] Database-backed audit sink on its own context, so denials survive a rollback
+- [x] Seed data across two tenants, so isolation is testable from the first run
+- [ ] MongoDB operational-events data source and data tool
+- [ ] CRUD API surface for Customer/Order/Incident/Document
 ## Phase 4 - RAG  `[ ]`
 ## Phase 5 - Agents  `[ ]`
 ## Phase 6 - Workflow engine  `[ ]`
@@ -65,3 +76,12 @@ in response header and every log line, OpenAPI document served.
   `AI:TimeoutSeconds=300` to accommodate it; the 120s base default is correct for a
   hosted endpoint.
 - Warm single-turn completion: ~35s. Slow hardware, not a platform characteristic.
+
+## Runtime verification log
+Demo 1 (`What is the status of order ORD-1001?`) answered correctly from seeded data via a
+real `get_order_status` tool call: status Delivered, correct placed/shipped/delivered dates,
+EUR 4,850.00, DHL, tracking DHL-4411900237.
+
+Cross-tenant isolation confirmed against the live system: `ORD-2001` exists in the database
+under tenant `contoso`, and the same question asked as tenant `acme` returned not-found. Both
+outcomes were written to the audit table.

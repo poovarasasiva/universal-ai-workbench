@@ -38,10 +38,16 @@ public sealed class ChatService
         _logger = logger;
     }
 
+    /// <param name="tools">
+    /// Capabilities the model may call for this request, already bound to the authenticated caller.
+    /// Passed per call rather than injected because the tool set is request-scoped: it depends on
+    /// who is asking and which workflow is active, while this service is a singleton.
+    /// </param>
     public async Task<Result<ChatResult>> CompleteAsync(
         ChatRequest request,
         CallerContext caller,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IList<AITool>? tools = null)
     {
         var prepared = Prepare(request);
         if (!prepared.IsSuccess)
@@ -54,7 +60,7 @@ public sealed class ChatService
         var stopwatch = Stopwatch.StartNew();
 
         var response = await client
-            .GetResponseAsync(messages, BuildOptions(role), cancellationToken)
+            .GetResponseAsync(messages, BuildOptions(role, tools), cancellationToken)
             .ConfigureAwait(false);
 
         stopwatch.Stop();
@@ -169,14 +175,15 @@ public sealed class ChatService
         return Enum.TryParse(value, ignoreCase: true, out role);
     }
 
-    private ChatOptions BuildOptions(ModelRole role)
+    private ChatOptions BuildOptions(ModelRole role, IList<AITool>? tools = null)
     {
         var options = _aiOptions.CurrentValue;
         return new ChatOptions
         {
             ModelId = _router.ResolveModelId(role),
             Temperature = (float)options.Temperature,
-            MaxOutputTokens = options.MaxOutputTokens
+            MaxOutputTokens = options.MaxOutputTokens,
+            Tools = tools
         };
     }
 }

@@ -1,0 +1,266 @@
+using Microsoft.EntityFrameworkCore;
+using UniversalAIWorkbench.Domain.Entities;
+
+namespace UniversalAIWorkbench.Infrastructure.Persistence;
+
+/// <summary>
+/// Supplies the tenant for the current unit of work. Implemented at the API edge from the
+/// authenticated identity, so the data layer cannot be pointed at another tenant by a request body.
+/// </summary>
+public interface ITenantProvider
+{
+    /// <summary>Null in system contexts (migrations, background seeding) where no tenant applies.</summary>
+    string? TenantId { get; }
+}
+
+public sealed class WorkbenchDbContext : DbContext
+{
+    private readonly ITenantProvider _tenantProvider;
+
+    public WorkbenchDbContext(DbContextOptions<WorkbenchDbContext> options, ITenantProvider tenantProvider)
+        : base(options) => _tenantProvider = tenantProvider;
+
+    public DbSet<Customer> Customers => Set<Customer>();
+    public DbSet<Order> Orders => Set<Order>();
+    public DbSet<OrderLine> OrderLines => Set<OrderLine>();
+    public DbSet<Incident> Incidents => Set<Incident>();
+    public DbSet<Document> Documents => Set<Document>();
+    public DbSet<DocumentVersion> DocumentVersions => Set<DocumentVersion>();
+    public DbSet<WorkflowExecution> WorkflowExecutions => Set<WorkflowExecution>();
+    public DbSet<WorkflowStep> WorkflowSteps => Set<WorkflowStep>();
+    public DbSet<Approval> Approvals => Set<Approval>();
+    public DbSet<AuditRecord> AuditRecords => Set<AuditRecord>();
+
+    protected override void OnModelCreating(ModelBuilder builder)
+    {
+        ConfigureCustomers(builder);
+        ConfigureOrders(builder);
+        ConfigureIncidents(builder);
+        ConfigureDocuments(builder);
+        ConfigureWorkflows(builder);
+        ConfigureAudit(builder);
+
+        base.OnModelCreating(builder);
+    }
+
+    /// <summary>
+    /// Stamps UpdatedAt centrally so no call site can forget it, which would otherwise make
+    /// "what changed recently" queries quietly wrong.
+    /// </summary>
+    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        foreach (var entry in ChangeTracker.Entries<TenantEntity>())
+        {
+            if (entry.State is EntityState.Added or EntityState.Modified)
+            {
+                entry.Entity.UpdatedAt = DateTimeOffset.UtcNow;
+            }
+        }
+
+        return base.SaveChangesAsync(cancellationToken);
+    }
+
+    private void ConfigureCustomers(ModelBuilder builder)
+    {
+        builder.Entity<Customer>(entity =>
+        {
+            entity.Property(customer => customer.TenantId).HasMaxLength(64).IsRequired();
+            entity.Property(customer => customer.Code).HasMaxLength(64).IsRequired();
+            entity.Property(customer => customer.Name).HasMaxLength(256).IsRequired();
+            entity.Property(customer => customer.Email).HasMaxLength(320).IsRequired();
+            entity.Property(customer => customer.Region).HasMaxLength(64);
+
+            // Uniqueness is per tenant, not global: two tenants may legitimately both have CUST-1001.
+            entity.HasIndex(customer => new { customer.TenantId, customer.Code }).IsUnique();
+            entity.HasIndex(customer => new { customer.TenantId, customer.Name });
+
+            ApplyTenantConventions(entity);
+        });
+    }
+
+    private void ConfigureOrders(ModelBuilder builder)
+    {
+        builder.Entity<Order>(entity =>
+        {
+            entity.Property(order => order.TenantId).HasMaxLength(64).IsRequired();
+            entity.Property(order => order.Code).HasMaxLength(64).IsRequired();
+            entity.Property(order => order.Currency).HasMaxLength(3).IsRequired();
+            entity.Property(order => order.TrackingNumber).HasMaxLength(128);
+            entity.Property(order => order.Carrier).HasMaxLength(64);
+            entity.Property(order => order.TotalAmount).HasPrecision(18, 2);
+
+            entity.HasIndex(order => new { order.TenantId, order.Code }).IsUnique();
+
+            // Supports the two commonest access paths: a customer order history, and
+            // "show me failing orders", both of which are filtered by status.
+            entity.HasIndex(order => new { order.TenantId, order.CustomerId, order.Status });
+            entity.HasIndex(order => new { order.TenantId, order.Status, order.PlacedAt });
+
+            entity.HasOne(order => order.Customer)
+                .WithMany(customer => customer.Orders)
+                .HasForeignKey(order => order.CustomerId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasMany(order => order.Lines)
+                .WithOne()
+                .HasForeignKey(line => line.OrderId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            ApplyTenantConventions(entity);
+        });
+
+        builder.Entity<OrderLine>(entity =>
+        {
+            entity.Property(line => line.Sku).HasMaxLength(64).IsRequired();
+            entity.Property(line => line.ProductName).HasMaxLength(256).IsRequired();
+            entity.Property(line => line.UnitPrice).HasPrecision(18, 2);
+        });
+    }
+
+    private void ConfigureIncidents(ModelBuilder builder)
+    {
+        builder.Entity<Incident>(entity =>
+        {
+            entity.Property(incident => incident.TenantId).HasMaxLength(64).IsRequired();
+            entity.Property(incident => incident.Code).HasMaxLength(64).IsRequired();
+            entity.Property(incident => incident.Title).HasMaxLength(256).IsRequired();
+            entity.Property(incident => incident.Component).HasMaxLength(128);
+
+            entity.HasIndex(incident => new { incident.TenantId, incident.Code }).IsUnique();
+            entity.HasIndex(incident => new { incident.TenantId, incident.CustomerId, incident.DetectedAt });
+            entity.HasIndex(incident => new { incident.TenantId, incident.Component, incident.DetectedAt });
+
+            entity.HasOne(incident => incident.Customer)
+                .WithMany()
+                .HasForeignKey(incident => incident.CustomerId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            ApplyTenantConventions(entity);
+        });
+    }
+
+    private void ConfigureDocuments(ModelBuilder builder)
+    {
+        builder.Entity<Document>(entity =>
+        {
+            entity.Property(document => document.TenantId).HasMaxLength(64).IsRequired();
+            entity.Property(document => document.Name).HasMaxLength(512).IsRequired();
+            entity.Property(document => document.ContentType).HasMaxLength(128).IsRequired();
+            entity.Property(document => document.UploadedBy).HasMaxLength(128).IsRequired();
+
+            entity.HasIndex(document => new { document.TenantId, document.Name });
+
+            entity.HasMany(document => document.Versions)
+                .WithOne(version => version.Document)
+                .HasForeignKey(version => version.DocumentId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            ApplyTenantConventions(entity);
+        });
+
+        builder.Entity<DocumentVersion>(entity =>
+        {
+            entity.Property(version => version.TenantId).HasMaxLength(64).IsRequired();
+            entity.Property(version => version.Hash).HasMaxLength(128).IsRequired();
+            entity.Property(version => version.StorageUri).HasMaxLength(1024).IsRequired();
+            entity.Property(version => version.UploadedBy).HasMaxLength(128).IsRequired();
+            entity.Property(version => version.EmbeddingVersion).HasMaxLength(32);
+
+            entity.HasIndex(version => new { version.DocumentId, version.Version }).IsUnique();
+
+            // Retrieval filters on the current version of a tenant, so it gets a dedicated index.
+            entity.HasIndex(version => new { version.TenantId, version.IsCurrent });
+
+            entity.HasQueryFilter(version => _tenantProvider.TenantId == null
+                || version.TenantId == _tenantProvider.TenantId);
+        });
+    }
+
+    private void ConfigureWorkflows(ModelBuilder builder)
+    {
+        builder.Entity<WorkflowExecution>(entity =>
+        {
+            entity.Property(execution => execution.TenantId).HasMaxLength(64).IsRequired();
+            entity.Property(execution => execution.WorkflowName).HasMaxLength(128).IsRequired();
+            entity.Property(execution => execution.CorrelationId).HasMaxLength(64).IsRequired();
+            entity.Property(execution => execution.RequestedBy).HasMaxLength(128).IsRequired();
+
+            entity.HasIndex(execution => new { execution.TenantId, execution.Status, execution.CreatedAt });
+            entity.HasIndex(execution => execution.CorrelationId);
+
+            entity.HasMany(execution => execution.Steps)
+                .WithOne()
+                .HasForeignKey(step => step.WorkflowExecutionId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasMany(execution => execution.Approvals)
+                .WithOne()
+                .HasForeignKey(approval => approval.WorkflowExecutionId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            ApplyTenantConventions(entity);
+        });
+
+        builder.Entity<WorkflowStep>(entity =>
+        {
+            entity.Property(step => step.Actor).HasMaxLength(128).IsRequired();
+            entity.Property(step => step.Name).HasMaxLength(256).IsRequired();
+            entity.Property(step => step.Status).HasMaxLength(32).IsRequired();
+            entity.Property(step => step.Tool).HasMaxLength(128);
+            entity.Property(step => step.Summary).HasMaxLength(2048);
+
+            entity.HasIndex(step => new { step.WorkflowExecutionId, step.Sequence });
+        });
+
+        builder.Entity<Approval>(entity =>
+        {
+            entity.Property(approval => approval.TenantId).HasMaxLength(64).IsRequired();
+            entity.Property(approval => approval.CapabilityName).HasMaxLength(128).IsRequired();
+            entity.Property(approval => approval.ArgumentsHash).HasMaxLength(128).IsRequired();
+            entity.Property(approval => approval.DecidedBy).HasMaxLength(128);
+
+            entity.HasIndex(approval => new { approval.TenantId, approval.Status, approval.RequestedAt });
+
+            entity.HasQueryFilter(approval => _tenantProvider.TenantId == null
+                || approval.TenantId == _tenantProvider.TenantId);
+        });
+    }
+
+    private void ConfigureAudit(ModelBuilder builder)
+    {
+        builder.Entity<AuditRecord>(entity =>
+        {
+            entity.Property(record => record.CorrelationId).HasMaxLength(64).IsRequired();
+            entity.Property(record => record.TenantId).HasMaxLength(64).IsRequired();
+            entity.Property(record => record.UserId).HasMaxLength(128).IsRequired();
+            entity.Property(record => record.Action).HasMaxLength(128).IsRequired();
+            entity.Property(record => record.Resource).HasMaxLength(256);
+            entity.Property(record => record.Tool).HasMaxLength(128);
+            entity.Property(record => record.Result).HasMaxLength(32).IsRequired();
+            entity.Property(record => record.ReasonCode).HasMaxLength(128);
+
+            entity.HasIndex(record => new { record.TenantId, record.TimestampUtc });
+            entity.HasIndex(record => record.CorrelationId);
+
+            // Deliberately NOT tenant-filtered for reads by design: audit queries are an
+            // administrative surface guarded by admin.manage, and a filter here would hide
+            // cross-tenant abuse from the very people responsible for detecting it.
+        });
+    }
+
+    /// <summary>
+    /// Applies the two conventions every tenant entity needs: an isolation filter that cannot be
+    /// forgotten at a call site, and an optimistic concurrency token.
+    /// </summary>
+    private void ApplyTenantConventions<TEntity>(
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TEntity> entity)
+        where TEntity : TenantEntity
+    {
+        entity.HasQueryFilter(record => _tenantProvider.TenantId == null
+            || record.TenantId == _tenantProvider.TenantId);
+
+        // xmin is the PostgreSQL system column holding the row version; using it avoids adding a
+        // column of our own and is updated by the database on every write.
+        entity.Property(record => record.Version).IsRowVersion().HasColumnName("xmin");
+    }
+}

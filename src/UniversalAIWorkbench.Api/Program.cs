@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
@@ -8,6 +9,9 @@ using UniversalAIWorkbench.AI;
 using UniversalAIWorkbench.AI.Chat;
 using UniversalAIWorkbench.Api.Endpoints;
 using UniversalAIWorkbench.Application.Guardrails;
+using UniversalAIWorkbench.AI.Tools;
+using UniversalAIWorkbench.Infrastructure;
+using UniversalAIWorkbench.Infrastructure.Persistence;
 using UniversalAIWorkbench.AI.Middleware;
 using UniversalAIWorkbench.Api.HealthChecks;
 using UniversalAIWorkbench.Api.Infrastructure;
@@ -41,6 +45,10 @@ builder.Services.AddOptions<FeatureOptions>()
 builder.Services.AddWorkbenchAi(builder.Configuration);
 builder.Services.AddSingleton<InputGuardrail>();
 builder.Services.AddSingleton<ChatService>();
+builder.Services.AddScoped<CapabilityToolFactory>();
+
+// ---- Infrastructure ------------------------------------------------------
+builder.Services.AddWorkbenchInfrastructure(builder.Configuration);
 
 // ---- Observability -------------------------------------------------------
 var serviceName = builder.Environment.ApplicationName;
@@ -73,7 +81,25 @@ if (aiProvider == AiProvider.Ollama)
         "ollama", HealthStatus.Unhealthy, tags: ["ready", "ai"]);
 }
 
+healthChecks.AddDbContextCheck<WorkbenchDbContext>("postgres", tags: ["ready", "data"]);
+
 var app = builder.Build();
+
+// Migrations and seeding run in system context, outside any tenant. Doing this at startup is
+// appropriate for local development; production deploys apply migrations as a separate step so a
+// rolling deployment cannot have two versions racing to alter the same schema.
+if (app.Environment.IsDevelopment())
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var tenantProvider = scope.ServiceProvider.GetRequiredService<TenantProvider>();
+    tenantProvider.AssignSystemContext();
+
+    var db = scope.ServiceProvider.GetRequiredService<WorkbenchDbContext>();
+    var startupLogger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Startup");
+
+    await db.Database.MigrateAsync();
+    await SeedData.SeedAsync(db, startupLogger, CancellationToken.None);
+}
 
 app.UseSerilogRequestLogging();
 app.UseMiddleware<CorrelationIdMiddleware>();

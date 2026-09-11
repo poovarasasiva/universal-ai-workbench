@@ -3,6 +3,11 @@ using Microsoft.AspNetCore.Mvc;
 using UniversalAIWorkbench.AI.Chat;
 using UniversalAIWorkbench.Api.Infrastructure;
 using UniversalAIWorkbench.Application.Chat;
+using UniversalAIWorkbench.Application.Capabilities;
+using UniversalAIWorkbench.Application.Configuration;
+using UniversalAIWorkbench.AI.Tools;
+using UniversalAIWorkbench.Infrastructure.Persistence;
+using Microsoft.Extensions.Options;
 
 namespace UniversalAIWorkbench.Api.Endpoints;
 
@@ -27,12 +32,25 @@ public static class ChatEndpoints
         [FromBody] ChatRequest request,
         HttpContext context,
         ChatService chatService,
+        CapabilityToolFactory toolFactory,
+        TenantProvider tenantProvider,
+        IOptionsMonitor<WorkflowOptions> limits,
         IHostEnvironment environment,
         CancellationToken cancellationToken)
     {
         var caller = CallerContextResolver.Resolve(context, environment);
 
-        var result = await chatService.CompleteAsync(request, caller, cancellationToken);
+        // Binds the tenant for this scope before any data access, so every query underneath is
+        // filtered to the authenticated tenant whether or not a call site remembers to filter.
+        tenantProvider.Assign(caller.TenantId);
+
+        // The assistant surface is not scoped to a workflow, so capabilities are limited by the
+        // caller permissions and the deployment allow-list only. The tool-call budget still caps
+        // how much work a single request can provoke.
+        var budget = new ToolCallBudget(limits.CurrentValue.MaxToolCalls);
+        var tools = toolFactory.CreateTools(caller, new CapabilityInvocationContext(), budget);
+
+        var result = await chatService.CompleteAsync(request, caller, cancellationToken, tools);
 
         return result.IsSuccess
             ? TypedResults.Ok(result.Value)

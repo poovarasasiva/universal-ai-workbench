@@ -1,0 +1,165 @@
+using UniversalAIWorkbench.Domain.Security;
+
+namespace UniversalAIWorkbench.Domain.Entities;
+
+/// <summary>
+/// Durable record of one workflow run.
+///
+/// Persisted rather than held in memory because the API must stay stateless to scale
+/// horizontally, and because a workflow suspended awaiting human approval may outlive the process
+/// that started it.
+/// </summary>
+public sealed class WorkflowExecution : TenantEntity
+{
+    public required string WorkflowName { get; set; }
+
+    public required string CorrelationId { get; set; }
+
+    public required string RequestedBy { get; set; }
+
+    public WorkflowStatus Status { get; set; } = WorkflowStatus.Pending;
+
+    /// <summary>The original request. Retained so a resumed run does not have to be re-elicited.</summary>
+    public required string Input { get; set; }
+
+    /// <summary>Serialized final result, populated only on completion.</summary>
+    public string? Result { get; set; }
+
+    /// <summary>Safe error message. Internal detail stays in the logs.</summary>
+    public string? Error { get; set; }
+
+    public DateTimeOffset? StartedAt { get; set; }
+
+    public DateTimeOffset? CompletedAt { get; set; }
+
+    public int StepCount { get; set; }
+
+    public int ToolCallCount { get; set; }
+
+    public long? InputTokens { get; set; }
+
+    public long? OutputTokens { get; set; }
+
+    public List<WorkflowStep> Steps { get; set; } = [];
+
+    public List<Approval> Approvals { get; set; } = [];
+}
+
+public enum WorkflowStatus
+{
+    Pending = 0,
+    Running = 1,
+    WaitingForApproval = 2,
+    Completed = 3,
+    Failed = 4,
+    Cancelled = 5
+}
+
+/// <summary>
+/// One observable step of a run. Holds execution metadata and evidence only - never the internal
+/// reasoning of the model, which the response contract deliberately excludes.
+/// </summary>
+public sealed class WorkflowStep
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+
+    public Guid WorkflowExecutionId { get; set; }
+
+    public int Sequence { get; set; }
+
+    /// <summary>Agent or component that performed the step, e.g. "ResearchAgent".</summary>
+    public required string Actor { get; set; }
+
+    public required string Name { get; set; }
+
+    public required string Status { get; set; }
+
+    /// <summary>Short human-readable outcome for the UI timeline.</summary>
+    public string? Summary { get; set; }
+
+    public string? Tool { get; set; }
+
+    public long DurationMs { get; set; }
+
+    public DateTimeOffset StartedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    public DateTimeOffset? CompletedAt { get; set; }
+}
+
+/// <summary>
+/// A pending or decided human approval for a high-risk action.
+///
+/// The action has not happened while this is pending. Approval is recorded against the specific
+/// arguments that were shown to the approver, so a model cannot obtain consent for one action and
+/// then perform a different one.
+/// </summary>
+public sealed class Approval
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+
+    public Guid WorkflowExecutionId { get; set; }
+
+    public required string TenantId { get; set; }
+
+    public required string CapabilityName { get; set; }
+
+    public RiskLevel Risk { get; set; }
+
+    /// <summary>Serialized arguments exactly as they will be executed.</summary>
+    public required string Arguments { get; set; }
+
+    /// <summary>Hash of the arguments, compared at execution time to detect substitution.</summary>
+    public required string ArgumentsHash { get; set; }
+
+    /// <summary>Model-stated reason, shown to the approver as an unverified claim.</summary>
+    public required string Rationale { get; set; }
+
+    public required string ExpectedEffect { get; set; }
+
+    public ApprovalStatus Status { get; set; } = ApprovalStatus.Pending;
+
+    public string? DecidedBy { get; set; }
+
+    public string? DecisionReason { get; set; }
+
+    public DateTimeOffset RequestedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    public DateTimeOffset? DecidedAt { get; set; }
+
+    /// <summary>After this time the request is treated as expired rather than approved.</summary>
+    public DateTimeOffset ExpiresAt { get; set; } = DateTimeOffset.UtcNow.AddHours(24);
+}
+
+public enum ApprovalStatus
+{
+    Pending = 0,
+    Approved = 1,
+    Rejected = 2,
+    Expired = 3
+}
+
+/// <summary>Persisted audit record. Append-only from the perspective of application code.</summary>
+public sealed class AuditRecord
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+
+    public required string CorrelationId { get; set; }
+
+    public required string TenantId { get; set; }
+
+    public required string UserId { get; set; }
+
+    public required string Action { get; set; }
+
+    public string? Resource { get; set; }
+
+    public string? Tool { get; set; }
+
+    public RiskLevel Risk { get; set; }
+
+    public required string Result { get; set; }
+
+    public string? ReasonCode { get; set; }
+
+    public DateTimeOffset TimestampUtc { get; set; } = DateTimeOffset.UtcNow;
+}

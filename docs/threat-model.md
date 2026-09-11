@@ -80,11 +80,13 @@ The model emitting protocol syntax, or a malformed structure, that is served to 
 
 ### T9 — Unbounded consumption
 
-**Mitigated.** Bounded prompt size, bounded output tokens, capped tool results, capped retrieved context, bounded workflow queue, capped concurrency, per-call and per-workflow timeouts.
+**Mitigated.** Two layers.
 
-**Mitigated.** Rate limiting is tiered by cost and partitioned by authenticated tenant and user: a sliding window for general API traffic, a **concurrency** limiter for AI calls (what matters for a model runtime is in-flight work, not arrival rate), and a token bucket for workflows. Rejections return 429 with `Retry-After`.
+*Per request:* bounded prompt size, bounded output tokens, capped tool results, capped retrieved context, bounded workflow queue, capped concurrency, per-call and per-workflow timeouts.
 
-Per-tenant *token* quotas — as opposed to request quotas — are still not implemented.
+*Across requests:* rate limiting tiered by cost and partitioned by authenticated tenant and user — a sliding window for general API traffic, a **concurrency** limiter for AI calls (what matters for a model runtime is in-flight work, not arrival rate), and a token bucket for workflows. Rejections return 429 with `Retry-After`.
+
+Per-tenant *token* quotas — as opposed to request quotas — are still not implemented, so a caller making few very large requests is bounded less tightly than one making many small ones.
 
 ### T10 — Sensitive information disclosure
 

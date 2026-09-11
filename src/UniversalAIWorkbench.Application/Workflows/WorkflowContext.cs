@@ -1,0 +1,116 @@
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
+using UniversalAIWorkbench.Application.Capabilities;
+using UniversalAIWorkbench.Domain.Security;
+
+namespace UniversalAIWorkbench.Application.Workflows;
+
+/// <summary>
+/// Builds the tool set for one workflow run.
+///
+/// Exists so the Application layer can obtain tools without referencing the AI project, keeping
+/// the dependency pointing inward. The AI project supplies the implementation.
+/// </summary>
+public abstract class CapabilityToolProvider
+{
+    public abstract WorkflowToolSet CreateFor(
+        CallerContext caller, WorkflowDefinition definition, Guid executionId, int maxToolCalls);
+}
+
+/// <param name="Remaining">Live count of tool calls left; decreases as the run proceeds.</param>
+public sealed record WorkflowToolSet(IList<AITool> Tools, Func<int> Remaining);
+
+/// <summary>
+/// Tracks and bounds one run. Step budget is enforced here rather than trusted to the workflow,
+/// and every step is persisted as it happens so a run that dies mid-flight leaves a readable trail
+/// rather than a gap.
+/// </summary>
+internal sealed class WorkflowContext : IWorkflowContext
+{
+    private readonly WorkflowToolSet _toolSet;
+    private readonly IWorkflowStateStore _stateStore;
+    private readonly Guid _executionId;
+    private readonly int _maxSteps;
+    private readonly ILogger _logger;
+
+    private Guid? _currentStepId;
+
+    public WorkflowContext(
+        WorkflowToolSet toolSet,
+        IWorkflowStateStore stateStore,
+        Guid executionId,
+        int maxSteps,
+        ILogger logger)
+    {
+        _toolSet = toolSet;
+        _stateStore = stateStore;
+        _executionId = executionId;
+        _maxSteps = maxSteps;
+        _logger = logger;
+    }
+
+    public IList<AITool> Tools => _toolSet.Tools;
+
+    public int RemainingToolCalls => _toolSet.Remaining();
+
+    public int StepCount { get; private set; }
+
+    public async Task<bool> BeginStepAsync(string actor, string name, CancellationToken cancellationToken)
+    {
+        if (StepCount >= _maxSteps)
+        {
+            // Refused rather than thrown: the correct behaviour at the step ceiling is for the
+            // workflow to answer with what it already has, not to abort and lose the work done.
+            _logger.LogWarning(
+                "Workflow {ExecutionId} reached its {MaxSteps}-step limit; refusing step '{Step}'.",
+                _executionId, _maxSteps, name);
+
+            return false;
+        }
+
+        StepCount++;
+
+        _currentStepId = await _stateStore
+            .BeginStepAsync(_executionId, StepCount, actor, name, cancellationToken)
+            .ConfigureAwait(false);
+
+        return true;
+    }
+
+    public Task CompleteStepAsync(string summary, CancellationToken cancellationToken) =>
+        _currentStepId is { } id
+            ? _stateStore.CompleteStepAsync(id, "completed", summary, cancellationToken)
+            : Task.CompletedTask;
+
+    public Task FailStepAsync(string reason, CancellationToken cancellationToken) =>
+        _currentStepId is { } id
+            ? _stateStore.CompleteStepAsync(id, "failed", reason, cancellationToken)
+            : Task.CompletedTask;
+}
+
+/// <summary>Durable workflow state. Implemented over PostgreSQL in Infrastructure.</summary>
+public interface IWorkflowStateStore
+{
+    Task<Guid> CreateAsync(
+        string tenantId,
+        string workflowName,
+        string correlationId,
+        string requestedBy,
+        string input,
+        CancellationToken cancellationToken);
+
+    Task MarkRunningAsync(Guid executionId, CancellationToken cancellationToken);
+
+    Task MarkCompletedAsync(Guid executionId, string result, int stepCount, CancellationToken cancellationToken);
+
+    Task MarkFailedAsync(Guid executionId, string error, CancellationToken cancellationToken);
+
+    Task MarkCancelledAsync(Guid executionId, CancellationToken cancellationToken);
+
+    Task MarkWaitingForApprovalAsync(Guid executionId, CancellationToken cancellationToken);
+
+    Task<Guid> BeginStepAsync(
+        Guid executionId, int sequence, string actor, string name, CancellationToken cancellationToken);
+
+    Task CompleteStepAsync(Guid stepId, string status, string summary, CancellationToken cancellationToken);
+}

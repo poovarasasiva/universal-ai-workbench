@@ -11,6 +11,10 @@ using UniversalAIWorkbench.Api.Endpoints;
 using UniversalAIWorkbench.Application.Guardrails;
 using UniversalAIWorkbench.AI.Tools;
 using UniversalAIWorkbench.AI.Rag;
+using UniversalAIWorkbench.AI.Agents;
+using UniversalAIWorkbench.AI.Structured;
+using UniversalAIWorkbench.AI.Workflows;
+using UniversalAIWorkbench.Application.Workflows;
 using UniversalAIWorkbench.Infrastructure;
 using UniversalAIWorkbench.Infrastructure.Persistence;
 using UniversalAIWorkbench.AI.Middleware;
@@ -48,6 +52,19 @@ builder.Services.AddSingleton<InputGuardrail>();
 builder.Services.AddSingleton<ChatService>();
 builder.Services.AddScoped<CapabilityToolFactory>();
 builder.Services.AddScoped<GroundedAnswerService>();
+builder.Services.AddSingleton<StructuredOutputService>();
+builder.Services.AddSingleton<WorkbenchAgents>();
+builder.Services.AddSingleton<IntentRouter>();
+builder.Services.AddScoped<CapabilityToolProvider, WorkflowCapabilityToolProvider>();
+builder.Services.AddScoped<WorkflowEngine>();
+builder.Services.AddScoped<WorkflowRegistry>();
+builder.Services.AddScoped<IWorkflow, GeneralAssistantWorkflow>();
+builder.Services.AddScoped<IWorkflow, KnowledgeRagWorkflow>();
+builder.Services.AddScoped<IWorkflow, OrderStatusWorkflow>();
+builder.Services.AddScoped<IWorkflow, IncidentInvestigationWorkflow>();
+builder.Services.AddSingleton<BackgroundWorkflowRunner>();
+builder.Services.AddSingleton<IBackgroundWorkflowRunner>(sp => sp.GetRequiredService<BackgroundWorkflowRunner>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<BackgroundWorkflowRunner>());
 
 // ---- Infrastructure ------------------------------------------------------
 builder.Services.AddWorkbenchInfrastructure(builder.Configuration);
@@ -136,6 +153,7 @@ app.MapHealthChecks("/health/ready", new()
 
 app.MapChatEndpoints();
 app.MapKnowledgeEndpoints();
+app.MapWorkflowEndpoints();
 
 app.MapHealthChecks("/health").AllowAnonymous();
 

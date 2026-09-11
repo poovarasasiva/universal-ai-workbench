@@ -5,6 +5,7 @@ using UniversalAIWorkbench.Application.Audit;
 using UniversalAIWorkbench.Application.Capabilities;
 using UniversalAIWorkbench.Application.Capabilities.Business;
 using UniversalAIWorkbench.Application.Rag;
+using UniversalAIWorkbench.Application.Workflows;
 using UniversalAIWorkbench.Infrastructure.Persistence;
 
 namespace UniversalAIWorkbench.Infrastructure;
@@ -40,6 +41,9 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<ICapability, GetCustomerOrders>();
         services.AddScoped<ICapability, GetCustomer>();
         services.AddScoped<ICapability, SearchCustomers>();
+        services.AddScoped<ICapability, SearchIncidents>();
+        services.AddScoped<IIncidentReadStore, IncidentReadStore>();
+        services.AddScoped<IWorkflowStateStore, WorkflowStateStore>();
 
         // ---- RAG ----
         var qdrantUri = new Uri(configuration.GetConnectionString("Qdrant") ?? "http://localhost:6334");

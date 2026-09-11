@@ -64,8 +64,24 @@ in response header and every log line, OpenAPI document served.
 - [x] Document versioning end to end, with supersession and duplicate detection
 - [x] Endpoints: /api/knowledge/index, /search, /ask
 - [ ] File upload and parsing (PDF/DOCX) - Phase 9
-## Phase 5 - Agents  `[ ]`
-## Phase 6 - Workflow engine  `[ ]`
+## Phase 5 - Agents  `[x]`
+- [x] Five reusable agents (Orchestrator, Research, Data, Analysis, Validation), no more
+- [x] Agent Framework used only where a tool loop is genuinely needed; plain IChatClient elsewhere
+- [x] Versioned per-agent prompts, each carrying the untrusted-content rule
+- [x] StructuredOutputService: schema parse + DataAnnotations validation + one repair
+- [x] Provider schema-rejection fallback to prompt-based JSON (same validation applied)
+- [x] IntentRouter on the fast model with few-shot examples and escalation on low confidence
+- [x] No ResponseAgent: composition from structured analysis is deterministic
+## Phase 6 - Workflow engine  `[~]`
+- [x] Plug-in IWorkflow model; new workflows need no engine change
+- [x] Engine owns authorization, tool set, limits, persistence, timeout, cancellation
+- [x] Declared capability allow-list enforced by never creating the other tools
+- [x] Per-workflow limits may tighten configured defaults but never raise them
+- [x] Durable state: WorkflowExecution + WorkflowStep persisted at each transition
+- [x] 202 + poll execution model over a bounded background queue with capped concurrency
+- [x] Workflows: general-assistant, knowledge-rag, order-status, incident-investigation
+- [x] Endpoints: POST /api/workflows, GET /{id}, POST /{id}/cancel, GET /api/capabilities
+- [ ] Approval suspend/resume wiring (Phase 10)
 ## Phase 7 - MCP  `[ ]`
 ## Phase 8 - Deep research  `[ ]`
 ## Phase 9 - Documents  `[ ]`

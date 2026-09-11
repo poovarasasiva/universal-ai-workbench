@@ -1,0 +1,205 @@
+using Microsoft.EntityFrameworkCore;
+using UniversalAIWorkbench.Application.Capabilities.Business;
+using UniversalAIWorkbench.Application.Workflows;
+using UniversalAIWorkbench.Domain.Entities;
+
+namespace UniversalAIWorkbench.Infrastructure.Persistence;
+
+public sealed class IncidentReadStore : IIncidentReadStore
+{
+    private readonly WorkbenchDbContext _db;
+
+    public IncidentReadStore(WorkbenchDbContext db) => _db = db;
+
+    public async Task<IReadOnlyList<IncidentView>> SearchAsync(
+        string tenantId,
+        string? customerCode,
+        string? customerName,
+        string? component,
+        DateTimeOffset? since,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        var query = _db.Incidents
+            .AsNoTracking()
+            .Where(incident => incident.TenantId == tenantId);
+
+        if (customerCode is not null)
+        {
+            query = query.Where(incident => incident.Customer!.Code == customerCode);
+        }
+
+        if (customerName is not null)
+        {
+            query = query.Where(incident => EF.Functions.ILike(incident.Customer!.Name, $"%{customerName}%"));
+        }
+
+        if (component is not null)
+        {
+            query = query.Where(incident => EF.Functions.ILike(incident.Component!, $"%{component}%"));
+        }
+
+        if (since is { } from)
+        {
+            query = query.Where(incident => incident.DetectedAt >= from);
+        }
+
+        return await query
+            .OrderByDescending(incident => incident.DetectedAt)
+            .Take(limit)
+            .Select(incident => new IncidentView(
+                incident.Code,
+                incident.Title,
+                incident.Description,
+                incident.Severity.ToString(),
+                incident.Status.ToString(),
+                incident.Component,
+                incident.Customer == null ? null : incident.Customer.Name,
+                incident.DetectedAt,
+                incident.ResolvedAt,
+                incident.RootCause,
+                incident.Resolution))
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+    }
+}
+
+/// <summary>
+/// Durable workflow state.
+///
+/// Each transition uses its own short-lived context from the factory. A workflow run is long and
+/// spans many awaits; holding one scoped DbContext across it would keep a pooled connection tied
+/// up for minutes while a model thinks, and would make the tracker accumulate entities for the
+/// whole run.
+/// </summary>
+public sealed class WorkflowStateStore : IWorkflowStateStore
+{
+    private readonly IDbContextFactory<WorkbenchDbContext> _factory;
+
+    public WorkflowStateStore(IDbContextFactory<WorkbenchDbContext> factory) => _factory = factory;
+
+    public async Task<Guid> CreateAsync(
+        string tenantId,
+        string workflowName,
+        string correlationId,
+        string requestedBy,
+        string input,
+        CancellationToken cancellationToken)
+    {
+        await using var db = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var execution = new WorkflowExecution
+        {
+            TenantId = tenantId,
+            WorkflowName = workflowName,
+            CorrelationId = correlationId,
+            RequestedBy = requestedBy,
+            Input = input,
+            Status = WorkflowStatus.Pending
+        };
+
+        db.WorkflowExecutions.Add(execution);
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        return execution.Id;
+    }
+
+    public Task MarkRunningAsync(Guid executionId, CancellationToken cancellationToken) =>
+        UpdateAsync(executionId, execution =>
+        {
+            execution.Status = WorkflowStatus.Running;
+            execution.StartedAt = DateTimeOffset.UtcNow;
+        }, cancellationToken);
+
+    public Task MarkCompletedAsync(
+        Guid executionId, string result, int stepCount, CancellationToken cancellationToken) =>
+        UpdateAsync(executionId, execution =>
+        {
+            execution.Status = WorkflowStatus.Completed;
+            execution.Result = result;
+            execution.StepCount = stepCount;
+            execution.CompletedAt = DateTimeOffset.UtcNow;
+        }, cancellationToken);
+
+    public Task MarkFailedAsync(Guid executionId, string error, CancellationToken cancellationToken) =>
+        UpdateAsync(executionId, execution =>
+        {
+            execution.Status = WorkflowStatus.Failed;
+            // A safe message only. Internal detail belongs in the logs, not in a row that an API
+            // response is built from.
+            execution.Error = error;
+            execution.CompletedAt = DateTimeOffset.UtcNow;
+        }, cancellationToken);
+
+    public Task MarkCancelledAsync(Guid executionId, CancellationToken cancellationToken) =>
+        UpdateAsync(executionId, execution =>
+        {
+            execution.Status = WorkflowStatus.Cancelled;
+            execution.CompletedAt = DateTimeOffset.UtcNow;
+        }, cancellationToken);
+
+    public Task MarkWaitingForApprovalAsync(Guid executionId, CancellationToken cancellationToken) =>
+        UpdateAsync(executionId, execution => execution.Status = WorkflowStatus.WaitingForApproval,
+            cancellationToken);
+
+    public async Task<Guid> BeginStepAsync(
+        Guid executionId, int sequence, string actor, string name, CancellationToken cancellationToken)
+    {
+        await using var db = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var step = new WorkflowStep
+        {
+            WorkflowExecutionId = executionId,
+            Sequence = sequence,
+            Actor = actor,
+            Name = name,
+            Status = "running"
+        };
+
+        db.WorkflowSteps.Add(step);
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        return step.Id;
+    }
+
+    public async Task CompleteStepAsync(
+        Guid stepId, string status, string summary, CancellationToken cancellationToken)
+    {
+        await using var db = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var step = await db.WorkflowSteps
+            .FirstOrDefaultAsync(record => record.Id == stepId, cancellationToken).ConfigureAwait(false);
+
+        if (step is null)
+        {
+            return;
+        }
+
+        step.Status = status;
+        step.Summary = Truncate(summary, 2048);
+        step.CompletedAt = DateTimeOffset.UtcNow;
+        step.DurationMs = (long)(step.CompletedAt.Value - step.StartedAt).TotalMilliseconds;
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task UpdateAsync(
+        Guid executionId, Action<WorkflowExecution> mutate, CancellationToken cancellationToken)
+    {
+        await using var db = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var execution = await db.WorkflowExecutions
+            .FirstOrDefaultAsync(record => record.Id == executionId, cancellationToken).ConfigureAwait(false);
+
+        if (execution is null)
+        {
+            return;
+        }
+
+        mutate(execution);
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static string Truncate(string value, int maxLength) =>
+        value.Length <= maxLength ? value : value[..maxLength];
+}

@@ -250,3 +250,21 @@ With genuinely different tokens through the real middleware:
 Fixed during this phase: `Microsoft.AspNetCore.Authentication.JwtBearer` 10.0.12 requires
 `System.IdentityModel.Tokens.Jwt` 8.19.2, and the 8.16.0 pin produced a runtime
 FileNotFoundException at first request rather than a build error.
+
+## Memory constraint resolved by model choice, not allocation
+The binding constraint on an 8 GB machine is the model, not the databases: all four together
+idle at under 250 MB, while llama3.2 (3B) takes 2.6 GB and leaves under 1 GB for KV cache.
+
+Measured on the same hardware and the same question:
+
+| Model | Resident | Warm tool call | Tool calling |
+|---|---|---|---|
+| `qwen2.5:1.5b` | 1.2 GB | ~13s | works (verified) |
+| `llama3.2` (3B) | 2.6 GB | ~250s | works |
+| `llama3.2:1b` | 1.3 GB | fast | **broken** - emits tool JSON as prose |
+
+The local profile now defaults to `qwen2.5:1.5b`, which is a configuration change only. Ollama
+is also configured with `OLLAMA_NUM_PARALLEL=1` and an explicit `OLLAMA_MAX_LOADED_MODELS`,
+since two co-resident models is what turned a 190s workflow step into a 737s one earlier.
+
+This should unblock the incident-investigation workflow, which is still marked `[~]`.

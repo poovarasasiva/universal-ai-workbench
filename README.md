@@ -91,35 +91,64 @@ A modular monolith ([ADR-001](docs/architecture-decisions/ADR-001-modular-monoli
 
 Prerequisites: .NET 10 SDK, Docker Desktop, Node 20+ (frontend only).
 
-### Give Docker enough memory first
+### Memory: pick the model to fit the machine
 
-This matters more than CPU count, and getting it wrong looks like a performance mystery rather than an error.
+Memory matters far more than CPU count here, and getting it wrong looks like a performance mystery rather than an error.
 
-**Allow Docker at least 8 GiB.** The chat model alone occupies ~2.6 GiB resident, and it needs headroom beyond that for its KV cache, alongside PostgreSQL, MongoDB, Redis and Qdrant.
+**The model is the entire squeeze.** Measured on this stack, the four databases together idle at under 250 MB:
 
-Measured on a machine with 16 CPUs but only 3.56 GiB allotted to Docker: generation ran at **0.82 tokens/sec** while Ollama used 2.55 of 3.56 GiB. CPU sat at ~765% of a possible 1600% — the bottleneck was memory, not compute. A single-turn answer took ~35s and a multi-agent workflow step took over 12 minutes.
+| Container | Idle |
+|---|---|
+| MongoDB | 185 MB |
+| Qdrant | 32 MB |
+| PostgreSQL | 24 MB |
+| Redis | 5 MB |
+| Ollama (no model loaded) | 42 MB |
 
-On Windows, Docker Desktop uses WSL2, so set it in `%UserProfile%\.wslconfig`:
+So tuning the databases is wasted effort. What matters is which model you load.
+
+#### Measured on 8 GB system RAM, 3.56 GiB to Docker
+
+| Model | Resident | Warm tool call |
+|---|---|---|
+| `qwen2.5:1.5b` | 1.2 GB | **~13 s** |
+| `llama3.2` (3B) | 2.6 GB | ~250 s |
+
+Same hardware, same question, ~19x difference. The 3B model fits but leaves under 1 GB for KV cache, so it spends its time paging rather than generating — CPU sat at 765% of a possible 1600%, which is the signature of a memory bottleneck, not a compute one.
+
+The local profile therefore defaults to `qwen2.5:1.5b`. Verify a candidate model can actually call tools before adopting it:
+
+```bash
+docker exec <ollama> ollama show qwen2.5:1.5b   # look for "tools" under Capabilities
+```
+
+`llama3.2:1b` is fast and ~1.3 GB but **cannot call tools** — it emits function-call JSON as prose, which the output guardrail now rejects. Speed is worthless if the model cannot use a tool.
+
+#### If you have RAM to spare
+
+On 16 GB or more, give Docker 8 GiB and use a larger model for better answers — it is configuration only:
+
+```bash
+AI__Models__Chat=llama3.2
+AI__Models__Reasoning=llama3.2
+```
+
+On Windows, Docker Desktop runs on WSL2, so set it in `%UserProfile%\.wslconfig`:
 
 ```ini
 [wsl2]
-memory=10GB
+memory=8GB
 processors=8
 ```
 
-Then `wsl --shutdown` and restart Docker Desktop. On macOS and Linux, raise the memory limit in Docker Desktop's Resources settings.
+Then `wsl --shutdown` and restart Docker Desktop. On macOS and Linux, raise the limit in Docker Desktop's Resources settings.
+
+**On an 8 GB machine, do not do this.** Windows itself needs 2.5–3 GB; allocating most of your RAM to WSL2 causes Windows to swap, which is slower than the constraint you started with. About 5 GB is the practical ceiling, and a smaller model buys more than that extra 1.4 GB does.
 
 Check what you actually have:
 
 ```bash
 docker info --format '{{.MemTotal}} {{.NCPU}}'
-```
-
-If you cannot spare the memory, use smaller models — the platform routes by role, so this is configuration only:
-
-```bash
-AI__Models__Chat=llama3.2:1b
-AI__Models__Reasoning=llama3.2:1b
 ```
 
 ```powershell

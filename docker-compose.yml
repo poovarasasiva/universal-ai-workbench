@@ -69,6 +69,17 @@ services:
   ollama:
     image: ollama/ollama:latest
     ports: ["11434:11434"]
+    environment:
+      # How many models may be resident at once. On a memory-constrained VM two co-resident
+      # models is what turns a 190s workflow step into a 737s one - the runtime starts competing
+      # with itself for pages. Unloading and reloading costs seconds; thrashing costs minutes.
+      OLLAMA_MAX_LOADED_MODELS: ${OLLAMA_MAX_LOADED_MODELS:-2}
+      # One request at a time. Parallel requests to a CPU-bound local model make every one of
+      # them slower rather than finishing any sooner, and each adds its own KV cache.
+      OLLAMA_NUM_PARALLEL: ${OLLAMA_NUM_PARALLEL:-1}
+      # How long an idle model stays resident. Shorter frees memory sooner at the cost of a
+      # reload; longer keeps the common path warm.
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-5m}
     volumes:
       - ollama-models:/root/.ollama
     healthcheck:

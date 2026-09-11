@@ -8,6 +8,8 @@ using Serilog;
 using UniversalAIWorkbench.AI;
 using UniversalAIWorkbench.AI.Chat;
 using UniversalAIWorkbench.Api.Endpoints;
+using UniversalAIWorkbench.Api.Mcp;
+using UniversalAIWorkbench.AI.Mcp;
 using UniversalAIWorkbench.Application.Guardrails;
 using UniversalAIWorkbench.AI.Tools;
 using UniversalAIWorkbench.AI.Rag;
@@ -84,6 +86,24 @@ builder.Services.AddOpenTelemetry()
         .AddMeter(TokenUsageTracker.MeterName)
         .AddOtlpExporter());
 
+// ---- MCP ------------------------------------------------------------------
+builder.Services.AddOptions<McpOptions>()
+    .Bind(builder.Configuration.GetSection(McpOptions.SectionName))
+    .ValidateDataAnnotations().ValidateOnStart();
+
+// The outbound client is registered regardless of the server surface: consuming external MCP
+// tools and publishing our own are independent decisions. It connects lazily, so registering it
+// costs nothing when no servers are configured.
+builder.Services.AddSingleton<McpClientRegistry>();
+
+// Gated on the feature flag: a deployment that does not want an MCP surface should not have one
+// listening at all.
+if (builder.Configuration.GetValue<bool>($"{FeatureOptions.SectionName}:Mcp"))
+{
+    builder.Services.AddHttpContextAccessor();
+    builder.Services.AddWorkbenchMcpServer(builder.Configuration);
+}
+
 // ---- API surface ---------------------------------------------------------
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
@@ -154,6 +174,13 @@ app.MapHealthChecks("/health/ready", new()
 app.MapChatEndpoints();
 app.MapKnowledgeEndpoints();
 app.MapWorkflowEndpoints();
+
+if (app.Configuration.GetValue<bool>($"{FeatureOptions.SectionName}:Mcp"))
+{
+    // Streamable HTTP transport. Authentication and tenant binding happen inside the handlers,
+    // which route every call through the same capability invoker as the HTTP surface.
+    app.MapMcp("/mcp");
+}
 
 app.MapHealthChecks("/health").AllowAnonymous();
 

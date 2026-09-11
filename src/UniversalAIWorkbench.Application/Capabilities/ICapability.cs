@@ -75,8 +75,7 @@ public abstract class Capability<TArguments> : ICapability
         TArguments arguments, CallerContext caller, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Source-generated type info keeps deserialization trim-friendly and avoids reflection on a
-    /// hot path that runs once per tool call.
+    /// Type info for the argument model, resolved from the shared options.
     /// </summary>
     protected virtual JsonTypeInfo<TArguments> ArgumentTypeInfo =>
         (JsonTypeInfo<TArguments>)CapabilityJson.Options.GetTypeInfo(typeof(TArguments));
@@ -84,8 +83,18 @@ public abstract class Capability<TArguments> : ICapability
 
 public static class CapabilityJson
 {
+    /// <summary>
+    /// Serializer options shared by every capability.
+    ///
+    /// The resolver is set explicitly rather than left to be inferred. Without it, these options
+    /// have no resolver until something happens to serialize through them first, and
+    /// <c>GetTypeInfo</c> throws until that happens - so whether a capability worked depended on
+    /// which entry point had run before it. That is exactly the kind of order dependence that
+    /// looks fine until a second caller arrives.
+    /// </summary>
     public static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
     {
-        PropertyNameCaseInsensitive = true
+        PropertyNameCaseInsensitive = true,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver()
     };
 }

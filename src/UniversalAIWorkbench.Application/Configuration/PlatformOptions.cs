@@ -69,3 +69,38 @@ public sealed class FeatureOptions
     public bool Evaluation { get; set; }
     public bool Multimodal { get; set; }
 }
+
+/// <summary>
+/// External MCP servers this deployment may connect to.
+///
+/// There is no discovery mechanism by design. Every server and every tool is named explicitly in
+/// configuration, so the set of external code paths reachable from an agent is something an
+/// operator decided, not something a remote party can expand.
+/// </summary>
+public sealed class McpOptions
+{
+    public const string SectionName = "Mcp";
+
+    /// <summary>Master switch for outbound MCP. Off means no external connection is attempted.</summary>
+    public bool Enabled { get; set; }
+
+    public IList<McpServerOptions> Servers { get; set; } = [];
+}
+
+public sealed class McpServerOptions
+{
+    [Required]
+    public required string Name { get; set; }
+
+    [Required]
+    public required Uri Endpoint { get; set; }
+
+    /// <summary>
+    /// Tools admitted from this server. Empty means none: a server that has not had its tools
+    /// reviewed contributes nothing, rather than everything it happens to advertise.
+    /// </summary>
+    public IList<string> AllowedTools { get; set; } = [];
+
+    [Range(1, 300)]
+    public int TimeoutSeconds { get; set; } = 30;
+}

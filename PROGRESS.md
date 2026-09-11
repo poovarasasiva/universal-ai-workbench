@@ -83,7 +83,16 @@ in response header and every log line, OpenAPI document served.
 - [~] incident-investigation: steps verified individually; full run not yet completed on this hardware
 - [x] Endpoints: POST /api/workflows, GET /{id}, POST /{id}/cancel, GET /api/capabilities
 - [ ] Approval suspend/resume wiring (Phase 10)
-## Phase 7 - MCP  `[ ]`
+## Phase 7 - MCP  `[x]`
+- [x] MCP server over streamable HTTP at /mcp, gated on Features:Mcp
+- [x] Tools filtered by ExposeViaMcp AND caller permission at listing time
+- [x] Every MCP call routed through the same CapabilityInvoker as the HTTP surface
+- [x] Resources: customer://{code}, order://{code}, authorized via their capability
+- [x] Prompts: investigate_incident, analyze_customer
+- [x] MCP client with server allow-list, per-server tool allow-list, fail-closed default
+- [x] Description sanitising: injection patterns stripped, length bounded, source attributed
+- [x] Tool namespacing so external tools cannot impersonate first-party capabilities
+- [x] External results fenced as untrusted data and size-capped
 ## Phase 8 - Deep research  `[ ]`
 ## Phase 9 - Documents  `[ ]`
 ## Phase 10 - Human-in-the-loop  `[ ]`
@@ -152,3 +161,13 @@ the output space is a closed label set.
 (evidence gathering completes, tool calls succeed, the schema fallback fires correctly,
 cancellation works) but has not yet been observed running to completion on this hardware.
 It is marked `[~]`, not `[x]`.
+
+### Phase 7 runtime verification (Demo 7)
+Exercised with a real MCP client against the running server:
+- Handshake, then tool/resource/prompt discovery, all permission-filtered.
+- `get_order_status(ORD-1001)` returned live seeded data.
+- `get_order_status(ORD-2001)` returned not-found - it exists, under another tenant. Tenant
+  isolation holds over MCP.
+- `customer://CUST-1001` resolved through the capability layer.
+- `investigate_incident` prompt rendered with arguments substituted.
+- All calls present in the audit table.

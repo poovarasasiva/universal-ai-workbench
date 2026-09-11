@@ -25,7 +25,10 @@ public static class WorkflowEndpoints
 {
     public static IEndpointRouteBuilder MapWorkflowEndpoints(this IEndpointRouteBuilder routes)
     {
-        var group = routes.MapGroup("/api/workflows").WithTags("Workflows");
+        var group = routes.MapGroup("/api/workflows")
+            .WithTags("Workflows")
+            // The most expensive operation the platform offers: a small burst, replenished slowly.
+            .RequireRateLimiting(RateLimiting.Workflows);
 
         group.MapPost("/", StartAsync)
             .WithName("StartWorkflow")
@@ -42,7 +45,8 @@ public static class WorkflowEndpoints
         routes.MapGet("/api/capabilities", GetCapabilities)
             .WithTags("Capabilities")
             .WithName("ListCapabilities")
-            .WithSummary("Lists the capabilities available to the caller.");
+            .WithSummary("Lists the capabilities available to the caller.")
+            .RequireRateLimiting(RateLimiting.Api);
 
         return routes;
     }

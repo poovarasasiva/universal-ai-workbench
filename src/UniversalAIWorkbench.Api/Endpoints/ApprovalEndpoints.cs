@@ -20,7 +20,9 @@ public static class ApprovalEndpoints
 {
     public static IEndpointRouteBuilder MapApprovalEndpoints(this IEndpointRouteBuilder routes)
     {
-        var group = routes.MapGroup("/api/approvals").WithTags("Approvals");
+        var group = routes.MapGroup("/api/approvals")
+            .WithTags("Approvals")
+            .RequireRateLimiting(RateLimiting.Api);
 
         group.MapGet("/", GetPendingAsync)
             .WithName("ListPendingApprovals")
@@ -29,12 +31,14 @@ public static class ApprovalEndpoints
         routes.MapPost("/api/workflows/{id:guid}/approve", ApproveAsync)
             .WithTags("Approvals")
             .WithName("ApproveWorkflowAction")
-            .WithSummary("Approves the pending action for a run and resumes it.");
+            .WithSummary("Approves the pending action for a run and resumes it.")
+            .RequireRateLimiting(RateLimiting.Api);
 
         routes.MapPost("/api/workflows/{id:guid}/reject", RejectAsync)
             .WithTags("Approvals")
             .WithName("RejectWorkflowAction")
-            .WithSummary("Rejects the pending action for a run.");
+            .WithSummary("Rejects the pending action for a run.")
+            .RequireRateLimiting(RateLimiting.Api);
 
         return routes;
     }

@@ -104,3 +104,76 @@ public sealed class McpServerOptions
     [Range(1, 300)]
     public int TimeoutSeconds { get; set; } = 30;
 }
+
+/// <summary>
+/// Request limits, tiered by what an operation actually costs.
+///
+/// Defaults are deliberately generous enough not to obstruct ordinary use and tight enough to
+/// bound a runaway client. They are configuration because the right numbers depend on the
+/// deployment, the hardware and the provider, and no constant could be right for all three.
+/// </summary>
+public sealed class RateLimitOptions
+{
+    public const string SectionName = "RateLimits";
+
+    public WindowLimit Api { get; set; } = new() { PermitLimit = 120, WindowSeconds = 60 };
+
+    public ConcurrencyLimit Ai { get; set; } = new() { ConcurrentRequests = 2, QueueLimit = 4 };
+
+    public BurstLimit Workflows { get; set; } = new()
+    {
+        Burst = 5,
+        TokensPerPeriod = 5,
+        ReplenishmentSeconds = 300
+    };
+
+    public WindowLimit Mcp { get; set; } = new() { PermitLimit = 60, WindowSeconds = 60 };
+}
+
+public sealed class WindowLimit
+{
+    [Range(1, 100_000)] public int PermitLimit { get; set; } = 120;
+    [Range(1, 3600)] public int WindowSeconds { get; set; } = 60;
+}
+
+public sealed class ConcurrencyLimit
+{
+    /// <summary>
+    /// In-flight AI requests per caller. Small on purpose: a local model runtime serving several
+    /// requests at once slows all of them rather than completing any sooner.
+    /// </summary>
+    [Range(1, 100)] public int ConcurrentRequests { get; set; } = 2;
+
+    [Range(0, 1000)] public int QueueLimit { get; set; } = 4;
+}
+
+public sealed class BurstLimit
+{
+    /// <summary>Maximum requests that may be made back to back before replenishment matters.</summary>
+    [Range(1, 1000)] public int Burst { get; set; } = 5;
+    [Range(1, 1000)] public int TokensPerPeriod { get; set; } = 5;
+    [Range(1, 86_400)] public int ReplenishmentSeconds { get; set; } = 300;
+}
+
+/// <summary>
+/// Provider fallback.
+///
+/// Fallback trades correctness for availability, which is acceptable for a summary and not
+/// acceptable for a destructive action. The distinction is configuration rather than a hard-coded
+/// rule because which operations a given deployment considers critical is a business decision.
+/// </summary>
+public sealed class FallbackOptions
+{
+    public const string SectionName = "Fallback";
+
+    public bool Enabled { get; set; }
+
+    /// <summary>Model role to fall back to when the primary is unavailable.</summary>
+    public string? FallbackRole { get; set; }
+
+    /// <summary>
+    /// When true, a high-risk operation fails rather than silently running on a weaker model.
+    /// Degrading the model behind an irreversible action is not a safe default.
+    /// </summary>
+    public bool AllowForHighRisk { get; set; }
+}

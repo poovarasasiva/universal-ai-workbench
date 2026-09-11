@@ -15,7 +15,10 @@ public static class ChatEndpoints
 {
     public static IEndpointRouteBuilder MapChatEndpoints(this IEndpointRouteBuilder routes)
     {
-        var group = routes.MapGroup("/api/chat").WithTags("Chat");
+        var group = routes.MapGroup("/api/chat")
+            .WithTags("Chat")
+            // Concurrency-limited: these calls occupy the model runtime for the whole request.
+            .RequireRateLimiting(RateLimiting.Ai);
 
         group.MapPost("/", CompleteAsync)
             .WithName("Chat")

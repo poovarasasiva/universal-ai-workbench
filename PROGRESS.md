@@ -107,7 +107,16 @@ in response header and every log line, OpenAPI document served.
 - [x] order-action workflow suspending and resuming across the gate
 - [x] Endpoints: GET /api/approvals, POST /api/workflows/{id}/approve|reject
 ## Phase 11 - Security hardening  `[ ]`
-## Phase 12 - Resilience  `[ ]`
+## Phase 12 - Resilience  `[x]`
+- [x] Rate limiting tiered by cost: api (sliding), ai (concurrency), workflows (token bucket), mcp
+- [x] Partitioned by authenticated tenant+user, never by IP
+- [x] 429 with ProblemDetails and Retry-After
+- [x] Idempotency-Key replay, Redis-backed, keyed by tenant+user+path+key
+- [x] Idempotency evaluated BEFORE rate limiting (a replay provokes no work)
+- [x] Failed responses deliberately not cached
+- [x] Provider fallback: opt-out per call, never for high-risk, never on cancellation
+- [x] Degraded responses explicitly marked, never silent
+- [x] Retry/timeout/circuit-breaker on AI HTTP calls (Phase 0), per-capability and per-workflow timeouts
 ## Phase 13 - Observability  `[~]` (baseline delivered in Phase 0)
 ## Phase 14 - Evaluation  `[ ]`
 ## Phase 15 - Cloud profile  `[~]` (Azure OpenAI / OpenAI adapters wired; untested against real endpoints)
@@ -202,3 +211,17 @@ Fixed while verifying: a resumed run restarted its step numbering at 1, collidin
 first pass and producing an ambiguous timeline. Step sequence is now derived from what is
 already persisted, so history reads correctly across a resume - which is exactly when someone
 is most likely to be reading it.
+
+### Phase 12 runtime verification
+- Rate limiting: with `Workflows.Burst = 3`, requests 1-3 returned 202 and 4-5 returned 429
+  with ProblemDetails and `Retry-After: 60`.
+- Idempotency: one real execution followed by three replays of the same key, all returning the
+  **same** workflow id with `Idempotency-Replayed: true`, and exactly one row in
+  `WorkflowExecutions`. Redis confirmed holding the entries with an 86,273s TTL.
+- Failed responses are not cached: a 404 repeated with the same key executed again rather than
+  replaying the failure.
+
+Corrected while verifying: idempotency was originally placed **after** rate limiting, so a
+replay consumed a workflow token. A replay is the same logical operation as the original, which
+already paid - charging it again throttles a correctly-retrying client faster than a careless
+one. Idempotency now runs first.

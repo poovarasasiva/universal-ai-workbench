@@ -82,7 +82,9 @@ The model emitting protocol syntax, or a malformed structure, that is served to 
 
 **Mitigated.** Bounded prompt size, bounded output tokens, capped tool results, capped retrieved context, bounded workflow queue, capped concurrency, per-call and per-workflow timeouts.
 
-**Partially mitigated.** Per-tenant rate limiting and quotas are not yet implemented (Phase 12).
+**Mitigated.** Rate limiting is tiered by cost and partitioned by authenticated tenant and user: a sliding window for general API traffic, a **concurrency** limiter for AI calls (what matters for a model runtime is in-flight work, not arrival rate), and a token bucket for workflows. Rejections return 429 with `Retry-After`.
+
+Per-tenant *token* quotas — as opposed to request quotas — are still not implemented.
 
 ### T10 — Sensitive information disclosure
 
@@ -111,7 +113,7 @@ The most insidious failure, because it looks like success.
 - **Local model quality.** Small models follow instructions less reliably. The design compensates by never depending on the model for a security decision, but answer *quality* genuinely varies.
 - **Approval fatigue.** If too many actions require approval, approvers rubber-stamp. Risk classification should stay honest rather than defensive.
 - **The audit trail is append-only by application convention**, not enforced at the database level. A compromised application credential could in principle alter it.
-- **No rate limiting yet.** An authenticated caller can currently consume more model capacity than intended.
+- **No token-based quota.** Request rate is limited, but a caller making few very large requests can still consume more model capacity than a caller making many small ones.
 
 ## What would change my assessment
 

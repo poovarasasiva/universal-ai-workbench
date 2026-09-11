@@ -105,6 +105,34 @@ if (builder.Configuration.GetValue<bool>($"{FeatureOptions.SectionName}:Mcp"))
     builder.Services.AddWorkbenchMcpServer(builder.Configuration);
 }
 
+// ---- Resilience -----------------------------------------------------------
+builder.Services.AddOptions<RateLimitOptions>()
+    .Bind(builder.Configuration.GetSection(RateLimitOptions.SectionName))
+    .ValidateDataAnnotations().ValidateOnStart();
+builder.Services.AddOptions<FallbackOptions>()
+    .Bind(builder.Configuration.GetSection(FallbackOptions.SectionName))
+    .ValidateOnStart();
+builder.Services.AddWorkbenchRateLimiting(builder.Configuration);
+
+// Redis backs idempotency so a replayed key is recognised across instances. Without a shared
+// store, a retry that lands on a different instance would execute a second time - exactly the
+// case idempotency exists to prevent.
+var redisConnection = builder.Configuration.GetConnectionString("Redis");
+if (!string.IsNullOrWhiteSpace(redisConnection))
+{
+    builder.Services.AddStackExchangeRedisCache(options =>
+    {
+        options.Configuration = redisConnection;
+        options.InstanceName = "workbench:";
+    });
+}
+else
+{
+    // In-memory keeps single-instance development working, and is explicitly not sufficient for
+    // a scaled-out deployment.
+    builder.Services.AddDistributedMemoryCache();
+}
+
 // ---- API surface ---------------------------------------------------------
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
@@ -151,6 +179,20 @@ if (app.Environment.IsDevelopment())
 app.UseSerilogRequestLogging();
 app.UseMiddleware<CorrelationIdMiddleware>();
 
+// Idempotency runs BEFORE rate limiting, deliberately.
+//
+// A replayed request is semantically the same operation as the original, which already paid its
+// token. It provokes no new work - it is a cache read - so charging it again would throttle a
+// correctly-retrying client faster than one that retries carelessly without a key, which is
+// precisely backwards.
+//
+// Everything that is not a replay falls through to the limiter and is charged normally, so the
+// budget still bounds real work. Volumetric floods of replayed keys are a packet-level concern
+// for the ingress or reverse proxy; application rate limiting here exists to bound expensive
+// work, not traffic.
+app.UseMiddleware<IdempotencyMiddleware>();
+app.UseRateLimiter();
+
 // Consistent ProblemDetails for every unhandled failure; stack traces are logged, never returned.
 app.UseExceptionHandler();
 app.UseStatusCodePages();
@@ -181,7 +223,7 @@ if (app.Configuration.GetValue<bool>($"{FeatureOptions.SectionName}:Mcp"))
 {
     // Streamable HTTP transport. Authentication and tenant binding happen inside the handlers,
     // which route every call through the same capability invoker as the HTTP surface.
-    app.MapMcp("/mcp");
+    app.MapMcp("/mcp").RequireRateLimiting(RateLimiting.Mcp);
 }
 
 app.MapHealthChecks("/health").AllowAnonymous();

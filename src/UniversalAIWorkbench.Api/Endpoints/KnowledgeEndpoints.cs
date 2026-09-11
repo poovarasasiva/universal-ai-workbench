@@ -38,7 +38,10 @@ public static class KnowledgeEndpoints
 {
     public static IEndpointRouteBuilder MapKnowledgeEndpoints(this IEndpointRouteBuilder routes)
     {
-        var group = routes.MapGroup("/api/knowledge").WithTags("Knowledge");
+        var group = routes.MapGroup("/api/knowledge")
+            .WithTags("Knowledge")
+            // Indexing and answering both run embeddings or a completion, so they share the AI budget.
+            .RequireRateLimiting(RateLimiting.Ai);
 
         group.MapPost("/index", IndexAsync)
             .WithName("IndexDocument")

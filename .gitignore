@@ -1,0 +1,27 @@
+# Build output
+bin/
+obj/
+artifacts/
+*.user
+.vs/
+.idea/
+
+# Secrets and local configuration
+.env
+*.env.local
+appsettings.Local.json
+secrets.json
+
+# Logs
+logs/
+*.log
+
+# Frontend
+node_modules/
+dist/
+.angular/
+
+# Test output
+TestResults/
+coverage/
+*.trx

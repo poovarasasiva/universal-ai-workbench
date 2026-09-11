@@ -1,0 +1,59 @@
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Http.Resilience;
+using Microsoft.Extensions.Options;
+using UniversalAIWorkbench.AI.Middleware;
+using UniversalAIWorkbench.AI.Providers;
+using UniversalAIWorkbench.Application.Configuration;
+
+namespace UniversalAIWorkbench.AI;
+
+/// <summary>
+/// AI composition root. Everything provider-specific is confined to this call graph so that
+/// switching providers is a configuration change, not a code change.
+/// </summary>
+public static class AiServiceCollectionExtensions
+{
+    public static IServiceCollection AddWorkbenchAi(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<AiOptions>()
+            .Bind(configuration.GetSection(AiOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddMetrics();
+        services.AddSingleton<TokenUsageTracker>();
+
+        var aiOptions = configuration.GetSection(AiOptions.SectionName).Get<AiOptions>() ?? new AiOptions();
+
+        // A single pooled, resilient HttpClient shared by every AI provider call. Retries cover
+        // only transient transport failures; the model call itself is not retried blindly.
+        services.AddHttpClient(AiHttpClients.Provider)
+            .ConfigureHttpClient(client => client.Timeout = TimeSpan.FromSeconds(aiOptions.TimeoutSeconds))
+            .AddStandardResilienceHandler(resilience =>
+            {
+                resilience.Retry.MaxRetryAttempts = aiOptions.MaxRetries;
+                resilience.Retry.UseJitter = true;
+                resilience.AttemptTimeout.Timeout = TimeSpan.FromSeconds(aiOptions.TimeoutSeconds);
+                resilience.TotalRequestTimeout.Timeout =
+                    TimeSpan.FromSeconds(aiOptions.TimeoutSeconds * (aiOptions.MaxRetries + 1));
+                resilience.CircuitBreaker.SamplingDuration =
+                    TimeSpan.FromSeconds(Math.Max(aiOptions.TimeoutSeconds * 2, 30));
+            });
+
+        services.AddSingleton<IModelRouter, ModelRouter>();
+
+        // Application code injects IChatClient directly for the common case and only reaches for
+        // IModelRouter when it genuinely needs a non-default model role.
+        services.AddSingleton<IChatClient>(sp => sp.GetRequiredService<IModelRouter>().GetClient());
+
+        services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(sp =>
+        {
+            var options = sp.GetRequiredService<IOptions<AiOptions>>().Value;
+            return ChatClientFactory.CreateEmbeddingGenerator(options, sp);
+        });
+
+        return services;
+    }
+}

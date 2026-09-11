@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/UniversalAIWorkbench.AI/UniversalAIWorkbench.AI.csproj" />
+    <Project Path="src/UniversalAIWorkbench.Api/UniversalAIWorkbench.Api.csproj" />
+    <Project Path="src/UniversalAIWorkbench.Application/UniversalAIWorkbench.Application.csproj" />
+    <Project Path="src/UniversalAIWorkbench.Domain/UniversalAIWorkbench.Domain.csproj" />
+    <Project Path="src/UniversalAIWorkbench.Infrastructure/UniversalAIWorkbench.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/UniversalAIWorkbench.UnitTests/UniversalAIWorkbench.UnitTests.csproj" />
+  </Folder>
+</Solution>

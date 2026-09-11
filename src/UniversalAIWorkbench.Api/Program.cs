@@ -1,0 +1,102 @@
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
+using Scalar.AspNetCore;
+using Serilog;
+using UniversalAIWorkbench.AI;
+using UniversalAIWorkbench.AI.Middleware;
+using UniversalAIWorkbench.Api.HealthChecks;
+using UniversalAIWorkbench.Api.Infrastructure;
+using UniversalAIWorkbench.Application.Configuration;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// ---- Logging -------------------------------------------------------------
+// Structured JSON logs in every environment; readable console locally. Serilog is configured
+// entirely from configuration so log sinks and levels change without a rebuild.
+builder.Host.UseSerilog((context, services, configuration) => configuration
+    .ReadFrom.Configuration(context.Configuration)
+    .ReadFrom.Services(services)
+    .Enrich.FromLogContext());
+
+// ---- Options -------------------------------------------------------------
+builder.Services.AddOptions<WorkflowOptions>()
+    .Bind(builder.Configuration.GetSection(WorkflowOptions.SectionName))
+    .ValidateDataAnnotations().ValidateOnStart();
+builder.Services.AddOptions<SecurityOptions>()
+    .Bind(builder.Configuration.GetSection(SecurityOptions.SectionName))
+    .ValidateDataAnnotations().ValidateOnStart();
+builder.Services.AddOptions<RagOptions>()
+    .Bind(builder.Configuration.GetSection(RagOptions.SectionName))
+    .ValidateDataAnnotations().ValidateOnStart();
+builder.Services.AddOptions<FeatureOptions>()
+    .Bind(builder.Configuration.GetSection(FeatureOptions.SectionName))
+    .ValidateOnStart();
+
+// ---- AI ------------------------------------------------------------------
+builder.Services.AddWorkbenchAi(builder.Configuration);
+
+// ---- Observability -------------------------------------------------------
+var serviceName = builder.Environment.ApplicationName;
+builder.Services.AddOpenTelemetry()
+    .ConfigureResource(resource => resource.AddService(serviceName))
+    .WithTracing(tracing => tracing
+        .AddAspNetCoreInstrumentation()
+        .AddHttpClientInstrumentation()
+        .AddSource("UniversalAIWorkbench.AI")
+        .AddOtlpExporter())
+    .WithMetrics(metrics => metrics
+        .AddAspNetCoreInstrumentation()
+        .AddHttpClientInstrumentation()
+        .AddMeter(TokenUsageTracker.MeterName)
+        .AddOtlpExporter());
+
+// ---- API surface ---------------------------------------------------------
+builder.Services.AddProblemDetails();
+builder.Services.AddOpenApi();
+
+// ---- Health --------------------------------------------------------------
+// Readiness verifies only dependencies the application genuinely cannot serve without.
+// Optional integrations must never be able to mark the whole application unhealthy.
+var healthChecks = builder.Services.AddHealthChecks();
+
+var aiProvider = builder.Configuration.GetValue<AiProvider>($"{AiOptions.SectionName}:Provider");
+if (aiProvider == AiProvider.Ollama)
+{
+    healthChecks.AddCheck<OllamaHealthCheck>(
+        "ollama", HealthStatus.Unhealthy, tags: ["ready", "ai"]);
+}
+
+var app = builder.Build();
+
+app.UseSerilogRequestLogging();
+app.UseMiddleware<CorrelationIdMiddleware>();
+
+// Consistent ProblemDetails for every unhandled failure; stack traces are logged, never returned.
+app.UseExceptionHandler();
+app.UseStatusCodePages();
+
+if (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi();
+    app.MapScalarApiReference();
+}
+
+// Liveness answers "is the process running"; it must never touch a dependency.
+app.MapHealthChecks("/health/live", new()
+{
+    Predicate = _ => false
+}).AllowAnonymous();
+
+app.MapHealthChecks("/health/ready", new()
+{
+    Predicate = check => check.Tags.Contains("ready")
+}).AllowAnonymous();
+
+app.MapHealthChecks("/health").AllowAnonymous();
+
+app.Run();
+
+/// <summary>Exposed so the integration test host can reference the API entry point.</summary>
+public partial class Program;

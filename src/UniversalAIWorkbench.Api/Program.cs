@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Azure.Monitor.OpenTelemetry.Exporter;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
@@ -26,6 +27,16 @@ using UniversalAIWorkbench.Application.Configuration;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// ---- Key Vault -----------------------------------------------------------
+// Added before anything reads configuration, because everything after this point may depend on a
+// secret that lives there.
+//
+// Secrets arrive as configuration rather than through a client the application calls. Nothing in
+// the codebase knows a secret came from a vault: the same code reads AI:AzureOpenAI:ApiKey whether
+// it came from Key Vault, an environment variable, or user secrets on a laptop. That is what keeps
+// every component testable without a cloud dependency.
+AzureKeyVaultConfiguration.AddIfConfigured(builder.Configuration, builder.Environment);
+
 // ---- Logging -------------------------------------------------------------
 // Structured JSON logs in every environment; readable console locally. Serilog is configured
 // entirely from configuration so log sinks and levels change without a rebuild.
@@ -43,6 +54,9 @@ builder.Services.AddOptions<SecurityOptions>()
     .ValidateDataAnnotations().ValidateOnStart();
 builder.Services.AddOptions<RagOptions>()
     .Bind(builder.Configuration.GetSection(RagOptions.SectionName))
+    .ValidateDataAnnotations().ValidateOnStart();
+builder.Services.AddOptions<AzureOptions>()
+    .Bind(builder.Configuration.GetSection(AzureOptions.SectionName))
     .ValidateDataAnnotations().ValidateOnStart();
 builder.Services.AddOptions<ResearchOptions>()
     .Bind(builder.Configuration.GetSection(ResearchOptions.SectionName))
@@ -90,6 +104,25 @@ builder.Services.AddOpenTelemetry()
         .AddHttpClientInstrumentation()
         .AddMeter(TokenUsageTracker.MeterName)
         .AddOtlpExporter());
+
+// Application Insights as an OpenTelemetry exporter rather than a second SDK alongside it.
+//
+// The alternative - the Application Insights SDK - would mean two instrumentation stacks
+// collecting the same spans, and traces that agree with each other only by coincidence. As an
+// exporter it is a destination for telemetry that is already being produced, so the local and
+// cloud profiles observe exactly the same things and differ only in where it is sent.
+var monitorConnectionString = builder.Configuration[
+    $"{AzureOptions.SectionName}:{nameof(AzureOptions.Monitor)}:"
+    + $"{nameof(AzureMonitorOptions.ConnectionString)}"];
+
+if (!string.IsNullOrWhiteSpace(monitorConnectionString))
+{
+    builder.Services.AddOpenTelemetry()
+        .WithTracing(tracing => tracing.AddAzureMonitorTraceExporter(options =>
+            options.ConnectionString = monitorConnectionString))
+        .WithMetrics(metrics => metrics.AddAzureMonitorMetricExporter(options =>
+            options.ConnectionString = monitorConnectionString));
+}
 
 // ---- MCP ------------------------------------------------------------------
 builder.Services.AddOptions<McpOptions>()
@@ -177,7 +210,24 @@ healthChecks.AddDbContextCheck<WorkbenchDbContext>("postgres", tags: ["ready", "
 // dependency it never calls.
 if (builder.Configuration.GetValue<bool>($"{FeatureOptions.SectionName}:Rag"))
 {
-    healthChecks.AddCheck<QdrantHealthCheck>("qdrant", HealthStatus.Unhealthy, tags: ["ready", "rag"]);
+    // Matched to the configured vector store, not registered unconditionally.
+    //
+    // The Qdrant check takes a QdrantClient, which is not registered when Azure AI Search is
+    // selected - so leaving it in place turned /health into an unresolvable-service exception
+    // rather than a health report. A health endpoint that throws is worse than one that reports
+    // unhealthy: it looks like the application is broken in some unrelated way.
+    var configuredVectorStore = builder.Configuration.GetValue(
+        $"{RagOptions.SectionName}:VectorStore", VectorStoreProvider.Qdrant);
+
+    if (configuredVectorStore == VectorStoreProvider.AzureAISearch)
+    {
+        healthChecks.AddCheck<AzureAISearchHealthCheck>(
+            "azure-ai-search", HealthStatus.Unhealthy, tags: ["ready", "rag"]);
+    }
+    else
+    {
+        healthChecks.AddCheck<QdrantHealthCheck>("qdrant", HealthStatus.Unhealthy, tags: ["ready", "rag"]);
+    }
 }
 
 var app = builder.Build();

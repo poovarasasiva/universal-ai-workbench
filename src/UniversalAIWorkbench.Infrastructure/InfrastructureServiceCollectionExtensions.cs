@@ -58,10 +58,27 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IIncidentReadStore, IncidentReadStore>();
         services.AddScoped<IWorkflowStateStore, WorkflowStateStore>();
 
+        // Shared by every Azure adapter so they hold one token cache between them.
+        services.AddSingleton<Cloud.AzureCredentialFactory>();
+
         // ---- RAG ----
-        var qdrantUri = new Uri(configuration.GetConnectionString("Qdrant") ?? "http://localhost:6334");
-        services.AddSingleton(_ => new Qdrant.Client.QdrantClient(qdrantUri.Host, qdrantUri.Port, https: qdrantUri.Scheme == "https"));
-        services.AddSingleton<IVectorStore, Rag.QdrantVectorStore>();
+        //
+        // The vector store is chosen here, once, from configuration. Nothing downstream asks which
+        // one it got: the Retriever, the ingestion pipeline and every workflow see IVectorStore
+        // and could not tell the difference if they tried.
+        var vectorStore = ReadProvider(
+            configuration, $"{RagOptions.SectionName}:VectorStore", VectorStoreProvider.Qdrant);
+
+        if (vectorStore == VectorStoreProvider.AzureAISearch)
+        {
+            services.AddSingleton<IVectorStore, Rag.AzureAISearchVectorStore>();
+        }
+        else
+        {
+            var qdrantUri = new Uri(configuration.GetConnectionString("Qdrant") ?? "http://localhost:6334");
+            services.AddSingleton(_ => new Qdrant.Client.QdrantClient(qdrantUri.Host, qdrantUri.Port, https: qdrantUri.Scheme == "https"));
+            services.AddSingleton<IVectorStore, Rag.QdrantVectorStore>();
+        }
         services.AddScoped<IDocumentStore, DocumentStore>();
         services.AddScoped<Retriever>();
         services.AddScoped<IngestionService>();
@@ -73,7 +90,17 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<IDocumentParser, Documents.PdfParser>();
         services.AddSingleton<IDocumentParser, Documents.DocxParser>();
         services.AddSingleton<DocumentParserRegistry>();
-        services.AddSingleton<Documents.IDocumentStorage, Documents.LocalFileStorage>();
+        var documentStorage = ReadProvider(
+            configuration, "Documents:Storage", DocumentStorageProvider.LocalDisk);
+
+        if (documentStorage == DocumentStorageProvider.AzureBlobStorage)
+        {
+            services.AddSingleton<Documents.IDocumentStorage, Documents.BlobDocumentStorage>();
+        }
+        else
+        {
+            services.AddSingleton<Documents.IDocumentStorage, Documents.LocalFileStorage>();
+        }
 
         // ---- Deep research ----
         //
@@ -121,5 +148,40 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CapabilityInvoker>();
 
         return services;
+    }
+
+    /// <summary>
+    /// Reads a provider choice, failing at startup when the name is not one of the options.
+    ///
+    /// Fails rather than falling back, which is the opposite of what Research:Provider does, and
+    /// deliberately so. An unrecognised search provider means no web search, which is a visible
+    /// absence. An unrecognised vector store would mean silently using an empty local one - and
+    /// what an operator sees then is retrieval that finds nothing, which reads as poor RAG rather
+    /// than as a typo in a settings file.
+    ///
+    /// The default binder already throws here. This exists for the message: it names the key, the
+    /// value, and the options, because an error that does not say what was allowed sends someone
+    /// to the source to find out.
+    /// </summary>
+    private static TProvider ReadProvider<TProvider>(
+        IConfiguration configuration, string key, TProvider fallback)
+        where TProvider : struct, Enum
+    {
+        var raw = configuration[key];
+
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return fallback;
+        }
+
+        if (Enum.TryParse<TProvider>(raw, ignoreCase: true, out var parsed)
+            && Enum.IsDefined(parsed))
+        {
+            return parsed;
+        }
+
+        throw new InvalidOperationException(
+            $"'{raw}' is not a valid value for {key}. Valid values are: "
+            + string.Join(", ", Enum.GetNames<TProvider>()) + ".");
     }
 }

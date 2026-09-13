@@ -17,7 +17,19 @@ public interface IDocumentStorage
     Task<string> StoreAsync(
         string tenantId, string fileName, Stream content, CancellationToken cancellationToken);
 
-    Task<Stream?> OpenAsync(string storageUri, CancellationToken cancellationToken);
+    /// <summary>
+    /// Opens a stored file for a caller acting as <paramref name="tenantId"/>.
+    ///
+    /// The tenant is a parameter rather than something the adapter reads out of the URI, because a
+    /// stored URI is data that has been to a database and back. Without it an adapter can only
+    /// check that a path stays inside its own root or container - which it does, while saying
+    /// nothing about whose files are inside it.
+    ///
+    /// That gap was found by writing the Blob adapter: a stored URI containing "../" is normalised
+    /// by System.Uri before any check runs, so the name that comes out is a perfectly valid one
+    /// belonging to a different tenant. The traversal defeats itself and lands somewhere real.
+    /// </summary>
+    Task<Stream?> OpenAsync(string tenantId, string storageUri, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -68,7 +80,8 @@ public sealed class LocalFileStorage : IDocumentStorage
         return $"file://{Path.GetRelativePath(_root, path).Replace('\\', '/')}";
     }
 
-    public Task<Stream?> OpenAsync(string storageUri, CancellationToken cancellationToken)
+    public Task<Stream?> OpenAsync(
+        string tenantId, string storageUri, CancellationToken cancellationToken)
     {
         if (!storageUri.StartsWith("file://", StringComparison.Ordinal))
         {
@@ -77,6 +90,18 @@ public sealed class LocalFileStorage : IDocumentStorage
         }
 
         var relative = storageUri["file://".Length..];
+
+        // Checked before the path is resolved, because resolution is what erases the evidence:
+        // "acme/../contoso/x.pdf" resolves to a real file belonging to contoso, and a root check
+        // passes it happily.
+        if (!BelongsToTenant(relative, tenantId))
+        {
+            _logger.LogError(
+                "Stored URI {Uri} does not belong to tenant {TenantId}; refusing to open it.",
+                storageUri, tenantId);
+
+            return Task.FromResult<Stream?>(null);
+        }
 
         string path;
 
@@ -126,6 +151,20 @@ public sealed class LocalFileStorage : IDocumentStorage
         }
 
         return combined;
+    }
+
+    /// <summary>
+    /// Whether a stored relative path sits under this tenant's directory.
+    ///
+    /// Compared against the sanitised tenant name, because that is what StoreAsync wrote - a
+    /// comparison against the raw claim would reject every file belonging to a tenant whose id
+    /// contains a character the sanitiser drops.
+    /// </summary>
+    private static bool BelongsToTenant(string relativePath, string tenantId)
+    {
+        var prefix = SafeSegment(tenantId) + "/";
+
+        return relativePath.Replace('\\', '/').StartsWith(prefix, StringComparison.Ordinal);
     }
 
     private static string SafeSegment(string segment)

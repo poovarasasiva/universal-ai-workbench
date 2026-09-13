@@ -87,6 +87,15 @@ public sealed class RagOptions
 {
     public const string SectionName = "Rag";
 
+    /// <summary>
+    /// Which vector store backs retrieval. Read at registration only.
+    ///
+    /// Here rather than in the Azure section because it is a choice about retrieval, and an
+    /// operator deciding it should be reading it next to TopK and the score threshold rather than
+    /// next to a set of endpoints.
+    /// </summary>
+    public VectorStoreProvider VectorStore { get; set; } = VectorStoreProvider.Qdrant;
+
     [Range(1, 100)] public int TopK { get; set; } = 5;
     [Range(1, 500)] public int CandidateCount { get; set; } = 30;
     [Range(0.0, 1.0)] public double ScoreThreshold { get; set; } = 0.35;

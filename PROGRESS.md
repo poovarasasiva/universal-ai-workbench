@@ -197,7 +197,40 @@ in response header and every log line, OpenAPI document served.
 - [x] Every case must carry a rationale, enforced by a test
 - [x] Audit query endpoint so tool calls are verified from the system record, not from prose
 - [x] Development fixture endpoints so cases own the state they depend on
-## Phase 15 - Cloud profile  `[~]` (Azure OpenAI / OpenAI adapters wired; untested against real endpoints)
+## Phase 15 - Cloud profile  `[~]` (built and wired; no run against a real subscription)
+Marked `[~]` rather than `[x]` deliberately. Everything below compiles, is covered by tests, and
+was exercised as far as this machine allows - but no call has ever reached Azure, and the rule
+here is that `[x]` means verified running.
+- [x] Azure AI Search adapter behind IVectorStore; index creation, upsert, vector query, delete
+- [x] Blob Storage adapter behind IDocumentStorage; tenant prefix, no public access, octet-stream
+- [x] Key Vault as a configuration source, added before anything reads configuration
+- [x] Application Insights as an OpenTelemetry exporter, not a second instrumentation SDK
+- [x] One AzureCredentialFactory so every adapter shares a token cache; no interactive credential
+- [x] Managed identity by default; keys supported for environments without it
+- [x] appsettings.Azure.json, containing no secrets and no business logic
+- [x] Provider chosen by configuration alone: Rag:VectorStore and Documents:Storage, independent
+- [x] Unknown provider name refused at startup, naming the key, the value and the valid options
+- [x] Hybrid retrieval unchanged across providers: the adapter returns cosine scores and the
+      Retriever still does lexical scoring and RRF, so ScoreThreshold means the same thing
+- [x] docs/azure.md, including what is and is not verified
+- [x] Found and fixed: IDocumentStorage.OpenAsync took no tenant, so an adapter could only check
+      its own root. System.Uri normalises "acme/../contoso/x.pdf" to "contoso/x.pdf" before any
+      check runs - the traversal guard never fires and the name that comes out is a valid one
+      belonging to another tenant. The port now takes the caller's tenant; both adapters enforce it.
+- [x] Found and fixed: /health threw rather than reported when Azure AI Search was selected, because
+      the Qdrant health check was registered unconditionally and takes a QdrantClient that is not
+      registered. Checks are now matched to the configured store.
+- [x] Found and fixed: Azure.Search.Documents 12.0.0 pulls an Azure.Core carrying the identity
+      types, so DefaultAzureCredential existed in two assemblies. Resolved by Azure.Identity 1.21.0.
+- [x] 23 unit tests over provider selection and blob naming; 237 total, all passing
+- [x] Verified locally: application starts with the Azure adapters selected and /health reports
+      correctly (azure-ai-search Unhealthy against a nonexistent endpoint, postgres and ollama
+      healthy); a knowledge search reaches AzureAISearchVectorStore and fails at
+      DefaultAzureCredential, which is where a machine with no Azure identity should fail; booting
+      the Azure profile fails resolving its placeholder Key Vault host
+- [!] Not verified against a real subscription: index creation, vector upsert and query, blob
+      upload and download, Key Vault secret resolution, Entra ID token validation, App Insights
+      ingestion. All are written against SDK contracts and unexercised.
 ## Phase 16 - CI and production hardening  `[~]`
 - [x] GitHub Actions: build + 113 unit tests + dataset hygiene (needs no infrastructure)
 - [x] Capability contract evals in CI against a real API, PostgreSQL only, no model needed

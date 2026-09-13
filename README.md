@@ -8,6 +8,11 @@ The governing principle:
 
 An LLM never touches a database, a filesystem, credentials, or unrestricted infrastructure.
 
+> **New here?** [docs/how-this-was-built.md](docs/how-this-was-built.md) explains the whole project
+> in plain English — what it does, every tool it uses and why, how it is built and tested, and the
+> bugs found along the way. No prior knowledge assumed. Everything else in `docs/` is written for
+> someone who already knows the system.
+
 ---
 
 ## Status
@@ -360,6 +365,7 @@ There is **no** integration suite using Testcontainers and no separate security 
 | [threat-model.md](docs/threat-model.md) | Threats, controls, and the residual risks left over |
 | [azure.md](docs/azure.md) | The cloud profile, and what is verified versus written |
 | [ci.md](docs/ci.md) | What CI runs, and what it deliberately cannot |
+| [how-this-was-built.md](docs/how-this-was-built.md) | **Start here if you are new.** The whole project in plain English |
 
 ---
 

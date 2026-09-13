@@ -83,6 +83,26 @@ public sealed class ResearchOptions
     [Range(0, 10)] public int MaxRedirects { get; set; } = 3;
 }
 
+/// <summary>
+/// Token budgets, which bound what a tenant can consume rather than how often it can ask.
+///
+/// The rate limiter already bounds request frequency, and that is not the same control: a caller
+/// making a few enormous requests consumes far more model capacity than one making many small
+/// ones, while staying inside every request limit. On a metered provider that is the difference
+/// between a bounded bill and an unbounded one.
+/// </summary>
+public sealed class QuotaOptions
+{
+    public const string SectionName = "Quotas";
+
+    /// <summary>
+    /// Tokens one tenant may consume per UTC day. Zero or less disables quotas entirely, which is
+    /// the default - a limit guessed without knowing the deployment would refuse legitimate work.
+    /// </summary>
+    [Range(0, long.MaxValue)]
+    public long DailyTokensPerTenant { get; set; }
+}
+
 public sealed class RagOptions
 {
     public const string SectionName = "Rag";

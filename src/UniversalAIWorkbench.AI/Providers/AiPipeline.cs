@@ -25,6 +25,13 @@ internal static class AiPipeline
             // Records prompt/completion tokens where the provider reports them. Local providers
             // may omit usage entirely, which the tracker treats as "unknown", not zero.
             .Use(next => new TokenUsageChatClient(next, tokenUsage))
+            // Above function invocation, so one budget check covers a whole tool-calling
+            // conversation rather than each round trip inside it re-checking - and so a tenant
+            // that runs out mid-conversation stops rather than finishing the loop it started.
+            .Use(next => new TokenQuotaChatClient(
+                next,
+                services.GetRequiredService<IServiceScopeFactory>(),
+                services.GetRequiredService<Microsoft.Extensions.Logging.ILogger<TokenQuotaChatClient>>()))
             // Function invocation is added last so tool calls flow through the layers above.
             .UseFunctionInvocation(loggerFactory)
             .Build(services);

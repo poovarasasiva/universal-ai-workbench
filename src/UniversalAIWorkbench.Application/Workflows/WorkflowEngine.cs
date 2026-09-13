@@ -183,6 +183,20 @@ public sealed class WorkflowEngine
                 "workflow.timeout",
                 $"The workflow did not finish within {limits.Timeout.TotalSeconds:N0} seconds.");
         }
+        catch (Quotas.TokenQuotaExceededException ex)
+        {
+            // Caught before the general handler so the reason survives. Being out of budget is an
+            // expected outcome with an obvious remedy, and reporting it as "the workflow failed"
+            // sends someone looking for a bug that is not there.
+            _logger.LogWarning(
+                "Workflow {Workflow} stopped: {Reason}", definition.Name, ex.Message);
+
+            await _stateStore
+                .MarkFailedAsync(executionId, ex.Message, CancellationToken.None)
+                .ConfigureAwait(false);
+
+            return Error.RateLimited("quota.tokens_exhausted", ex.Message);
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Workflow {Workflow} failed unexpectedly.", definition.Name);

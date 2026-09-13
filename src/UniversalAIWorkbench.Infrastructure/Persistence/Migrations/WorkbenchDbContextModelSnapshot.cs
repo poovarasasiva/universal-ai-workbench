@@ -509,6 +509,32 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
                     b.ToTable("OrderLines");
                 });
 
+            modelBuilder.Entity("UniversalAIWorkbench.Domain.Entities.TokenUsageRecord", b =>
+                {
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateOnly>("UsageDate")
+                        .HasColumnType("date");
+
+                    b.Property<long>("InputTokens")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("OutputTokens")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("TotalTokens")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("TenantId", "UsageDate");
+
+                    b.ToTable("TokenUsage");
+                });
+
             modelBuilder.Entity("UniversalAIWorkbench.Domain.Entities.WorkflowExecution", b =>
                 {
                     b.Property<Guid>("Id")

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Threading.Channels;
+using UniversalAIWorkbench.Application.Quotas;
 using UniversalAIWorkbench.Application.Workflows;
 using UniversalAIWorkbench.Domain.Security;
 using UniversalAIWorkbench.Infrastructure.Persistence;
@@ -122,6 +123,12 @@ public sealed class BackgroundWorkflowRunner : BackgroundService, IBackgroundWor
 
         var tenantProvider = scope.ServiceProvider.GetRequiredService<TenantProvider>();
         tenantProvider.Assign(job.Caller.TenantId);
+
+        // The model pipeline is a singleton and cannot be given a scoped tenant, so the tenant to
+        // meter against travels with the asynchronous flow instead. Set here rather than inside
+        // the engine because this is where a run begins: every model call the workflow makes,
+        // however many agents deep, happens inside this scope.
+        using var ambient = AmbientTenant.Use(job.Caller.TenantId);
 
         var engine = scope.ServiceProvider.GetRequiredService<WorkflowEngine>();
 

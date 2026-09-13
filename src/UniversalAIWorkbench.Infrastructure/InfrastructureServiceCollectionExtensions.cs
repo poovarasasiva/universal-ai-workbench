@@ -7,6 +7,7 @@ using UniversalAIWorkbench.Application.Documents;
 using UniversalAIWorkbench.Application.Capabilities;
 using UniversalAIWorkbench.Application.Capabilities.Business;
 using UniversalAIWorkbench.Application.Configuration;
+using UniversalAIWorkbench.Application.Quotas;
 using UniversalAIWorkbench.Application.Rag;
 using UniversalAIWorkbench.Application.Research;
 using UniversalAIWorkbench.Application.Workflows;
@@ -142,6 +143,11 @@ public static class InfrastructureServiceCollectionExtensions
 
         services.AddScoped<ICapability, WebSearchCapability>();
         services.AddScoped<ICapability, FetchPageCapability>();
+
+        // Quotas. Scoped because they reach the database; the pipeline resolves them per call
+        // through a scope factory, since it is itself a singleton.
+        services.AddScoped<ITokenQuotaStore, TokenQuotaStore>();
+        services.AddScoped<TokenQuotaGuard>();
 
         services.AddScoped<CapabilityRegistry>();
         services.AddScoped<CapabilityAuthorizer>();

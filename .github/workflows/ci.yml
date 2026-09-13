@@ -266,3 +266,127 @@ jobs:
           docker logs api-smoke
           docker rm -f api-smoke
           exit 1
+
+  # ---------------------------------------------------------------------------
+  # Supply chain: what this build is actually made of.
+  #
+  # The dependency audit above asks whether any known advisory applies today.
+  # This asks a different question - what is in here at all - and the answer is
+  # what makes the next question answerable. When an advisory lands on a
+  # transitive package nobody remembers taking, an SBOM turns "are we affected?"
+  # from an afternoon into a grep.
+  # ---------------------------------------------------------------------------
+  sbom:
+    name: SBOM
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Restore
+        run: dotnet restore UniversalAIWorkbench.slnx
+
+      - name: Backend SBOM
+        run: |
+          dotnet tool install --global CycloneDX
+          dotnet CycloneDX UniversalAIWorkbench.slnx --out ./sbom --json
+
+      - name: Frontend SBOM
+        working-directory: frontend
+        run: |
+          npm ci --no-fund --no-audit
+          npm sbom --sbom-format cyclonedx > ../sbom/frontend-bom.json
+
+      - name: Summarise
+        run: |
+          backend=$(jq '.components | length' sbom/bom.json)
+          frontend=$(jq '.components | length' sbom/frontend-bom.json)
+          echo "Backend components: $backend"
+          echo "Frontend components: $frontend"
+          echo "### SBOM" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Backend: $backend components" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Frontend: $frontend components" >> "$GITHUB_STEP_SUMMARY"
+
+          # A component count of zero means the generator ran and found nothing,
+          # which is a broken step wearing a green tick.
+          if [ "$backend" -lt 1 ] || [ "$frontend" -lt 1 ]; then
+            echo "::error::An SBOM came back empty; the generator did not see the project."
+            exit 1
+          fi
+
+      - name: Upload SBOMs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sbom
+          path: sbom/
+          # Longer than the default. An SBOM is useful precisely when an
+          # advisory appears months after the build it describes.
+          retention-days: 90
+
+  # ---------------------------------------------------------------------------
+  # Static analysis.
+  #
+  # CodeQL rather than a linter: the interesting findings here are data-flow
+  # ones - a value reaching a sink it should not - and that is what it is for.
+  # The controls in this codebase are mostly about where untrusted input may
+  # travel, so a tool that follows input to sinks is checking the right property.
+  #
+  # It will not find a missing authorization check, because it has no idea what
+  # this application considers authorized. Nothing here replaces the tests.
+  # ---------------------------------------------------------------------------
+  sast:
+    name: Static analysis
+    runs-on: ubuntu-latest
+
+    permissions:
+      # Required to upload results to the security tab. Kept to this job rather
+      # than granted at the workflow level, so no other job can write them.
+      security-events: write
+      contents: read
+      actions: read
+
+    strategy:
+      # One language per job, and a failure in one should not hide the other's
+      # findings.
+      fail-fast: false
+      matrix:
+        language: [csharp, javascript-typescript]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        if: matrix.language == 'csharp'
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Initialise CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+          # security-and-quality over the default suite: the extra rules are
+          # noisier, and this codebase is small enough to read the noise.
+          queries: security-and-quality
+
+      - name: Build
+        if: matrix.language == 'csharp'
+        # Explicit rather than autobuild. Autobuild guesses, and a guess that
+        # builds the wrong thing produces an analysis of the wrong thing while
+        # reporting success.
+        run: dotnet build UniversalAIWorkbench.slnx --configuration Release
+
+      - name: Analyse
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: /language:${{ matrix.language }}

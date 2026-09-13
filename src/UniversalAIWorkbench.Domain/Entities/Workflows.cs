@@ -163,3 +163,27 @@ public sealed class AuditRecord
 
     public DateTimeOffset TimestampUtc { get; set; } = DateTimeOffset.UtcNow;
 }
+
+/// <summary>
+/// One tenant's model token consumption for one UTC day.
+///
+/// Kept in the database rather than a cache because a quota that resets when a cache evicts is one
+/// you get around by waiting. The volume is trivial - a row per tenant per day - and the accounting
+/// has to be right more than it has to be fast.
+/// </summary>
+public sealed class TokenUsageRecord
+{
+    public required string TenantId { get; set; }
+
+    /// <summary>The UTC day this covers. UTC so a budget resets at one moment for every tenant.</summary>
+    public DateOnly UsageDate { get; set; }
+
+    public long InputTokens { get; set; }
+
+    public long OutputTokens { get; set; }
+
+    /// <summary>Denormalised so the quota check is a single column read on the hot path.</summary>
+    public long TotalTokens { get; set; }
+
+    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
+}

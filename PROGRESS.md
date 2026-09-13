@@ -231,6 +231,33 @@ here is that `[x]` means verified running.
 - [!] Not verified against a real subscription: index creation, vector upsert and query, blob
       upload and download, Key Vault secret resolution, Entra ID token validation, App Insights
       ingestion. All are written against SDK contracts and unexercised.
+## Threat model gaps  `[x]`
+Three gaps this document had carried since the threat model was written, now closed and verified.
+- [x] Audit trail append-only at the database: a BEFORE trigger rejects UPDATE, DELETE and TRUNCATE
+      on AuditRecords for every role including the table owner
+- [x] Verified by attempting all three as the owner - all rejected, 144 existing records intact -
+      while an ordinary workflow run still appended record 145
+- [x] Honest about what it is not: a DROP TRIGGER defeats it and a superuser can bypass triggers.
+      It makes tampering a deliberate act that leaves a trace, not an impossibility
+- [x] Per-tenant daily token quota, enforced in the model pipeline - the one place every model call
+      passes through, and the reason a quota at the API boundary would miss a workflow's calls
+- [x] Accounting in PostgreSQL, not the cache: a quota that resets when a cache evicts is one you
+      get around by waiting. Atomic upsert, because concurrent calls would otherwise lose updates
+- [x] Ambient tenant flowing through the async context, set by the API after authentication and by
+      the background workflow runner; unattributable calls are allowed through and logged
+- [x] Verified end to end: acme refused with 429 naming the limit and reset, contoso served
+      normally from its own budget in the same process, and an acme workflow stopped with the
+      quota as its reported reason
+- [x] Found and fixed: the workflow reported only "The workflow failed" - the quota reason was in
+      the logs and nowhere a user could see it. The exception lived in the AI project, which the
+      engine cannot reference, so it moved to Application where both sides can see it
+- [x] CI: CycloneDX SBOM for both stacks, retained 90 days, failing if a generator returns nothing
+- [x] CI: CodeQL over C# and TypeScript with the security-and-quality suite, explicit build rather
+      than autobuild, security-events permission scoped to that job alone
+- [x] SBOM commands run locally before being committed: 179 backend and 300 frontend components
+- [x] 15 unit tests over the guard and the ambient tenant, including concurrent-flow isolation;
+      252 total, all passing
+- [x] docs/threat-model.md updated, including the four residual risks these changes leave behind
 ## Phase 16 - CI and production hardening  `[~]`
 - [x] GitHub Actions: build + 113 unit tests + dataset hygiene (needs no infrastructure)
 - [x] Capability contract evals in CI against a real API, PostgreSQL only, no model needed

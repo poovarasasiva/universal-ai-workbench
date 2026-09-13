@@ -58,6 +58,9 @@ builder.Services.AddOptions<RagOptions>()
 builder.Services.AddOptions<AzureOptions>()
     .Bind(builder.Configuration.GetSection(AzureOptions.SectionName))
     .ValidateDataAnnotations().ValidateOnStart();
+builder.Services.AddOptions<QuotaOptions>()
+    .Bind(builder.Configuration.GetSection(QuotaOptions.SectionName))
+    .ValidateDataAnnotations().ValidateOnStart();
 builder.Services.AddOptions<ResearchOptions>()
     .Bind(builder.Configuration.GetSection(ResearchOptions.SectionName))
     .ValidateDataAnnotations().ValidateOnStart();
@@ -190,6 +193,9 @@ if (builder.Environment.IsDevelopment())
 
 // ---- API surface ---------------------------------------------------------
 builder.Services.AddProblemDetails();
+
+// Registered before the default handler so an exhausted token budget becomes 429 rather than 500.
+builder.Services.AddExceptionHandler<TokenQuotaExceptionHandler>();
 builder.Services.AddOpenApi();
 
 // ---- Health --------------------------------------------------------------
@@ -269,6 +275,11 @@ if (app.Environment.IsDevelopment())
 // work, not traffic.
 app.UseAuthentication();
 app.UseAuthorization();
+
+// After authentication, because before it there is no tenant claim to read. Labels the flow for
+// token metering only - it authorizes nothing, and every endpoint still resolves its own
+// CallerContext for that.
+app.UseMiddleware<AmbientTenantMiddleware>();
 
 app.UseMiddleware<IdempotencyMiddleware>();
 app.UseRateLimiter();

@@ -86,7 +86,7 @@ The model emitting protocol syntax, or a malformed structure, that is served to 
 
 *Across requests:* rate limiting tiered by cost and partitioned by authenticated tenant and user — a sliding window for general API traffic, a **concurrency** limiter for AI calls (what matters for a model runtime is in-flight work, not arrival rate), and a token bucket for workflows. Rejections return 429 with `Retry-After`.
 
-Per-tenant *token* quotas — as opposed to request quotas — are still not implemented, so a caller making few very large requests is bounded less tightly than one making many small ones.
+Per-tenant *token* quotas are now enforced alongside request limits, in the model pipeline rather than at the API boundary - a quota checked at the edge would miss the several calls a single workflow makes once that boundary is behind it, and a workflow is precisely where the tokens go. A tenant that spends its daily budget is refused with 429 until midnight UTC.
 
 ### T10 — Sensitive information disclosure
 
@@ -114,8 +114,10 @@ The most insidious failure, because it looks like success.
 
 - **Local model quality.** Small models follow instructions less reliably. The design compensates by never depending on the model for a security decision, but answer *quality* genuinely varies.
 - **Approval fatigue.** If too many actions require approval, approvers rubber-stamp. Risk classification should stay honest rather than defensive.
-- **The audit trail is append-only by application convention**, not enforced at the database level. A compromised application credential could in principle alter it.
-- **No token-based quota.** Request rate is limited, but a caller making few very large requests can still consume more model capacity than a caller making many small ones.
+- **The audit trail is append-only by database trigger, not by an append-only store.** UPDATE, DELETE and TRUNCATE on `AuditRecords` are rejected for every role including the table owner, verified against the running database. That is not tamper-proof and is not claimed to be: anyone who can DROP the trigger defeats it, and a superuser can bypass triggers entirely with `session_replication_role`. What it buys is that tampering becomes a deliberate, separate act that leaves its own trace in the schema, rather than something one stray UPDATE accomplishes. Genuine immutability needs an append-only store or a log shipped off the host, which is a deployment decision rather than a migration.
+- **Audit retention is a manual operation.** Because DELETE is blocked, purging old records means disabling the trigger deliberately, inside a transaction, and re-enabling it. That is the intended friction, but it is friction: a deployment with a retention obligation needs a documented runbook for it.
+- **A token quota can be overrun by one request.** The budget is checked before a model call and recorded after, because the cost of a call is not known until it returns. Reserving an estimate up front would refuse work a tenant was entitled to whenever the estimate ran high; overshooting by one bounded request is the cheaper error.
+- **Model calls made outside a request or a workflow are unmetered.** The tenant to bill travels with the asynchronous flow, set by the API after authentication and by the background workflow runner. A call originating anywhere else - a startup task, a future scheduled job - sees no tenant and is allowed through rather than blocked, because refusing on an unknown identity is a denial of service rather than a quota. It is logged.
 
 ## What would change my assessment
 
@@ -125,4 +127,10 @@ There is **no development bypass**. An earlier version returned a hard-coded ide
 
 `CallerContextResolver` throws rather than returning an anonymous context, because every caller of it is about to make an authorization decision and there is no safe default identity to make one against. A token with no tenant claim is rejected outright — choosing a default tenant would be a cross-tenant read waiting to happen.
 
-Remaining gaps for a production deployment: the audit table is append-only by application convention rather than database grant; there is no token-based quota; and the cloud profile (Key Vault, managed identity end to end, Application Insights) is Phase 15.
+Three gaps recorded in earlier versions of this document are now closed, and verified rather than asserted:
+
+- The audit table is append-only **at the database**, proven by attempting UPDATE, DELETE and TRUNCATE as the table owner and having all three rejected with 144 existing records intact - while an ordinary workflow run still appended a new one.
+- **Per-tenant token quotas** are enforced in the model pipeline, which is the one place every model call passes through. Verified end to end: a tenant that had spent its budget received 429 with the limit and reset time, a second tenant with an untouched budget was served normally in the same process, and a background workflow for the exhausted tenant stopped and reported the quota as its reason rather than a generic failure.
+- **SBOM and static analysis** run in CI. CycloneDX for both stacks - 179 backend and 300 frontend components, generated locally to confirm the commands work rather than trusting the YAML - and CodeQL with the security-and-quality suite over C# and TypeScript.
+
+What remains is architectural rather than missing: the audit trail's immutability rests on a trigger rather than on storage that cannot be rewritten, retention needs a runbook, quotas can overrun by one request, and the Azure profile has never run against a real subscription.

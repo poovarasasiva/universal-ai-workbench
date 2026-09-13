@@ -30,6 +30,7 @@ public sealed class WorkbenchDbContext : DbContext
     public DbSet<WorkflowStep> WorkflowSteps => Set<WorkflowStep>();
     public DbSet<Approval> Approvals => Set<Approval>();
     public DbSet<AuditRecord> AuditRecords => Set<AuditRecord>();
+    public DbSet<TokenUsageRecord> TokenUsage => Set<TokenUsageRecord>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -39,6 +40,7 @@ public sealed class WorkbenchDbContext : DbContext
         ConfigureDocuments(builder);
         ConfigureWorkflows(builder);
         ConfigureAudit(builder);
+        ConfigureQuotas(builder);
 
         base.OnModelCreating(builder);
     }
@@ -252,6 +254,27 @@ public sealed class WorkbenchDbContext : DbContext
     /// Applies the two conventions every tenant entity needs: an isolation filter that cannot be
     /// forgotten at a call site, and an optimistic concurrency token.
     /// </summary>
+    /// <summary>
+    /// Token usage accounting.
+    ///
+    /// Deliberately carries no tenant query filter, unlike every other tenant-scoped table here.
+    /// The filter reads the ambient tenant, and the quota check runs inside the model pipeline
+    /// where that is not necessarily the tenant being asked about - a filter would silently return
+    /// zero used tokens and hand out an unlimited budget. The store scopes every query by the
+    /// tenant it was given instead, which is explicit and cannot be defeated by context.
+    /// </summary>
+    private static void ConfigureQuotas(ModelBuilder builder)
+    {
+        builder.Entity<TokenUsageRecord>(entity =>
+        {
+            // Composite key rather than a surrogate: one row per tenant per day is the whole
+            // model, and the key states it. It also gives the upsert something to conflict on.
+            entity.HasKey(record => new { record.TenantId, record.UsageDate });
+
+            entity.Property(record => record.TenantId).HasMaxLength(64);
+        });
+    }
+
     private void ApplyTenantConventions<TEntity>(
         Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TEntity> entity)
         where TEntity : TenantEntity

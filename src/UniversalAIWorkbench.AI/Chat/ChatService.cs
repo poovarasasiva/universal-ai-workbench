@@ -68,7 +68,7 @@ public sealed class ChatService
         // Checked before anything is returned: an empty completion is a dependency failure rather
         // than an answer, and leaked tool-call syntax means the model cannot do what was asked of
         // it. Neither should reach a user dressed as a response.
-        var validated = OutputGuardrail.Validate(response.Text);
+        var validated = OutputGuardrail.Validate(response.Text, SystemPrompts.GeneralAssistant);
         if (!validated.IsSuccess)
         {
             _logger.LogWarning(

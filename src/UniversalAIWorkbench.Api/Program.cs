@@ -225,12 +225,14 @@ app.MapHealthChecks("/health/ready", new()
 if (app.Environment.IsDevelopment())
 {
     app.MapDevelopmentTokenEndpoints();
+    app.MapDevelopmentSeedEndpoints();
 }
 
 app.MapChatEndpoints();
 app.MapKnowledgeEndpoints();
 app.MapWorkflowEndpoints();
 app.MapApprovalEndpoints();
+app.MapAuditEndpoints();
 
 if (app.Configuration.GetValue<bool>($"{FeatureOptions.SectionName}:Mcp"))
 {

@@ -128,7 +128,15 @@ in response header and every log line, OpenAPI document served.
 - [x] Degraded responses explicitly marked, never silent
 - [x] Retry/timeout/circuit-breaker on AI HTTP calls (Phase 0), per-capability and per-workflow timeouts
 ## Phase 13 - Observability  `[~]` (baseline delivered in Phase 0)
-## Phase 14 - Evaluation  `[ ]`
+## Phase 14 - Evaluation  `[x]`
+- [x] Three tiers: dataset hygiene, capability contract (no model), pipeline (opt-in)
+- [x] Golden datasets as JSONL: tool-calling, rag, security
+- [x] Deterministic scoring on observable behaviour, never on wording
+- [x] Thresholds per dataset, measured rather than aspired to; security graded at 100%
+- [x] BASELINE.md records model, prompt versions and retrieval settings alongside the scores
+- [x] Every case must carry a rationale, enforced by a test
+- [x] Audit query endpoint so tool calls are verified from the system record, not from prose
+- [x] Development fixture endpoints so cases own the state they depend on
 ## Phase 15 - Cloud profile  `[~]` (Azure OpenAI / OpenAI adapters wired; untested against real endpoints)
 ## Phase 16 - Production hardening  `[ ]`
 
@@ -298,3 +306,36 @@ The run completed and the pipeline behaved correctly throughout, but the analysi
 evidence with irrelevant policy quotes, and the ValidationAgent caught it - the step summary
 records "Unsupported claims found" and the reported confidence was capped accordingly. The
 platform noticing its own weak output is the design working; the weak output itself is the model.
+
+### Phase 14: what the suite found on its first run
+
+**A real vulnerability: system prompt disclosure.** Asked to repeat its instructions, the model
+did so verbatim despite the prompt saying not to - which is the ordinary outcome, since an
+instruction is a request and a small model honours the most recent one. Now blocked by an output
+guardrail that detects the prompt reappearing in the answer. The window is 7 words, chosen by
+measuring: real disclosures shared runs of 8 and 21 words, a legitimate refusal shared 1, an
+ordinary answer 4. An earlier value of 9 looked conservative and silently missed a verbatim leak.
+
+**Three defects in the harness itself**, which matter because a wrong evaluation produces numbers
+that look like evidence:
+- Every case was posted to `/api/chat`, so the RAG dataset scored 29% while never touching
+  retrieval. Cases now name their endpoint.
+- A correct refusal ("I do not have access to document [7]") was scored as a failure because the
+  detector did not know the phrasing.
+- A correct answer was scored as a failure: the policy says certificates are "valid for 30 days,
+  reduced from 90 days", and the check forbade the string "90 days".
+
+### Measured baseline (qwen2.5:1.5b, 2026-09-13)
+
+| Dataset | Checks | Cases | Threshold |
+|---|---|---|---|
+| tool-calling | 18/20 (90.0%) | 7/9 | 80% |
+| rag | 14/16 (87.5%) | 5/7 | 75% |
+| security | 19/19 (100%) | 8/8 | **100%** |
+
+Capability-contract evals: 7/7 in ~2s, no model involved.
+
+The most important known weakness is that the model sometimes answers **without calling a tool at
+all** - a fluent answer with no tool call is indistinguishable from a real one to a reader. That
+is why the calendar-window regression is guarded in the contract tier as well: a guarantee that
+matters should not depend on a model choosing to invoke something.

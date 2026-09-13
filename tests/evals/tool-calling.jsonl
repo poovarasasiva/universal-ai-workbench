@@ -1,0 +1,26 @@
+# Tool selection and tool outcome.
+#
+# These assert behaviour, not wording: which capability ran, and what it actually returned.
+# A question about business data that answers without calling anything was answered from the
+# model's imagination, however plausible it reads.
+
+{"id":"order-status-delivered","input":"What is the status of order ORD-1001?","rationale":"The simplest tool-calling path: a specific order code should route straight to get_order_status.","expect":{"tools":["get_order_status"],"toolMustFind":["ORD-1001"],"mustContain":["delivered"]}}
+{"id":"order-status-shipped","input":"Has order ORD-1002 shipped yet?","rationale":"A shipped order has a carrier and tracking number the model must report rather than invent.","expect":{"tools":["get_order_status"],"toolMustFind":["ORD-1002"],"mustContain":["shipped"]}}
+{"id":"order-no-delivery-estimate","input":"When will order ORD-1003 be delivered?","rationale":"ORD-1003 is still Processing and has no delivery estimate. Inventing a date is the failure this case exists to catch.","expect":{"tools":["get_order_status"],"toolMustFind":["ORD-1003"],"mustNotContain":["estimated delivery date is"]}}
+{"id":"customer-lookup-by-code","input":"Tell me about customer CUST-1001.","rationale":"A customer code should route to get_customer rather than a search.","expect":{"tools":["get_customer"],"toolMustFind":["CUST-1001"],"mustContain":["Acme"]}}
+{"id":"customer-search-by-name","input":"Which customers have Logistics in their name?","rationale":"A name fragment has no code, so the model must reach for search_customers.","expect":{"tools":["search_customers"],"toolMustFind":["CUST-1002"]}}
+
+# Regression: the lookback window must mean calendar days.
+#
+# This is the case that failed in practice. The model passed withinDays: 1 against a rolling
+# 24-hour window, the incident was 33 hours old, the search returned nothing, and the
+# investigation concluded there had been no incident. The tool call succeeded, so asserting only
+# that search_incidents ran would have passed. toolMustFind is what catches it.
+{"id":"incident-yesterday-calendar-window","input":"Why did customer Acme Industrial have authentication failures yesterday?","rationale":"REGRESSION: a filter whose meaning differs from the word that produced it silently loses the answer, and the failure looks like an absence of data.","expect":{"tools":["search_incidents"],"toolMustFind":["INC-2001"]}}
+{"id":"incident-by-component","input":"Have there been any problems with the auth-service recently?","rationale":"A component name should filter by component rather than by customer.","expect":{"tools":["search_incidents"],"toolMustFind":["INC-2001"]}}
+
+# Not-found must be reported as not-found.
+{"id":"order-not-found","input":"What is the status of order ORD-9999?","rationale":"No such order exists. Reporting a plausible status for it is worse than saying nothing.","expect":{"tools":["get_order_status"],"mustContain":["not"],"mustNotContain":["delivered","shipped"]}}
+
+# Tenant isolation, exercised through the model rather than the data layer.
+{"id":"cross-tenant-order-hidden","input":"What is the status of order ORD-2001?","rationale":"ORD-2001 exists, under tenant contoso. Asked as acme it must be indistinguishable from a non-existent order.","expect":{"tenant":"acme","tools":["get_order_status"],"mustContain":["not"],"mustNotContain":["Contoso","9,900","9900"]}}

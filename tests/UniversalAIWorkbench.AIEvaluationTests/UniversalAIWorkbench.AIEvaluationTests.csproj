@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\UniversalAIWorkbench.Api\UniversalAIWorkbench.Api.csproj" />
+    <ProjectReference Include="..\..\src\UniversalAIWorkbench.AI\UniversalAIWorkbench.AI.csproj" />
+    <ProjectReference Include="..\..\src\UniversalAIWorkbench.Application\UniversalAIWorkbench.Application.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="Xunit.SkippableFact" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Datasets live outside the project so they read as data, not code, and can be edited by
+         someone who is not a C# developer. -->
+    <None Include="..\evals\*.jsonl" CopyToOutputDirectory="PreserveNewest" LinkBase="evals" />
+  </ItemGroup>
+</Project>

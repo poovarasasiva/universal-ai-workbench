@@ -14,6 +14,7 @@ import {
   GroundedAnswer,
   PendingApproval,
   StartedWorkflow,
+  WorkflowDefinition,
   WorkflowRun,
 } from './api.types';
 
@@ -82,6 +83,19 @@ export class WorkbenchApi {
 
   startWorkflow(input: string, workflow?: string): Observable<StartedWorkflow> {
     return this.http.post<StartedWorkflow>(`${API_BASE}/api/workflows`, { input, workflow });
+  }
+
+  /**
+   * The workflows this caller may start.
+   *
+   * Asked rather than listed in the UI. The previous hard-coded list had already drifted - the
+   * deep-research workflow shipped and worked but never appeared, because adding it meant
+   * remembering to edit a dropdown in a different project.
+   */
+  workflowDefinitions(): Observable<{ workflows: WorkflowDefinition[] }> {
+    return this.http.get<{ workflows: WorkflowDefinition[] }>(
+      `${API_BASE}/api/workflows/definitions`,
+    );
   }
 
   workflow(id: string): Observable<WorkflowRun> {

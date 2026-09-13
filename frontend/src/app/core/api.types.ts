@@ -190,3 +190,12 @@ export interface CapabilityPolicyRow {
   /** False when nothing has been stored - the row is showing defaults, not a decision. */
   configured: boolean;
 }
+
+/** A workflow the caller may start, read from the registry rather than listed in the UI. */
+export interface WorkflowDefinition {
+  name: string;
+  description: string;
+  requiredPermission: string;
+  supportsHumanApproval: boolean;
+  capabilities: string[];
+}

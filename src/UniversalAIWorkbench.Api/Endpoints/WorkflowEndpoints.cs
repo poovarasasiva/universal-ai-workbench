@@ -39,6 +39,14 @@ public static class WorkflowEndpoints
             .WithSummary("Starts a workflow. Returns 202 with an id to poll.")
             .RequireRateLimiting(RateLimiting.Workflows);
 
+        // Before the {id} route. Both are GETs under the same group, and although the id is
+        // constrained to a guid - so "definitions" could never match it - relying on that is a
+        // fragile way to order routes.
+        group.MapGet("/definitions", GetDefinitions)
+            .WithName("ListWorkflows")
+            .WithSummary("Workflows the caller is permitted to start.")
+            .RequireRateLimiting(RateLimiting.Api);
+
         group.MapGet("/{id:guid}", GetAsync)
             .WithName("GetWorkflow")
             .WithSummary("Returns the status and safe execution metadata for a run.")
@@ -194,6 +202,41 @@ public static class WorkflowEndpoints
     /// Lists only what this caller may actually use, so the surface a client sees matches the
     /// surface the authorization pipeline would permit.
     /// </summary>
+    /// <summary>
+    /// The workflows this caller can start.
+    ///
+    /// Exists because the UI was carrying its own hard-coded list, which had already drifted: the
+    /// deep-research workflow shipped, was registered, worked - and was invisible, because nobody
+    /// remembered to add a line to a dropdown in another project. A list derived from the registry
+    /// cannot drift.
+    ///
+    /// Filtered by permission, like the capability listing beside it. Offering a workflow that
+    /// would be refused on submission is a worse experience than not offering it, and it leaks
+    /// which workflows exist to a caller who cannot use them.
+    /// </summary>
+    private static IResult GetDefinitions(
+        HttpContext context,
+        WorkflowRegistry registry,
+        IHostEnvironment environment)
+    {
+        var caller = CallerContextResolver.Resolve(context, environment);
+
+        var workflows = registry.Definitions
+            .Where(definition => caller.Has(definition.RequiredPermission))
+            .Select(definition => new
+            {
+                definition.Name,
+                definition.Description,
+                definition.RequiredPermission,
+                definition.SupportsHumanApproval,
+                capabilities = definition.RequiredCapabilities.OrderBy(name => name, StringComparer.Ordinal),
+            })
+            .OrderBy(definition => definition.Name, StringComparer.Ordinal)
+            .ToList();
+
+        return TypedResults.Ok(new { workflows, correlationId = caller.CorrelationId });
+    }
+
     private static IResult GetCapabilities(
         HttpContext context,
         Application.Capabilities.CapabilityRegistry registry,

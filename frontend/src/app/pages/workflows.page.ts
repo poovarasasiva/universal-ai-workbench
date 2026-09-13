@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { WorkbenchApi } from '../core/workbench.api';
-import { ProblemDetails, StartedWorkflow } from '../core/api.types';
+import { ProblemDetails, StartedWorkflow, WorkflowDefinition } from '../core/api.types';
 import { toProblem } from '../core/conversation';
 
 /**
@@ -28,14 +28,19 @@ import { toProblem } from '../core/conversation';
         <label for="workflow">Workflow</label>
         <select id="workflow" [(ngModel)]="workflow">
           <option value="">Choose automatically from the request</option>
-          <option value="order-status">order-status &mdash; orders, shipments, customers</option>
-          <option value="knowledge-rag">knowledge-rag &mdash; answer from documents</option>
-          <option value="incident-investigation">
-            incident-investigation &mdash; multi-agent, several minutes
-          </option>
-          <option value="order-action">order-action &mdash; destructive, needs approval</option>
-          <option value="general-assistant">general-assistant &mdash; no tools</option>
+          @for (definition of definitions(); track definition.name) {
+            <option [value]="definition.name">{{ definition.name }}</option>
+          }
         </select>
+
+        @if (selected(); as definition) {
+          <p class="dim" style="margin:6px 0 0;font-size:12px">
+            {{ definition.description }}
+            @if (definition.supportsHumanApproval) {
+              &middot; <strong>can pause for approval</strong>
+            }
+          </p>
+        }
       </div>
 
       <div class="field">
@@ -113,6 +118,20 @@ export class WorkflowsPage {
   protected readonly busy = signal(false);
   protected readonly problem = signal<ProblemDetails | null>(null);
   protected readonly recent = signal<StartedWorkflow[]>([]);
+  protected readonly definitions = signal<WorkflowDefinition[]>([]);
+
+  constructor() {
+    // Loaded from the registry so the list cannot drift from what the deployment actually runs,
+    // and so a workflow the caller has no permission to start is never offered.
+    firstValueFrom(this.api.workflowDefinitions())
+      .then((response) => this.definitions.set(response.workflows))
+      .catch(() => this.definitions.set([]));
+  }
+
+  /** The chosen workflow, so its description can be shown beneath the selector. */
+  protected selected(): WorkflowDefinition | undefined {
+    return this.definitions().find((definition) => definition.name === this.workflow);
+  }
 
   protected readonly examples = [
     {

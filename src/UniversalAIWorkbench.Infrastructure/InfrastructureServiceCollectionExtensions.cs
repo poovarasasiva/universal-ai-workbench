@@ -6,7 +6,9 @@ using UniversalAIWorkbench.Application.Audit;
 using UniversalAIWorkbench.Application.Documents;
 using UniversalAIWorkbench.Application.Capabilities;
 using UniversalAIWorkbench.Application.Capabilities.Business;
+using UniversalAIWorkbench.Application.Configuration;
 using UniversalAIWorkbench.Application.Rag;
+using UniversalAIWorkbench.Application.Research;
 using UniversalAIWorkbench.Application.Workflows;
 using UniversalAIWorkbench.Infrastructure.Persistence;
 
@@ -72,6 +74,47 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<IDocumentParser, Documents.DocxParser>();
         services.AddSingleton<DocumentParserRegistry>();
         services.AddSingleton<Documents.IDocumentStorage, Documents.LocalFileStorage>();
+
+        // ---- Deep research ----
+        //
+        // The outbound policy is built once from configuration. A singleton rather than something
+        // read per request, so the set of reachable destinations is fixed at startup and cannot be
+        // influenced by anything that happens during a run.
+        var researchSection = configuration.GetSection(ResearchOptions.SectionName);
+        var allowedHosts = configuration
+            .GetSection($"{SecurityOptions.SectionName}:{nameof(SecurityOptions.AllowedOutboundHosts)}")
+            .Get<string[]>() ?? [];
+
+        services.AddSingleton(new OutboundUrlPolicy(allowedHosts));
+        services.AddSingleton<IWebContentFetcher, Research.SafeHttpFetcher>();
+
+        // The provider is chosen here, once, by name. This is the whole of the local-to-hosted
+        // switch: no business-logic branch anywhere asks which provider is in use, and adding one
+        // would mean every caller had to learn about providers.
+        var provider = researchSection[nameof(ResearchOptions.Provider)] ?? "none";
+
+        switch (provider.ToLowerInvariant())
+        {
+            case "searxng":
+                services.AddHttpClient<IWebSearch, Research.SearxNgWebSearch>(client =>
+                    client.Timeout = TimeSpan.FromSeconds(20));
+                break;
+
+            case "brave":
+                services.AddHttpClient<IWebSearch, Research.BraveWebSearch>(client =>
+                    client.Timeout = TimeSpan.FromSeconds(20));
+                break;
+
+            default:
+                // Including any unrecognised name. Falling back to "off" rather than throwing
+                // keeps a typo in configuration from taking the whole application down, and the
+                // refusal a caller gets names the setting to fix.
+                services.AddSingleton<IWebSearch, Research.DisabledWebSearch>();
+                break;
+        }
+
+        services.AddScoped<ICapability, WebSearchCapability>();
+        services.AddScoped<ICapability, FetchPageCapability>();
 
         services.AddScoped<CapabilityRegistry>();
         services.AddScoped<CapabilityAuthorizer>();

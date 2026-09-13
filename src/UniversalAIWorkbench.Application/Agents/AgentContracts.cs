@@ -71,8 +71,20 @@ public sealed class IncidentAnalysis
     [Description("True only if the evidence supports a specific root cause.")]
     public bool RootCauseEstablished { get; set; }
 
+    /// <summary>
+    /// Deliberately carries no StringLength attribute, unlike every other string here.
+    ///
+    /// It is the one field that is legitimately empty - when no cause was established - so it
+    /// cannot declare a minimum length. And a maximum without a minimum is precisely the schema
+    /// Ollama refuses to compile into a grammar, which silently drops the whole call back to
+    /// unconstrained generation. MinimumLength = 0 does not help: the schema generator omits a
+    /// zero minimum, producing the rejected shape again.
+    ///
+    /// Length is bounded anyway, by the output ceiling the structured output service applies to
+    /// every call. That bound is deterministic code rather than an annotation, which is where a
+    /// limit on model output belongs.
+    /// </summary>
     [Description("The most likely root cause. Empty when rootCauseEstablished is false.")]
-    [StringLength(2000)]
     public string RootCause { get; set; } = string.Empty;
 
     [Description("Specific facts drawn from the evidence, each traceable to a source.")]
@@ -95,7 +107,7 @@ public sealed class EvidenceItem
 
     [Required]
     [Description("Where this came from: a tool name, or a source marker such as [1].")]
-    [StringLength(200)]
+    [StringLength(200, MinimumLength = 1)]
     public string Source { get; set; } = string.Empty;
 }
 
@@ -116,6 +128,6 @@ public sealed class ValidationVerdict
 
     [Required]
     [Description("Brief justification for the verdict.")]
-    [StringLength(1000)]
+    [StringLength(1000, MinimumLength = 1)]
     public string Reasoning { get; set; } = string.Empty;
 }

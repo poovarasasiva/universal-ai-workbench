@@ -94,7 +94,43 @@ in response header and every log line, OpenAPI document served.
 - [x] Description sanitising: injection patterns stripped, length bounded, source attributed
 - [x] Tool namespacing so external tools cannot impersonate first-party capabilities
 - [x] External results fenced as untrusted data and size-capped
-## Phase 8 - Deep research  `[ ]`
+## Phase 8 - Deep research  `[x]`
+- [x] OutboundUrlPolicy: scheme, credentials-in-URL, port, host allow-list, address ranges
+- [x] Empty AllowedOutboundHosts blocks all outbound fetching; that is the default
+- [x] A bare allow-list entry does not cover subdomains; "*.example.com" is explicit
+- [x] Private/loopback/link-local/CGNAT/metadata ranges refused, IPv4 and IPv6, incl. ::ffff: form
+- [x] Redirects followed manually, every hop re-validated (AllowAutoRedirect off)
+- [x] Connect-time address check in ConnectCallback, closing the DNS rebinding window
+- [x] Body bounded while reading, not from Content-Length; content-type allow-list; no cookies
+- [x] Refusals do not disclose internal hostnames, addresses, or the allow-list itself
+- [x] HtmlTextExtractor: script/style/comment/nav removed as content, not stripped of tags
+- [x] Regex match timeouts, so a crafted page degrades the extraction rather than stalling a worker
+- [x] IWebSearch port; DisabledWebSearch (default), SearxNG (local, free), Brave (paid)
+- [x] Provider chosen once at registration; no provider branch in business logic
+- [x] SearxNG behind a compose profile, so it costs nothing on a default run
+- [x] web_search and fetch_page as capabilities: research.execute, audited, timed out, bounded
+- [x] research.execute separate from read permissions; Analyst and Admin only; not exposed via MCP
+- [x] Deterministic orchestration: plan, search, filter, fetch, read-per-source, synthesise
+- [x] Each source read in its own call, so synthesis never sees raw page text
+- [x] Citation validation; source list headed "Sources read" when the answer cited nothing
+- [x] docs/deep-research.md
+- [x] Found and fixed: candidates were attempted in search-rank order, so a narrow allow-list spent
+      the whole fetch budget on refusals while a permitted source sat at rank four. Filtered
+      through the same policy before the budget is counted; the capability still enforces.
+- [x] Found and fixed: a blocked connection surfaced as "could not be retrieved" because the HTTP
+      stack wraps the connect callback's exception. A security refusal read as a network blip.
+- [x] Found and fixed: Ollama refuses "maxLength": 2000 (1999 and 2001 compile), so structured
+      output silently fell back to prompt-based JSON and every source read failed naming an
+      unrelated field. Two contracts from earlier phases had been on that fallback path all along.
+      SchemaCompilationEvals now asks the provider whether each contract compiles.
+- [x] Found and fixed: Relevant, SearchQueries, Caveats and Confidence were not [Required], so they
+      were absent from the schema and a small model did not emit them. An omitted Relevant
+      deserialised to false and discarded a correctly-read Wikipedia source as irrelevant.
+- [x] 58 unit tests over the policy, the fetcher against a real socket, and the extractor
+- [x] 6 live schema-compilation evals (opt-in, skipped when no runtime is present)
+- [x] Runtime verified: SearxNG returned real results; two fetches refused as host_not_allowed and
+      recorded as such in the audit trail with per-URL reason codes; a full run read IBM and
+      GeeksforGeeks and produced a correct, sourced answer on the CAP theorem
 ## Phase 9 - Documents  `[x]`
 - [x] Five parsers behind one IDocumentParser port: txt, md, csv, json, pdf, docx
 - [x] Registry refuses at construction if two parsers claim one extension

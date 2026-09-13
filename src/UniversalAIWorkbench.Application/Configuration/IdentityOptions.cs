@@ -86,7 +86,11 @@ public sealed class WorkbenchIdentityOptions
                 Permissions.DocumentWrite,
                 // Analysts may request a write, but performing a high-risk one still needs
                 // highrisk.execute, which this role deliberately does not grant.
-                Permissions.OrderWrite
+                Permissions.OrderWrite,
+                // Research is the role's actual job. Support and User do not get it: it spends
+                // money on every search, and it points this deployment's network position at
+                // destinations chosen from a model's reading.
+                Permissions.ResearchExecute
             ],
 
             [Roles.Admin] =
@@ -101,6 +105,7 @@ public sealed class WorkbenchIdentityOptions
                 Permissions.KnowledgeRead,
                 Permissions.DocumentRead,
                 Permissions.DocumentWrite,
+                Permissions.ResearchExecute,
                 Permissions.HighRiskExecute,
                 Permissions.AdminManage
             ]

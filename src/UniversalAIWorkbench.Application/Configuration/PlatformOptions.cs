@@ -39,6 +39,50 @@ public sealed class SecurityOptions
     public IList<string> AllowedOutboundHosts { get; set; } = [];
 }
 
+/// <summary>
+/// Deep research limits.
+///
+/// Research is the most expensive thing the platform does - every source is a fetch plus a model
+/// call - and it is the only workflow whose cost is driven by content the platform did not write.
+/// A page that suggests five more pages worth reading is a page that can make the run grow, so the
+/// bounds are on counts and bytes rather than on the model being sensible about it.
+/// </summary>
+public sealed class ResearchOptions
+{
+    public const string SectionName = "Research";
+
+    /// <summary>"none" (default), "searxng", or "brave". Adapters are selected by this name alone.</summary>
+    public string Provider { get; set; } = "none";
+
+    /// <summary>Base address of a self-hosted SearxNG, when that provider is selected.</summary>
+    public string? SearxNgEndpoint { get; set; }
+
+    /// <summary>Read from configuration, never logged. Empty for the local SearxNG path.</summary>
+    public string? ApiKey { get; set; }
+
+    /// <summary>Sub-questions the planner may produce. Each one costs a search and its fetches.</summary>
+    [Range(1, 10)] public int MaxSubQueries { get; set; } = 4;
+
+    [Range(1, 20)] public int MaxResultsPerQuery { get; set; } = 5;
+
+    /// <summary>Total pages fetched across the whole run, regardless of how many were found.</summary>
+    [Range(1, 50)] public int MaxSourcesFetched { get; set; } = 8;
+
+    /// <summary>Concurrent outbound fetches. Politeness as much as resource control.</summary>
+    [Range(1, 16)] public int MaxParallelFetches { get; set; } = 3;
+
+    /// <summary>Response body cap. Enforced while reading, not from the Content-Length header.</summary>
+    [Range(1024, 50_000_000)] public long MaxPageBytes { get; set; } = 2_000_000;
+
+    /// <summary>Extracted text kept per page, after tags are stripped.</summary>
+    [Range(256, 500_000)] public int MaxPageCharacters { get; set; } = 20_000;
+
+    [Range(1, 300)] public int FetchTimeoutSeconds { get; set; } = 20;
+
+    /// <summary>Redirect hops followed. Each hop is re-validated against the outbound policy.</summary>
+    [Range(0, 10)] public int MaxRedirects { get; set; } = 3;
+}
+
 public sealed class RagOptions
 {
     public const string SectionName = "Rag";

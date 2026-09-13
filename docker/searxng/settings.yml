@@ -1,0 +1,35 @@
+# SearxNG configuration for local deep-research development.
+#
+# Two things here differ from the stock file and both matter:
+#
+#   formats includes "json". SearxNG serves HTML only by default, and a client asking for JSON
+#   gets a 403 that looks exactly like a network problem. This is the single most common reason
+#   a local research run fails to start.
+#
+#   limiter is off. It is bot protection, and this instance is reachable only from the developer's
+#   own machine - with it on, the platform's own searches are throttled as though they were abuse.
+#   A deployment exposed to anything else should turn it back on.
+
+use_default_settings: true
+
+general:
+  instance_name: "Workbench Research"
+  # No usage statistics page. Nothing here is worth aggregating and it is one less surface.
+  enable_metrics: false
+
+server:
+  # Development-only value. A real deployment must set this to something secret, and SearxNG
+  # refuses to start if it is left at the stock placeholder.
+  secret_key: "local-development-only-not-a-production-secret"
+  limiter: false
+  image_proxy: false
+
+search:
+  safe_search: 1
+  autocomplete: ""
+  formats:
+    - html
+    - json
+
+ui:
+  static_use_hash: true

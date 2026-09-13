@@ -44,6 +44,9 @@ builder.Services.AddOptions<SecurityOptions>()
 builder.Services.AddOptions<RagOptions>()
     .Bind(builder.Configuration.GetSection(RagOptions.SectionName))
     .ValidateDataAnnotations().ValidateOnStart();
+builder.Services.AddOptions<ResearchOptions>()
+    .Bind(builder.Configuration.GetSection(ResearchOptions.SectionName))
+    .ValidateDataAnnotations().ValidateOnStart();
 builder.Services.AddOptions<FeatureOptions>()
     .Bind(builder.Configuration.GetSection(FeatureOptions.SectionName))
     .ValidateOnStart();
@@ -65,6 +68,7 @@ builder.Services.AddScoped<IWorkflow, KnowledgeRagWorkflow>();
 builder.Services.AddScoped<IWorkflow, OrderStatusWorkflow>();
 builder.Services.AddScoped<IWorkflow, IncidentInvestigationWorkflow>();
 builder.Services.AddScoped<IWorkflow, OrderActionWorkflow>();
+builder.Services.AddScoped<IWorkflow, DeepResearchWorkflow>();
 builder.Services.AddSingleton<BackgroundWorkflowRunner>();
 builder.Services.AddSingleton<IBackgroundWorkflowRunner>(sp => sp.GetRequiredService<BackgroundWorkflowRunner>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<BackgroundWorkflowRunner>());

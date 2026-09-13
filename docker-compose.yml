@@ -103,6 +103,32 @@ services:
       - 'ollama pull "$$CHAT_MODEL" && ollama pull "$$EMBEDDING_MODEL"'
     restart: "no"
 
+  # Optional. A self-hosted metasearch engine, so deep research can be demonstrated without a
+  # commercial search API key.
+  #
+  # Behind a profile because it is only needed for one workflow, and because on a small machine
+  # every idle container competes for the memory the model needs. Start it with:
+  #   docker compose --profile research up -d
+  searxng:
+    image: searxng/searxng:latest
+    profiles: ["research"]
+    ports:
+      - "8888:8080"
+    volumes:
+      - ./docker/searxng:/etc/searxng:rw
+    environment:
+      SEARXNG_BASE_URL: http://localhost:8888/
+      # Bound so a busy research run cannot starve the model of memory, which on this machine is
+      # the resource that actually runs out.
+      SEARXNG_SETTINGS_PATH: /etc/searxng/settings.yml
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
   # Optional. Receives OTLP traces/metrics from the API and prints them to its own logs.
   otel-collector:
     image: otel/opentelemetry-collector-contrib:latest

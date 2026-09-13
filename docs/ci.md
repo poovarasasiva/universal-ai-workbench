@@ -60,3 +60,32 @@ One observed detail worth knowing: unmatched routes return **401 rather than 404
 - No SAST beyond compiler warnings-as-errors.
 - No SBOM.
 - Migrations are applied at startup in Development only. A production deploy must apply them as a separate step, or a rolling deployment can have two versions racing to alter one schema.
+
+
+## Static analysis, and where its findings live
+
+CodeQL runs over C# and TypeScript with the `security-and-quality` suite. Its results are **not** in
+the GitHub Security tab, and that is a constraint rather than a choice.
+
+Publishing there needs GitHub Advanced Security, which is free on public repositories and a paid
+product on private ones. This repository is private, so the upload is refused — and it is refused
+*after* the analysis has finished, which is a confusing failure to read: the job log shows CodeQL
+building its database, evaluating every query, interpreting results, and only then:
+
+```
+Code scanning is not enabled for this repository.
+```
+
+Nothing had gone wrong with the analysis. It had nowhere to put the answer.
+
+So the findings are gated in the build instead, by `scripts/ci/gate-sarif.py`, and the raw SARIF is
+kept as a build artifact for thirty days. The gate fails on `security-severity >= 7.0` — high and
+critical — and counts everything else without failing. That threshold matches the dependency
+audit's, and for the same reason: the `security-and-quality` suite reports maintainability
+observations alongside vulnerabilities, and a job that failed on every one of those would be
+switched off within a week.
+
+If this repository is ever made public, the better arrangement is the original one: restore
+`security-events: write`, set `upload: true`, and delete the gate step. The Security tab deduplicates
+findings across runs, tracks them as they are fixed, and does not need anyone to download an
+artifact.

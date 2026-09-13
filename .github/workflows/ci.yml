@@ -350,9 +350,17 @@ jobs:
     runs-on: ubuntu-latest
 
     permissions:
-      # Required to upload results to the security tab. Kept to this job rather
-      # than granted at the workflow level, so no other job can write them.
-      security-events: write
+      # security-events: write would be needed to publish into the Security tab,
+      # and is deliberately absent. That upload requires GitHub Advanced
+      # Security: free on public repositories, a paid product on private ones.
+      # This repository is private, so the publish was refused with "Code
+      # scanning is not enabled for this repository" - after the analysis had
+      # already run to completion, which made it look like CodeQL had failed
+      # when it had not.
+      #
+      # The findings are gated in the build instead. If this repository becomes
+      # public, restore security-events: write, set upload: true below, and drop
+      # the gate step - the Security tab is the better home for this.
       contents: read
       actions: read
 
@@ -390,3 +398,19 @@ jobs:
         uses: github/codeql-action/analyze@v3
         with:
           category: /language:${{ matrix.language }}
+          # The analysis runs in full either way; only the publish is skipped.
+          upload: false
+          output: sarif
+
+      - name: Gate on high-severity findings
+        run: python3 scripts/ci/gate-sarif.py sarif/*.sarif
+
+      # Kept whatever the gate decided: the findings that did not fail the build
+      # are the ones worth reading at leisure.
+      - name: Upload SARIF
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: codeql-${{ matrix.language }}
+          path: sarif/
+          retention-days: 30

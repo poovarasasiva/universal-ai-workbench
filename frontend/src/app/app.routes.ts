@@ -1,39 +1,56 @@
 import { Routes } from '@angular/router';
+import { signedIn, signedOut } from './core/auth.guard';
 
 /**
- * Lazy-loaded so a page nobody opens costs nothing to load. The set is small, but the approvals
- * and workflow screens pull in polling logic that the chat screen has no use for.
+ * Every screen is lazy-loaded, so a page nobody opens costs nothing to download. The set is small,
+ * but the chat screen pulls in streaming and the workflow screens pull in polling, and neither has
+ * any use for the other.
+ *
+ * The guards are routing courtesy, not security - see auth.guard.ts.
  */
 export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'chat' },
   {
+    path: 'sign-in',
+    title: 'Sign in - AI Workbench',
+    canActivate: [signedOut],
+    loadComponent: () => import('./features/auth/sign-in.page').then((m) => m.SignInPage),
+  },
+  {
     path: 'chat',
-    title: 'Chat',
+    title: 'Chat - AI Workbench',
+    canActivate: [signedIn],
     loadComponent: () => import('./pages/chat.page').then((m) => m.ChatPage),
   },
   {
     path: 'knowledge',
-    title: 'Knowledge',
+    title: 'Knowledge - AI Workbench',
+    canActivate: [signedIn],
     loadComponent: () => import('./pages/knowledge.page').then((m) => m.KnowledgePage),
   },
   {
     path: 'workflows',
-    title: 'Workflows',
+    title: 'Workflows - AI Workbench',
+    canActivate: [signedIn],
     loadComponent: () => import('./pages/workflows.page').then((m) => m.WorkflowsPage),
   },
   {
     path: 'workflows/:id',
-    title: 'Workflow run',
-    loadComponent: () => import('./pages/workflow-detail.page').then((m) => m.WorkflowDetailPage),
+    title: 'Workflow run - AI Workbench',
+    canActivate: [signedIn],
+    loadComponent: () =>
+      import('./pages/workflow-detail.page').then((m) => m.WorkflowDetailPage),
   },
   {
     path: 'approvals',
-    title: 'Approvals',
+    title: 'Approvals - AI Workbench',
+    canActivate: [signedIn],
     loadComponent: () => import('./pages/approvals.page').then((m) => m.ApprovalsPage),
   },
   {
     path: 'capabilities',
-    title: 'Capabilities',
+    title: 'Capabilities - AI Workbench',
+    canActivate: [signedIn],
     loadComponent: () => import('./pages/capabilities.page').then((m) => m.CapabilitiesPage),
   },
   { path: '**', redirectTo: 'chat' },

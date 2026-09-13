@@ -1,82 +1,81 @@
-import { Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { FormsModule } from '@angular/forms';
 import { Session } from './core/session';
-import { IconComponent } from './core/icons';
-
-/** One navigation entry. Grouped, because a flat list of five stops being scannable at eight. */
-interface NavItem {
-  readonly path: string;
-  readonly label: string;
-  readonly icon: string;
-}
+import { IconComponent } from './core/ui/icon';
+import { BrandMarkComponent } from './layout/brand';
+import { ThemeToggleComponent } from './layout/theme-toggle';
+import { NAVIGATION } from './layout/navigation';
 
 /**
  * Application shell: a fixed product bar, a fixed left navigation, and a scrolling content column.
  *
- * The structure follows Confluence. The bar carries identity and never moves; navigation is a
- * column of grouped links with icons and a clear selected state; content scrolls underneath both.
- * It is a dull arrangement, which is the point - a tool people use all day should put everything
- * in the same place every time.
+ * Layout and nothing else. It used to carry the sign-in form too, which meant the component every
+ * screen depends on also owned form validation and an authentication error path - so a change to
+ * either was a change inside the file everyone else was working in. Sign-in is now its own route.
  *
- * The sign-in panel exposes tenant, user and role as plain inputs because that is the most useful
- * thing this UI can offer during development: switching tenant and re-running the same query is
- * how isolation becomes visible rather than merely asserted, and dropping to a weaker role is how
- * the permission model becomes visible.
+ * The arrangement follows Confluence: the bar carries identity and never moves, navigation is a
+ * column of grouped links with a clear selected state, content scrolls beneath both. A dull
+ * arrangement, which is the point - a tool people use all day should put everything in the same
+ * place every time.
  */
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, FormsModule, IconComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [
+    RouterOutlet,
+    RouterLink,
+    RouterLinkActive,
+    IconComponent,
+    BrandMarkComponent,
+    ThemeToggleComponent,
+  ],
   template: `
-    <div class="shell">
-      <header class="topbar">
-        <a class="brand" routerLink="/chat">
-          <span class="mark"><app-icon name="sparkle" [size]="15" /></span>
-          AI Workbench
-        </a>
-        <span class="tagline">Agentic AI Platform</span>
+    @if (session.isSignedIn()) {
+      <div class="shell">
+        <header class="topbar">
+          <a class="brand" routerLink="/chat">
+            <app-brand-mark [size]="26" />
+            <span class="name">AI Workbench</span>
+          </a>
 
-        <span class="spacer"></span>
+          <span class="divider"></span>
+          <span class="tagline">Agentic AI Platform</span>
 
-        @if (session.isSignedIn()) {
+          <span class="spacer"></span>
+
+          <app-theme-toggle />
+
           <div class="who">
-            <app-icon name="user" [size]="14" />
-            <span>{{ session.current()?.userId }}</span>
+            <span class="avatar" aria-hidden="true">{{ initial() }}</span>
+            <span class="identity">
+              <span class="user">{{ session.current()?.userId }}</span>
+              <span class="role">{{ session.current()?.roles?.join(', ') }}</span>
+            </span>
             <span class="tenant">{{ session.current()?.tenantId }}</span>
           </div>
-        }
-      </header>
+        </header>
 
-      @if (session.isSignedIn()) {
         <aside class="sidebar">
-          <div class="nav-section">
-            <div class="nav-label">Workspace</div>
-            <nav class="nav">
-              @for (item of primary; track item.path) {
-                <a [routerLink]="item.path" routerLinkActive="active">
-                  <app-icon [name]="item.icon" [size]="16" />
-                  {{ item.label }}
-                </a>
-              }
-            </nav>
-          </div>
-
-          <div class="nav-section">
-            <div class="nav-label">Administration</div>
-            <nav class="nav">
-              @for (item of admin; track item.path) {
-                <a [routerLink]="item.path" routerLinkActive="active">
-                  <app-icon [name]="item.icon" [size]="16" />
-                  {{ item.label }}
-                </a>
-              }
-            </nav>
-          </div>
+          @for (section of navigation; track section.label) {
+            <div class="nav-section">
+              <div class="nav-label">{{ section.label }}</div>
+              <nav class="nav">
+                @for (item of section.items; track item.path) {
+                  <a [routerLink]="item.path" routerLinkActive="active">
+                    <app-icon [name]="item.icon" [size]="16" />
+                    <span>{{ item.label }}</span>
+                  </a>
+                }
+              </nav>
+            </div>
+          }
 
           <div class="nav-foot">
             <div class="session-card">
-              <div class="roles">{{ session.current()?.roles?.join(', ') }}</div>
-              <div class="perms">{{ session.permissions().length }} permissions</div>
+              <div class="session-head">
+                <app-icon name="guardrail" [size]="13" />
+                <span>{{ session.permissions().length }} permissions</span>
+              </div>
               <button class="secondary small" (click)="session.signOut()">
                 <app-icon name="logout" [size]="13" />
                 Sign out
@@ -85,157 +84,141 @@ interface NavItem {
           </div>
         </aside>
 
-        <main class="content" [class.wide]="true">
+        <main class="content">
           <router-outlet />
         </main>
-      } @else {
-        <main class="signin">
-          <div class="signin-card">
-            <h1>Sign in</h1>
-            <p class="subtitle">
-              Tokens come from the local development issuer. It runs the same authentication
-              pipeline an Entra ID deployment uses &mdash; only the issuer differs &mdash; and it is
-              unavailable outside the Development environment.
-            </p>
-
-            <div class="field">
-              <label for="tenant">Tenant</label>
-              <input id="tenant" [(ngModel)]="tenant" (keydown.enter)="signIn()" />
-            </div>
-
-            <div class="field">
-              <label for="user">User</label>
-              <input id="user" [(ngModel)]="user" (keydown.enter)="signIn()" />
-            </div>
-
-            <div class="field">
-              <label for="role">Role</label>
-              <select id="role" [(ngModel)]="role">
-                <option value="Viewer">Viewer &mdash; read customers and orders</option>
-                <option value="User">User &mdash; run workflows, read knowledge</option>
-                <option value="Support">Support &mdash; adds incidents and documents</option>
-                <option value="Analyst">Analyst &mdash; may request a high-risk action</option>
-                <option value="Admin">Admin &mdash; may approve one</option>
-              </select>
-            </div>
-
-            @if (error()) {
-              <div class="notice error">{{ error() }}</div>
-            }
-
-            <button (click)="signIn()" [disabled]="busy()" style="width:100%">
-              {{ busy() ? 'Signing in...' : 'Sign in' }}
-            </button>
-
-            <p class="dim" style="font-size:12px;margin:16px 0 0">
-              Sign in as <strong>acme</strong>, then again as <strong>contoso</strong>, and run the
-              same knowledge search. The second tenant sees none of the first one's documents.
-            </p>
-          </div>
-        </main>
-      }
-    </div>
+      </div>
+    } @else {
+      <router-outlet />
+    }
   `,
   styles: [
     `
+      /* ---- Product bar ---- */
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: var(--s2);
+        color: var(--text);
+        font-size: 15px;
+        font-weight: 600;
+        letter-spacing: -0.006em;
+        text-decoration: none;
+      }
+
+      .brand:hover {
+        text-decoration: none;
+      }
+
+      .divider {
+        width: 1px;
+        height: 20px;
+        background: var(--border);
+      }
+
+      .tagline {
+        color: var(--text-subtlest);
+        font-size: 12.5px;
+        font-weight: 500;
+      }
+
+      @media (max-width: 720px) {
+        .divider,
+        .tagline {
+          display: none;
+        }
+      }
+
+      .spacer {
+        flex: 1;
+      }
+
+      /* ---- Identity ---- */
+
       .who {
         display: flex;
         align-items: center;
-        gap: 8px;
-        color: var(--text-subtle);
-        font-size: 13px;
+        gap: var(--s2);
+        padding-left: var(--s3);
+        border-left: 1px solid var(--border);
       }
 
-      .who .tenant {
-        padding: 2px 8px;
-        border-radius: 3px;
-        background: var(--b50);
-        color: var(--b500);
+      .avatar {
+        display: grid;
+        place-items: center;
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        background: var(--accent);
+        color: var(--on-accent);
+        font-size: 12px;
+        font-weight: 700;
+        text-transform: uppercase;
+      }
+
+      .identity {
+        display: flex;
+        flex-direction: column;
+        line-height: 1.25;
+      }
+
+      .identity .user {
+        color: var(--text);
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .identity .role {
+        color: var(--text-subtlest);
+        font-size: 11px;
+      }
+
+      .tenant {
+        padding: 2px var(--s2);
+        border-radius: var(--radius-sm);
+        background: var(--accent-subtle);
+        color: var(--text-selected);
         font-size: 11px;
         font-weight: 700;
         letter-spacing: 0.03em;
         text-transform: uppercase;
       }
 
+      @media (max-width: 560px) {
+        .identity {
+          display: none;
+        }
+      }
+
+      /* ---- Sidebar footer ---- */
+
       .session-card {
         display: flex;
         flex-direction: column;
-        gap: 6px;
-        padding: 12px;
-        background: var(--n20);
-        border-radius: 3px;
-      }
-
-      .session-card .roles {
-        font-size: 13px;
-        font-weight: 600;
-        color: var(--n500);
-      }
-
-      .session-card .perms {
-        margin-bottom: 4px;
-        font-size: 12px;
-        color: var(--text-subtlest);
-      }
-
-      /* Centred on the viewport rather than the content column, since there is no navigation
-         beside it to balance against. */
-      .signin {
-        display: grid;
-        place-items: center;
-        min-height: 100vh;
-        padding: calc(var(--topbar-height) + 24px) 16px 48px;
-      }
-
-      .signin-card {
-        width: 100%;
-        max-width: 420px;
-        padding: 32px;
-        background: var(--surface);
+        gap: var(--s2);
+        padding: var(--s3);
+        background: var(--surface-sunken);
         border: 1px solid var(--border-subtle);
-        border-radius: 6px;
-        box-shadow: var(--shadow-overlay);
+        border-radius: var(--radius);
+      }
+
+      .session-head {
+        display: flex;
+        align-items: center;
+        gap: var(--s2);
+        color: var(--text-subtle);
+        font-size: 12px;
+        font-weight: 500;
       }
     `,
   ],
 })
 export class App {
   protected readonly session = inject(Session);
+  protected readonly navigation = NAVIGATION;
 
-  protected readonly primary: NavItem[] = [
-    { path: '/chat', label: 'Chat', icon: 'chat' },
-    { path: '/knowledge', label: 'Knowledge', icon: 'knowledge' },
-    { path: '/workflows', label: 'Workflows', icon: 'workflows' },
-  ];
-
-  protected readonly admin: NavItem[] = [
-    { path: '/approvals', label: 'Approvals', icon: 'approvals' },
-    { path: '/capabilities', label: 'Capabilities', icon: 'capabilities' },
-  ];
-
-  protected tenant = 'acme';
-  protected user = 'alice';
-  protected role = 'Admin';
-
-  protected readonly busy = signal(false);
-  protected readonly error = signal<string | null>(null);
-
-  protected async signIn(): Promise<void> {
-    if (this.busy()) {
-      return;
-    }
-
-    this.busy.set(true);
-    this.error.set(null);
-
-    try {
-      await this.session.signIn(this.tenant, this.user, [this.role]);
-    } catch {
-      // The overwhelmingly likely cause locally is that the API is not running, so say that
-      // rather than surfacing a status code the reader would have to interpret.
-      this.error.set('Could not reach the API. Is it running on http://localhost:5080?');
-    } finally {
-      this.busy.set(false);
-    }
+  protected initial(): string {
+    return this.session.current()?.userId?.charAt(0) ?? '?';
   }
 }

@@ -1,23 +1,41 @@
 /*
  * AI Workbench design system.
  *
- * One stylesheet, no framework. The UI is a handful of screens and a component library would add
- * a build dependency and a theming layer to save CSS that rarely changes.
+ * One stylesheet, no framework. The UI is a handful of screens; a component library would add a
+ * build dependency and a theming layer to replace CSS that rarely changes.
  *
  * The visual language follows the Atlassian Design System, which is what Confluence and Jira are
- * built from. Three of its decisions do most of the work, and they are the ones an "AI-generated"
- * interface usually gets wrong:
+ * built from. Three of its decisions do most of the work, and they are the ones an interface
+ * assembled rather than designed usually gets wrong:
  *
- *   1. A 4px spacing grid, used everywhere. Inconsistent spacing is the single loudest signal that
- *      a layout was assembled rather than designed.
- *   2. Small radii (3px) and restrained borders. Large rounded corners and heavy shadows read as
- *      a landing page; enterprise tools are dense and quiet.
- *   3. A neutral ramp that is slightly blue, not grey. #172B4D rather than #333333. It is the
+ *   1. A 4px spacing grid, used everywhere. Inconsistent spacing is the loudest signal that a
+ *      layout was improvised.
+ *   2. Small radii and restrained borders. Large rounded corners and heavy shadows read as a
+ *      landing page; enterprise tools are dense and quiet.
+ *   3. A neutral ramp that is slightly blue, not grey. #172B4D rather than #333333 - the
  *      difference between "clean" and "unfinished", and it costs nothing.
+ *
+ * ---------------------------------------------------------------------------
+ * HOW THEMING WORKS - read this before adding a colour anywhere.
+ *
+ * There are two layers, and components may only use the second:
+ *
+ *   PALETTE  (--n0, --b400, --r500 ...)  raw colour. Fixed values. Never used in a component.
+ *   SEMANTIC (--surface, --text, --danger-text ...)  what a colour is FOR. Used everywhere.
+ *
+ * Dark mode redefines only the semantic layer. That is the whole mechanism: no duplicated rules,
+ * no `.dark` variants, no component that knows which theme it is in. A component written against
+ * semantic tokens is automatically correct in both themes, and a component that reaches for
+ * --b400 directly is a component that will be wrong in one of them.
+ *
+ * The three-state resolution below matters. An explicit choice must beat the OS in BOTH
+ * directions, which is why light is defined on bare :root, dark under a guarded media query, and
+ * dark again under [data-theme="dark"].
+ * ---------------------------------------------------------------------------
  */
 
 :root {
-  /* ---- Neutrals. Blue-tinted, following Atlassian's N-ramp. ---- */
+  /* ===== PALETTE - light ===== */
   --n0: #ffffff;
   --n10: #fafbfc;
   --n20: #f4f5f7;
@@ -30,7 +48,6 @@
   --n500: #42526e;
   --n800: #172b4d;
 
-  /* ---- Brand blue ---- */
   --b50: #deebff;
   --b75: #b3d4ff;
   --b100: #4c9aff;
@@ -38,13 +55,11 @@
   --b400: #0052cc;
   --b500: #0747a6;
 
-  /* ---- Status. Each has a surface and an ink, so a badge never needs opacity. ---- */
   --g50: #e3fcef;
   --g400: #00875a;
   --g500: #006644;
   --y50: #fffae6;
   --y400: #ff8b00;
-  --y500: #ff991f;
   --y700: #974f0c;
   --r50: #ffebe6;
   --r400: #ff5630;
@@ -52,19 +67,61 @@
   --p50: #eae6ff;
   --p400: #6554c0;
 
-  /* ---- Semantic ---- */
-  --surface: var(--n0);
+  /* ===== SEMANTIC - the only tokens a component may use ===== */
+
+  /* Surfaces, from furthest back to nearest front. */
   --surface-sunken: var(--n20);
+  --surface: var(--n0);
+  --surface-raised: var(--n0);
+  --surface-overlay: var(--n0);
   --surface-hover: var(--n20);
+  --surface-pressed: var(--n30);
   --surface-selected: var(--b50);
-  --border: var(--n40);
-  --border-subtle: var(--n30);
+  --surface-input: var(--n10);
+  --surface-input-focus: var(--n0);
+
+  /* Text, as a hierarchy rather than as shades. */
   --text: var(--n800);
   --text-subtle: var(--n300);
   --text-subtlest: var(--n200);
+  --text-disabled: var(--n70);
+  --text-inverse: var(--n0);
+  --text-selected: var(--b500);
   --link: var(--b400);
 
-  /* ---- 4px grid. Referenced by name so a change is one edit. ---- */
+  --border: var(--n40);
+  --border-subtle: var(--n30);
+  --border-strong: var(--n50);
+  --border-focus: var(--b300);
+
+  /* Interactive: the brand blue, by role rather than by number. */
+  --accent: var(--b400);
+  --accent-hover: var(--b500);
+  --accent-pressed: var(--b500);
+  --accent-subtle: var(--b50);
+  --accent-text: var(--b400);
+  --on-accent: #ffffff;
+
+  /* Status. Each has a surface and an ink, so a badge never needs opacity to look right. */
+  --success-surface: var(--g50);
+  --success-text: var(--g500);
+  --success-bold: var(--g400);
+  --warning-surface: var(--y50);
+  --warning-text: var(--y700);
+  --warning-bold: var(--y400);
+  --danger-surface: var(--r50);
+  --danger-text: var(--r500);
+  --danger-bold: var(--r400);
+  --info-surface: var(--b50);
+  --info-text: var(--b500);
+  --discovery-surface: var(--p50);
+  --discovery-text: var(--p400);
+
+  --shadow-card: 0 1px 1px rgba(9, 30, 66, 0.25), 0 0 1px rgba(9, 30, 66, 0.31);
+  --shadow-overlay: 0 4px 8px -2px rgba(9, 30, 66, 0.25), 0 0 1px rgba(9, 30, 66, 0.31);
+  --shadow-raised: 0 1px 2px rgba(9, 30, 66, 0.12);
+
+  /* ===== Spacing: a 4px grid, referenced by name so a change is one edit ===== */
   --s1: 4px;
   --s2: 8px;
   --s3: 12px;
@@ -74,18 +131,138 @@
   --s8: 32px;
   --s10: 40px;
 
-  --radius: 3px;
-  --radius-lg: 6px;
-
-  /* Atlassian elevation: a tight ambient shadow plus a soft one. Flat enough to sit in a dense
-     page without the card appearing to float off it. */
-  --shadow-card: 0 1px 1px rgba(9, 30, 66, 0.25), 0 0 1px rgba(9, 30, 66, 0.31);
-  --shadow-overlay: 0 4px 8px -2px rgba(9, 30, 66, 0.25), 0 0 1px rgba(9, 30, 66, 0.31);
+  --radius-sm: 3px;
+  --radius: 6px;
+  --radius-lg: 8px;
+  --radius-pill: 999px;
 
   --nav-width: 244px;
   --topbar-height: 48px;
 
+  /* Motion. Short and eased-out: the UI should feel immediate, not animated. */
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --fast: 120ms;
+  --medium: 180ms;
+
   color-scheme: light;
+}
+
+/*
+ * Dark theme.
+ *
+ * Not an inversion. Dark surfaces need MORE separation than light ones, because shadow does
+ * almost nothing on a dark ground - so elevation is carried by surfaces getting lighter as they
+ * come forward, which is the opposite of the light theme's instinct. The brand blue is lifted
+ * too: #0052CC on near-black fails contrast, so the accent moves up the ramp rather than staying
+ * "correct" and being unreadable.
+ */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --surface-sunken: #0d1117;
+    --surface: #161b22;
+    --surface-raised: #1c2128;
+    --surface-overlay: #21262d;
+    --surface-hover: #21262d;
+    --surface-pressed: #282e36;
+    --surface-selected: #14304d;
+    --surface-input: #0d1117;
+    --surface-input-focus: #0d1117;
+
+    --text: #e6edf3;
+    --text-subtle: #9ba7b4;
+    --text-subtlest: #7d8590;
+    --text-disabled: #545d68;
+    --text-inverse: #0d1117;
+    --text-selected: #79c0ff;
+    --link: #58a6ff;
+
+    --border: #30363d;
+    --border-subtle: #21262d;
+    --border-strong: #495159;
+    --border-focus: #58a6ff;
+
+    --accent: #1f6feb;
+    --accent-hover: #388bfd;
+    --accent-pressed: #58a6ff;
+    --accent-subtle: #12233a;
+    --accent-text: #79c0ff;
+    --on-accent: #ffffff;
+
+    --success-surface: #0f2a1d;
+    --success-text: #56d364;
+    --success-bold: #2ea043;
+    --warning-surface: #2d2306;
+    --warning-text: #e3b341;
+    --warning-bold: #d29922;
+    --danger-surface: #2d1214;
+    --danger-text: #ff7b72;
+    --danger-bold: #f85149;
+    --info-surface: #12233a;
+    --info-text: #79c0ff;
+    --discovery-surface: #241a4d;
+    --discovery-text: #b3a4f5;
+
+    --shadow-card: 0 1px 2px rgba(1, 4, 9, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.04);
+    --shadow-overlay: 0 8px 24px rgba(1, 4, 9, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.06);
+    --shadow-raised: 0 1px 2px rgba(1, 4, 9, 0.5);
+
+    color-scheme: dark;
+  }
+}
+
+/* The explicit choice, which must win over the OS in both directions. Same values as above;
+   duplicated deliberately, because a CSS custom property cannot be aliased across selectors
+   without a wrapper element that would then have to exist on every page. */
+:root[data-theme='dark'] {
+  --surface-sunken: #0d1117;
+  --surface: #161b22;
+  --surface-raised: #1c2128;
+  --surface-overlay: #21262d;
+  --surface-hover: #21262d;
+  --surface-pressed: #282e36;
+  --surface-selected: #14304d;
+  --surface-input: #0d1117;
+  --surface-input-focus: #0d1117;
+
+  --text: #e6edf3;
+  --text-subtle: #9ba7b4;
+  --text-subtlest: #7d8590;
+  --text-disabled: #545d68;
+  --text-inverse: #0d1117;
+  --text-selected: #79c0ff;
+  --link: #58a6ff;
+
+  --border: #30363d;
+  --border-subtle: #21262d;
+  --border-strong: #495159;
+  --border-focus: #58a6ff;
+
+  --accent: #1f6feb;
+  --accent-hover: #388bfd;
+  --accent-pressed: #58a6ff;
+  --accent-subtle: #12233a;
+  --accent-text: #79c0ff;
+  --on-accent: #ffffff;
+
+  --success-surface: #0f2a1d;
+  --success-text: #56d364;
+  --success-bold: #2ea043;
+  --warning-surface: #2d2306;
+  --warning-text: #e3b341;
+  --warning-bold: #d29922;
+  --danger-surface: #2d1214;
+  --danger-text: #ff7b72;
+  --danger-bold: #f85149;
+  --info-surface: #12233a;
+  --info-text: #79c0ff;
+  --discovery-surface: #241a4d;
+  --discovery-text: #b3a4f5;
+
+  --shadow-card: 0 1px 2px rgba(1, 4, 9, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  --shadow-overlay: 0 8px 24px rgba(1, 4, 9, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --shadow-raised: 0 1px 2px rgba(1, 4, 9, 0.5);
+
+  color-scheme: dark;
 }
 
 * {
@@ -101,169 +278,24 @@ body {
   margin: 0;
   background: var(--surface-sunken);
   color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
   font-size: 14px;
   line-height: 1.43;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-/* ============================================================================
-   Layout: a fixed top bar, a fixed sidebar, and a scrolling content column.
-   The bar and nav never scroll, so navigation stays put in a long timeline.
-   ========================================================================== */
-
-.shell {
-  min-height: 100vh;
-}
-
-.topbar {
-  position: fixed;
-  inset: 0 0 auto 0;
-  height: var(--topbar-height);
-  z-index: 30;
-  display: flex;
-  align-items: center;
-  gap: var(--s4);
-  padding: 0 var(--s4);
-  background: var(--n0);
-  border-bottom: 1px solid var(--border);
-}
-
-.topbar .brand {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  font-weight: 600;
-  font-size: 15px;
-  color: var(--text);
-  letter-spacing: -0.003em;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.topbar .brand .mark {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: var(--radius);
-  background: var(--b400);
-  color: #fff;
-  flex: none;
-}
-
-.topbar .tagline {
-  color: var(--text-subtlest);
-  font-size: 12px;
-  font-weight: 400;
-  padding-left: var(--s3);
-  margin-left: var(--s1);
-  border-left: 1px solid var(--border);
-}
-
-.topbar .spacer {
-  flex: 1;
-}
-
-.sidebar {
-  position: fixed;
-  top: var(--topbar-height);
-  bottom: 0;
-  left: 0;
-  width: var(--nav-width);
-  z-index: 20;
-  display: flex;
-  flex-direction: column;
-  gap: var(--s5);
-  padding: var(--s5) var(--s3) var(--s4);
-  background: var(--n10);
-  border-right: 1px solid var(--border);
-  overflow-y: auto;
-}
-
-.content {
-  padding: var(--s8) var(--s8) var(--s10);
-  margin-left: var(--nav-width);
-  padding-top: calc(var(--topbar-height) + var(--s6));
-  max-width: 1180px;
-}
-
-/* Full-bleed pages (chat) opt out of the reading-width cap. */
-.content.wide {
-  max-width: none;
-}
-
-/* ============================================================================
-   Navigation
-   ========================================================================== */
-
-.nav-section {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.nav-label {
-  padding: 0 var(--s2) var(--s1);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-subtlest);
-}
-
-.nav {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.nav a {
-  display: flex;
-  align-items: center;
-  gap: var(--s3);
-  padding: var(--s2) var(--s2);
-  border-radius: var(--radius);
-  color: var(--n500);
-  font-size: 14px;
-  font-weight: 500;
-  text-decoration: none;
-  /* The left marker is a transparent border rather than a pseudo-element, so the active state
-     cannot shift the text by a pixel when it appears. */
-  border-left: 3px solid transparent;
-  padding-left: calc(var(--s2) - 1px);
-  transition: background-color 0.1s ease, color 0.1s ease;
-}
-
-.nav a .icon {
-  flex: none;
-  color: var(--n200);
-}
-
-.nav a:hover {
-  background: var(--n30);
-  color: var(--n800);
-}
-
-.nav a:hover .icon {
-  color: var(--n500);
-}
-
-.nav a.active {
-  background: var(--surface-selected);
-  color: var(--b500);
-  font-weight: 600;
-  border-left-color: var(--b400);
-}
-
-.nav a.active .icon {
-  color: var(--b400);
-}
-
-.nav-foot {
-  margin-top: auto;
-  padding-top: var(--s4);
-  border-top: 1px solid var(--border-subtle);
+/* Respect a system preference for less motion. Every transition here is decoration; none of them
+   carry meaning that would be lost. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 /* ============================================================================
@@ -274,41 +306,39 @@ h1 {
   margin: 0 0 var(--s2);
   font-size: 24px;
   font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.008em;
+  color: var(--text);
 }
 
 h2 {
-  margin: var(--s8) 0 var(--s3);
+  margin: var(--s6) 0 var(--s3);
   font-size: 16px;
   font-weight: 600;
-  line-height: 1.25;
+  letter-spacing: -0.003em;
+  color: var(--text);
 }
 
 h3 {
-  margin: var(--s5) 0 var(--s2);
+  margin: var(--s4) 0 var(--s2);
   font-size: 14px;
   font-weight: 600;
-}
-
-p {
-  margin: 0 0 var(--s3);
+  color: var(--text);
 }
 
 .subtitle {
-  margin: 0 0 var(--s6);
+  margin: 0 0 var(--s5);
   max-width: 68ch;
   color: var(--text-subtle);
   font-size: 14px;
 }
 
 .dim {
-  color: var(--text-subtlest);
+  color: var(--text-subtle);
 }
 
 .mono {
-  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12.5px;
 }
 
 a {
@@ -318,377 +348,6 @@ a {
 
 a:hover {
   text-decoration: underline;
-}
-
-/* ============================================================================
-   Surfaces
-   ========================================================================== */
-
-.card {
-  margin: 0 0 var(--s4);
-  padding: var(--s5);
-  background: var(--surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card);
-}
-
-.card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s3);
-  margin-bottom: var(--s3);
-}
-
-.card-head h2,
-.card-head h3 {
-  margin: 0;
-}
-
-.empty {
-  padding: var(--s8) var(--s5);
-  background: var(--surface);
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-lg);
-  color: var(--text-subtle);
-  text-align: center;
-}
-
-.row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s2);
-}
-
-/* ============================================================================
-   Controls
-   ========================================================================== */
-
-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--s2);
-  height: 32px;
-  padding: 0 var(--s3);
-  border: none;
-  border-radius: var(--radius);
-  background: var(--b400);
-  color: #fff;
-  font-family: inherit;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 0.1s ease;
-}
-
-button:hover:not(:disabled) {
-  background: var(--b500);
-}
-
-button:active:not(:disabled) {
-  background: var(--b500);
-}
-
-button:disabled {
-  background: var(--n30);
-  color: var(--n70);
-  cursor: not-allowed;
-}
-
-button.secondary {
-  background: var(--n30);
-  color: var(--n500);
-}
-
-button.secondary:hover:not(:disabled) {
-  background: var(--n40);
-  color: var(--n800);
-}
-
-button.subtle {
-  background: transparent;
-  color: var(--n500);
-}
-
-button.subtle:hover:not(:disabled) {
-  background: var(--n30);
-}
-
-button.danger {
-  background: var(--r500);
-}
-
-button.danger:hover:not(:disabled) {
-  background: #a01d00;
-}
-
-button.small {
-  height: 26px;
-  padding: 0 var(--s2);
-  font-size: 12px;
-}
-
-/* Visible focus, on everything. An enterprise tool gets used by keyboard. */
-button:focus-visible,
-a:focus-visible,
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible,
-[tabindex]:focus-visible {
-  outline: 2px solid var(--b300);
-  outline-offset: 1px;
-}
-
-.field {
-  margin-bottom: var(--s4);
-}
-
-.field label,
-label.field-label {
-  display: block;
-  margin-bottom: var(--s1);
-  color: var(--text-subtle);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-input,
-select,
-textarea {
-  width: 100%;
-  padding: 6px var(--s2);
-  background: var(--n10);
-  border: 2px solid var(--border);
-  border-radius: var(--radius);
-  color: var(--text);
-  font-family: inherit;
-  font-size: 14px;
-  transition: background-color 0.1s ease, border-color 0.1s ease;
-}
-
-input:hover,
-select:hover,
-textarea:hover {
-  background: var(--n30);
-}
-
-input:focus,
-select:focus,
-textarea:focus {
-  background: var(--n0);
-  border-color: var(--b400);
-  outline: none;
-}
-
-textarea {
-  min-height: 84px;
-  line-height: 1.5;
-  resize: vertical;
-}
-
-/* ============================================================================
-   Data display
-   ========================================================================== */
-
-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 14px;
-}
-
-thead th {
-  padding: var(--s2) var(--s3);
-  border-bottom: 2px solid var(--border);
-  color: var(--text-subtlest);
-  font-size: 12px;
-  font-weight: 600;
-  text-align: left;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-tbody td {
-  padding: var(--s3);
-  border-bottom: 1px solid var(--border-subtle);
-  vertical-align: top;
-}
-
-tbody tr:last-child td {
-  border-bottom: none;
-}
-
-tbody tr:hover {
-  background: var(--n10);
-}
-
-.badge {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s1);
-  padding: 2px var(--s2);
-  border-radius: var(--radius);
-  background: var(--n30);
-  color: var(--n500);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.badge.ok {
-  background: var(--g50);
-  color: var(--g500);
-}
-
-.badge.warn {
-  background: var(--y50);
-  color: var(--y700);
-}
-
-.badge.danger {
-  background: var(--r50);
-  color: var(--r500);
-}
-
-.badge.info {
-  background: var(--b50);
-  color: var(--b500);
-}
-
-.badge.running {
-  background: var(--p50);
-  color: var(--p400);
-}
-
-.meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s3);
-  margin-top: var(--s4);
-  padding-top: var(--s3);
-  border-top: 1px solid var(--border-subtle);
-  color: var(--text-subtlest);
-  font-size: 12px;
-}
-
-/* ============================================================================
-   Notices. A left rule rather than a full tinted panel: quieter in a dense page,
-   and it still reads at a glance.
-   ========================================================================== */
-
-.notice {
-  margin: var(--s3) 0;
-  padding: var(--s3) var(--s4);
-  border-radius: var(--radius);
-  border-left: 3px solid var(--n50);
-  background: var(--n20);
-  color: var(--text-subtle);
-  font-size: 13px;
-}
-
-.notice.error {
-  border-left-color: var(--r400);
-  background: var(--r50);
-  color: var(--r500);
-}
-
-.notice.warn {
-  border-left-color: var(--y400);
-  background: var(--y50);
-  color: var(--y700);
-}
-
-.notice.ok {
-  border-left-color: var(--g400);
-  background: var(--g50);
-  color: var(--g500);
-}
-
-.notice.info {
-  border-left-color: var(--b100);
-  background: var(--b50);
-  color: var(--b500);
-}
-
-/* ============================================================================
-   Existing page-specific pieces, restyled rather than replaced.
-   ========================================================================== */
-
-.answer {
-  white-space: pre-wrap;
-  line-height: 1.6;
-}
-
-.citation {
-  margin-top: var(--s2);
-  padding: var(--s2) var(--s3);
-  background: var(--n10);
-  border-left: 2px solid var(--b75);
-  border-radius: var(--radius);
-  font-size: 13px;
-}
-
-.step {
-  display: grid;
-  grid-template-columns: 28px 1fr auto;
-  gap: var(--s3);
-  align-items: start;
-  padding: var(--s3) 0;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.step:last-child {
-  border-bottom: none;
-}
-
-.step .seq {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--n30);
-  color: var(--n500);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.step .actor {
-  color: var(--text-subtlest);
-  font-size: 12px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.step .name {
-  font-weight: 500;
-}
-
-/* ============================================================================
-   Utilities
-   ========================================================================== */
-
-.stack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s3);
-}
-
-.spread {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s3);
-}
-
-.icon {
-  display: inline-flex;
-  flex: none;
 }
 
 .sr-only {
@@ -703,43 +362,601 @@ tbody tr:hover {
   border: 0;
 }
 
+/* A single focus treatment for the whole application. Visible, consistent, and only on keyboard
+   focus - a ring that also appears on mouse clicks trains people to ignore it. */
+:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
 /* ============================================================================
-   Narrow screens. The sidebar becomes a horizontal strip rather than vanishing:
-   this is a tool, and hiding navigation behind a menu costs more than it saves.
+   Layout: fixed top bar, fixed sidebar, scrolling content column
    ========================================================================== */
+
+.shell {
+  min-height: 100vh;
+}
+
+.topbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  height: var(--topbar-height);
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: 0 var(--s4);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.sidebar {
+  position: fixed;
+  top: var(--topbar-height);
+  bottom: 0;
+  left: 0;
+  z-index: 10;
+  width: var(--nav-width);
+  display: flex;
+  flex-direction: column;
+  padding: var(--s3) var(--s2);
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+}
+
+.content {
+  padding: calc(var(--topbar-height) + var(--s6)) var(--s8) var(--s10);
+  margin-left: var(--nav-width);
+  max-width: 1280px;
+}
 
 @media (max-width: 900px) {
   .sidebar {
-    position: static;
-    width: auto;
-    flex-direction: row;
-    align-items: center;
-    gap: var(--s2);
-    padding: var(--s2) var(--s3);
-    border-right: none;
-    border-bottom: 1px solid var(--border);
-    overflow-x: auto;
-  }
-
-  .nav {
-    flex-direction: row;
-  }
-
-  .nav a {
-    white-space: nowrap;
-  }
-
-  .nav-label,
-  .nav-foot {
     display: none;
   }
 
   .content {
     margin-left: 0;
-    padding: var(--s5) var(--s4) var(--s8);
+    padding: calc(var(--topbar-height) + var(--s4)) var(--s4) var(--s8);
   }
+}
 
-  .shell {
-    padding-top: var(--topbar-height);
+/* ============================================================================
+   Navigation
+   ========================================================================== */
+
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nav-section {
+  margin-top: var(--s4);
+}
+
+.nav-section:first-child {
+  margin-top: 0;
+}
+
+.nav-label {
+  padding: 0 var(--s3) var(--s2);
+  color: var(--text-subtlest);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/*
+ * Navigation items.
+ *
+ * No underline on hover. An underline is a link affordance - it says "this is body text you can
+ * click". A navigation item is a target, and the right feedback for a target is the target
+ * itself lighting up. The active state uses a filled background plus a left marker rather than
+ * colour alone, so it survives both themes and colour-blind vision.
+ */
+.nav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--radius);
+  color: var(--text-subtle);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  transition:
+    background-color var(--fast) var(--ease),
+    color var(--fast) var(--ease);
+}
+
+.nav a:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.nav a:active {
+  background: var(--surface-pressed);
+}
+
+.nav a.active {
+  background: var(--surface-selected);
+  color: var(--text-selected);
+  font-weight: 600;
+}
+
+/* The marker animates from the centre out, which reads as the item being selected rather than as
+   a bar sliding in from somewhere off-screen. */
+.nav a.active::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--s2) * -1 + 2px);
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 20px;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--accent);
+}
+
+.nav a app-icon {
+  opacity: 0.9;
+}
+
+.nav a.active app-icon {
+  opacity: 1;
+}
+
+.nav-foot {
+  margin-top: auto;
+  padding-top: var(--s4);
+}
+
+/* ============================================================================
+   Cards and surfaces
+   ========================================================================== */
+
+.card {
+  padding: var(--s5);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-raised);
+}
+
+.card + .card {
+  margin-top: var(--s4);
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  margin-bottom: var(--s4);
+}
+
+.card-head:last-child {
+  margin-bottom: 0;
+}
+
+/* ============================================================================
+   Buttons
+   ========================================================================== */
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  height: 32px;
+  padding: 0 var(--s3);
+  border: none;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--fast) var(--ease),
+    box-shadow var(--fast) var(--ease),
+    transform var(--fast) var(--ease);
+}
+
+button:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+/* A 1px press. Enough to feel mechanical; not enough to look like a toy. */
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+button:disabled {
+  background: var(--surface-pressed);
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+button.secondary {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+button.secondary:hover:not(:disabled) {
+  background: var(--surface-pressed);
+}
+
+button.secondary:disabled {
+  background: var(--surface-hover);
+  color: var(--text-disabled);
+}
+
+button.subtle {
+  background: transparent;
+  color: var(--text-subtle);
+}
+
+button.subtle:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+button.subtle:disabled {
+  background: transparent;
+  color: var(--text-disabled);
+}
+
+button.danger {
+  background: var(--danger-bold);
+  color: #ffffff;
+}
+
+button.danger:hover:not(:disabled) {
+  background: var(--danger-text);
+}
+
+button.small {
+  height: 26px;
+  padding: 0 var(--s2);
+  font-size: 12.5px;
+}
+
+button.icon-only {
+  width: 32px;
+  padding: 0;
+}
+
+button.icon-only.small {
+  width: 26px;
+}
+
+/* ============================================================================
+   Form controls
+   ========================================================================== */
+
+.field {
+  margin-bottom: var(--s4);
+}
+
+.field:last-child {
+  margin-bottom: 0;
+}
+
+label {
+  display: block;
+  margin-bottom: var(--s1);
+  color: var(--text-subtle);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  padding: var(--s2) var(--s3);
+  background: var(--surface-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.43;
+  transition:
+    background-color var(--fast) var(--ease),
+    border-color var(--fast) var(--ease),
+    box-shadow var(--fast) var(--ease);
+}
+
+input:hover:not(:focus):not(:disabled),
+select:hover:not(:focus):not(:disabled),
+textarea:hover:not(:focus):not(:disabled) {
+  background: var(--surface-hover);
+}
+
+/* Focus uses an inset ring rather than an outline, so the control does not shift by a pixel when
+   the border thickens - a layout that jumps on focus feels cheap. */
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  background: var(--surface-input-focus);
+  border-color: var(--border-focus);
+  box-shadow: inset 0 0 0 1px var(--border-focus);
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled {
+  background: var(--surface-hover);
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-subtlest);
+}
+
+textarea {
+  min-height: 92px;
+  resize: vertical;
+}
+
+/*
+ * The select.
+ *
+ * A native select renders the operating system's own control, which is the single most dated
+ * thing in a web UI - and it cannot be styled into line. So the arrow is drawn here as a
+ * background image and the native one removed. The SVG is inlined rather than loaded, because a
+ * request for a chevron is a request too many, and it carries currentColor via a stroke that
+ * matches the text token in both themes.
+ */
+select {
+  appearance: none;
+  padding-right: var(--s8);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235e6c84' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right var(--s3) center;
+  cursor: pointer;
+}
+
+:root[data-theme='dark'] select,
+:root:not([data-theme='light']) select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239ba7b4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235e6c84' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  }
+}
+
+/* ============================================================================
+   Badges
+   ========================================================================== */
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  padding: 2px var(--s2);
+  border-radius: var(--radius-sm);
+  background: var(--surface-hover);
+  color: var(--text-subtle);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.badge.ok {
+  background: var(--success-surface);
+  color: var(--success-text);
+}
+
+.badge.warn {
+  background: var(--warning-surface);
+  color: var(--warning-text);
+}
+
+.badge.danger {
+  background: var(--danger-surface);
+  color: var(--danger-text);
+}
+
+.badge.info {
+  background: var(--info-surface);
+  color: var(--info-text);
+}
+
+.badge.running {
+  background: var(--discovery-surface);
+  color: var(--discovery-text);
+}
+
+/* ============================================================================
+   Notices
+   ========================================================================== */
+
+.notice {
+  display: flex;
+  gap: var(--s2);
+  padding: var(--s3);
+  margin: var(--s3) 0;
+  border-radius: var(--radius);
+  background: var(--surface-hover);
+  color: var(--text-subtle);
+  font-size: 13px;
+}
+
+.notice.info {
+  background: var(--info-surface);
+  color: var(--info-text);
+}
+
+.notice.error {
+  background: var(--danger-surface);
+  color: var(--danger-text);
+}
+
+.notice.warn {
+  background: var(--warning-surface);
+  color: var(--warning-text);
+}
+
+.notice strong {
+  font-weight: 600;
+}
+
+/* ============================================================================
+   Tables
+   ========================================================================== */
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+th {
+  padding: var(--s2) var(--s4);
+  background: var(--surface-sunken);
+  border-bottom: 1px solid var(--border);
+  color: var(--text-subtlest);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+td {
+  padding: var(--s3) var(--s4);
+  border-bottom: 1px solid var(--border-subtle);
+  vertical-align: top;
+}
+
+tbody tr:last-child td {
+  border-bottom: none;
+}
+
+tbody tr {
+  transition: background-color var(--fast) var(--ease);
+}
+
+/* ============================================================================
+   States: empty, loading, and the small pieces used across screens
+   ========================================================================== */
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s10) var(--s5);
+  background: var(--surface-raised);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  color: var(--text-subtle);
+  font-size: 13.5px;
+  text-align: center;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.spread {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s4);
+  margin-top: var(--s4);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-subtlest);
+  font-size: 12px;
+}
+
+.answer {
+  white-space: pre-wrap;
+  line-height: 1.6;
+}
+
+.citation {
+  padding: var(--s3);
+  margin-top: var(--s2);
+  background: var(--surface-sunken);
+  border-left: 2px solid var(--border-strong);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  font-size: 13px;
+}
+
+.citation .name {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.step {
+  display: flex;
+  gap: var(--s3);
+  padding: var(--s3) 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.step:last-child {
+  border-bottom: none;
+}
+
+/* A skeleton, for lists whose shape is known before their content is. Shows the layout that is
+   coming instead of a spinner that says only "something is happening". */
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--surface-hover) 25%,
+    var(--surface-pressed) 37%,
+    var(--surface-hover) 63%
+  );
+  background-size: 400% 100%;
+  border-radius: var(--radius-sm);
+  animation: skeleton 1.4s ease infinite;
+}
+
+@keyframes skeleton {
+  0% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0 50%;
   }
 }

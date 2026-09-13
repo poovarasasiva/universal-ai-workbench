@@ -173,3 +173,20 @@ export interface DocumentSummary {
   updatedAt: string;
   versions: number;
 }
+
+/** One capability with the tenant's stored policy for it. */
+export interface CapabilityPolicyRow {
+  name: string;
+  description: string;
+  risk: string;
+  requiredPermission: string;
+  requiresApproval: boolean;
+  exposeViaMcp: boolean;
+  enabled: boolean;
+  /** Empty means no role restriction: the permission check alone governs. */
+  allowedRoles: string[];
+  updatedBy: string | null;
+  updatedAt: string | null;
+  /** False when nothing has been stored - the row is showing defaults, not a decision. */
+  configured: boolean;
+}

@@ -134,3 +134,44 @@ Three gaps recorded in earlier versions of this document are now closed, and ver
 - **SBOM and static analysis** run in CI. CycloneDX for both stacks - 179 backend and 300 frontend components, generated locally to confirm the commands work rather than trusting the YAML - and CodeQL with the security-and-quality suite over C# and TypeScript.
 
 What remains is architectural rather than missing: the audit trail's immutability rests on a trigger rather than on storage that cannot be rewritten, retention needs a runbook, quotas can overrun by one request, and the Azure profile has never run against a real subscription.
+
+
+## Capability policy: an administrative control that can only subtract
+
+Administrators can turn a capability off for their tenant, or narrow it to named roles, from the
+Capabilities screen. The change is persisted, enforced on every call, and audited.
+
+The property that makes this safe to expose in a UI is that **policy can only take access away**.
+There is no route that grants a permission. Turning a capability on does not give anyone a
+permission they did not already hold - it stops taking one away. Restricting to a role does not
+delegate access to that role - it adds a second condition on top of the permission check, an
+intersection rather than a union.
+
+Without that asymmetry, `admin.manage` would silently become a master key: anyone holding it could
+type a role into a box and confer any capability on it, and the role-to-permission mapping
+underneath would be decoration. The screen says this in its own words at the top, because an
+administrator looking at role checkboxes will reasonably assume ticking one grants something.
+
+Three further properties, each verified:
+
+- **Off means off, including for the person who turned it off.** A switch its owner can still walk
+  through is not a control.
+- **A store failure denies rather than allows.** If reading the policy fails, the call is refused.
+  The alternative is that an administrator disables something, the database hiccups, and the thing
+  they disabled starts running again. A capability briefly unavailable is an outage; one briefly
+  un-disabled is a breach of an explicit instruction.
+- **Policy is per tenant.** One tenant's decision cannot disable a capability for another.
+
+Residual risks this leaves:
+
+- **A five-second read cache** sits in front of the policy store, because this is read on the
+  authorization path and a chat turn makes several calls. A save evicts its tenant's entry
+  immediately, so the stale window only exists when nobody has changed anything - but a change made
+  on one instance takes up to five seconds to be seen by another.
+- **Unconfigured means unrestricted.** A newly added capability is available until someone decides
+  otherwise. Deny-by-default would mean every new capability is invisible until remembered, which
+  in practice produces a deployment where everything is enabled by a copied configuration nobody
+  read.
+- **The role list is validated against the known roles at write time.** A role added to the
+  identity configuration later will not appear in existing policies, and a policy naming a role
+  that is subsequently removed restricts to nobody rather than failing loudly.

@@ -187,3 +187,33 @@ public sealed class TokenUsageRecord
 
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
+
+/// <summary>
+/// An administrator's stored decision about one capability, for one tenant.
+///
+/// Stored per tenant rather than globally: two tenants on one deployment have different ideas
+/// about what their people may do, and a global switch would let one of them turn a capability
+/// off for everybody.
+/// </summary>
+public sealed class CapabilityPolicyRecord
+{
+    public required string TenantId { get; set; }
+
+    public required string CapabilityName { get; set; }
+
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>
+    /// Roles that may use it, as a comma-separated list. Empty means no additional restriction.
+    ///
+    /// A delimited string rather than a join table: the list is a handful of short role names
+    /// read as a unit and never queried across, so a second table would add a join to every
+    /// authorization read to buy nothing.
+    /// </summary>
+    public string AllowedRoles { get; set; } = string.Empty;
+
+    /// <summary>Who last changed it. The audit trail holds the full history; this is for display.</summary>
+    public required string UpdatedBy { get; set; }
+
+    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
+}

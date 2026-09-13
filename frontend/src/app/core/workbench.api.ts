@@ -5,6 +5,7 @@ import { API_BASE } from './api-base';
 import {
   AuditEntry,
   Capability,
+  CapabilityPolicyRow,
   DocumentFormats,
   DocumentSummary,
   UploadResult,
@@ -109,6 +110,24 @@ export class WorkbenchApi {
 
   capabilities(): Observable<Capability[]> {
     return this.http.get<Capability[]>(`${API_BASE}/api/capabilities`);
+  }
+
+  /** Every registered capability with this tenant's policy. Needs admin.manage. */
+  capabilityPolicies(): Observable<{ capabilities: CapabilityPolicyRow[]; roles: string[] }> {
+    return this.http.get<{ capabilities: CapabilityPolicyRow[]; roles: string[] }>(
+      `${API_BASE}/api/capabilities/policies`,
+    );
+  }
+
+  updateCapabilityPolicy(
+    name: string,
+    enabled: boolean,
+    allowedRoles: string[],
+  ): Observable<unknown> {
+    return this.http.put(`${API_BASE}/api/capabilities/policies/${encodeURIComponent(name)}`, {
+      enabled,
+      allowedRoles,
+    });
   }
 
   audit(correlationId?: string): Observable<{ entries: AuditEntry[] }> {

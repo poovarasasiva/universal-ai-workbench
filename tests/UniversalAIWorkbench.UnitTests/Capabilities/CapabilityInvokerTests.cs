@@ -236,6 +236,11 @@ public class CapabilityInvokerTests
             gate ?? new FakeApprovalGate(),
             audit,
             new StaticOptionsMonitor<WorkflowOptions>(new WorkflowOptions { MaxToolResultBytes = maxToolResultBytes }),
+            // An empty policy store: unconfigured means unrestricted, so these tests exercise the
+            // static authorization path without policy interfering. Policy has its own tests.
+            new CapabilityPolicyEvaluator(
+                new EmptyPolicyStore(),
+                NullLogger<CapabilityPolicyEvaluator>.Instance),
             // A real recorder rather than a stub: it is designed never to throw and never to
             // block, and a test that used a fake would stop proving that.
             new UniversalAIWorkbench.Application.Activity.ActivityRecorder(),
@@ -376,4 +381,17 @@ internal sealed class ValidatingCapability : Capability<ValidatingArguments>
         Executed = true;
         return Task.FromResult(Result<CapabilityOutput>.Success(new CapabilityOutput(new { ok = true }, "done")));
     }
+}
+
+/// <summary>A store with nothing configured, which is the default state of a fresh deployment.</summary>
+file sealed class EmptyPolicyStore : ICapabilityPolicyStore
+{
+    public Task<IReadOnlyDictionary<string, CapabilityPolicy>> GetAllAsync(
+        string tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<string, CapabilityPolicy>>(
+            new Dictionary<string, CapabilityPolicy>());
+
+    public Task SaveAsync(
+        string tenantId, CapabilityPolicy policy, string updatedBy, CancellationToken cancellationToken) =>
+        Task.CompletedTask;
 }

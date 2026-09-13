@@ -47,6 +47,7 @@ public sealed class CapabilityInvoker
     private readonly IApprovalGate _approvalGate;
     private readonly IAuditSink _audit;
     private readonly IOptionsMonitor<WorkflowOptions> _limits;
+    private readonly CapabilityPolicyEvaluator _policy;
     private readonly Activity.ActivityRecorder _activity;
     private readonly ILogger<CapabilityInvoker> _logger;
 
@@ -56,6 +57,7 @@ public sealed class CapabilityInvoker
         IApprovalGate approvalGate,
         IAuditSink audit,
         IOptionsMonitor<WorkflowOptions> limits,
+        CapabilityPolicyEvaluator policy,
         Activity.ActivityRecorder activity,
         ILogger<CapabilityInvoker> logger)
     {
@@ -64,6 +66,7 @@ public sealed class CapabilityInvoker
         _approvalGate = approvalGate;
         _audit = audit;
         _limits = limits;
+        _policy = policy;
         _activity = activity;
         _logger = logger;
     }
@@ -100,6 +103,23 @@ public sealed class CapabilityInvoker
 
             await AuditAsync(caller, descriptor, context, "denied", authorization.Error!.Code, cancellationToken);
             return Result<CapabilityInvocation>.Failure(authorization.Error!);
+        }
+
+        // Administrator policy, applied after the static checks and before anything runs.
+        //
+        // Second rather than first because it costs a database read: a caller who was never
+        // permitted is refused by the cheap check above without touching the store. Policy can
+        // only narrow what that check already allowed, so the order changes cost, not outcome.
+        var allowed = await _policy.EvaluateAsync(descriptor, caller, cancellationToken).ConfigureAwait(false);
+
+        if (!allowed.IsSuccess)
+        {
+            _activity.Finish(
+                activityId, Activity.ActivityKind.Capability, Activity.ActivityStatus.Denied,
+                descriptor.Name, allowed.Error!.Code);
+
+            await AuditAsync(caller, descriptor, context, "denied", allowed.Error!.Code, cancellationToken);
+            return Result<CapabilityInvocation>.Failure(allowed.Error!);
         }
 
         ApprovalGrant? grant = null;

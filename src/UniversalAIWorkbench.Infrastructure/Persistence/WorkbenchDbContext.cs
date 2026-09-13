@@ -31,6 +31,7 @@ public sealed class WorkbenchDbContext : DbContext
     public DbSet<Approval> Approvals => Set<Approval>();
     public DbSet<AuditRecord> AuditRecords => Set<AuditRecord>();
     public DbSet<TokenUsageRecord> TokenUsage => Set<TokenUsageRecord>();
+    public DbSet<CapabilityPolicyRecord> CapabilityPolicies => Set<CapabilityPolicyRecord>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -41,6 +42,7 @@ public sealed class WorkbenchDbContext : DbContext
         ConfigureWorkflows(builder);
         ConfigureAudit(builder);
         ConfigureQuotas(builder);
+        ConfigureCapabilityPolicies(builder);
 
         base.OnModelCreating(builder);
     }
@@ -272,6 +274,27 @@ public sealed class WorkbenchDbContext : DbContext
             entity.HasKey(record => new { record.TenantId, record.UsageDate });
 
             entity.Property(record => record.TenantId).HasMaxLength(64);
+        });
+    }
+
+    /// <summary>
+    /// Capability policy.
+    ///
+    /// No tenant query filter, for the same reason the quota table has none: this is read during
+    /// authorization, where the ambient tenant is not necessarily the tenant being asked about. A
+    /// filter that silently returned nothing would read as "no policy configured" and hand back
+    /// unrestricted access - a filter failing open on the authorization path.
+    /// The store scopes every query by the tenant it was given instead.
+    /// </summary>
+    private static void ConfigureCapabilityPolicies(ModelBuilder builder)
+    {
+        builder.Entity<CapabilityPolicyRecord>(entity =>
+        {
+            entity.HasKey(record => new { record.TenantId, record.CapabilityName });
+            entity.Property(record => record.TenantId).HasMaxLength(64);
+            entity.Property(record => record.CapabilityName).HasMaxLength(128);
+            entity.Property(record => record.AllowedRoles).HasMaxLength(512);
+            entity.Property(record => record.UpdatedBy).HasMaxLength(256);
         });
     }
 

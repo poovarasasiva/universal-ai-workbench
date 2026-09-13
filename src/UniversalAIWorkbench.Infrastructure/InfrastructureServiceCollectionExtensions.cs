@@ -154,6 +154,11 @@ public static class InfrastructureServiceCollectionExtensions
         // invoker, the chat service, the retriever - live below it.
         services.AddScoped<Application.Activity.ActivityRecorder>();
 
+        // Capability policy: an administrator's stored decisions, enforced on every call.
+        services.AddMemoryCache();
+        services.AddScoped<ICapabilityPolicyStore, CapabilityPolicyStore>();
+        services.AddScoped<CapabilityPolicyEvaluator>();
+
         services.AddScoped<CapabilityRegistry>();
         services.AddScoped<CapabilityAuthorizer>();
         services.AddScoped<CapabilityInvoker>();

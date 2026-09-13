@@ -27,25 +27,40 @@ public static class DocumentEndpoints
     public static IEndpointRouteBuilder MapDocumentEndpoints(this IEndpointRouteBuilder routes)
     {
         var group = routes.MapGroup("/api/documents")
-            .WithTags("Documents")
-            .RequireRateLimiting(RateLimiting.Ai);
+            .WithTags("Documents");
 
+        // Upload is metered as AI work, because it is: parsing, chunking and embedding a document
+        // occupies the same model that answers questions, and letting uploads run unbounded would
+        // starve chat.
         group.MapPost("/", UploadAsync)
             .WithName("UploadDocument")
             .WithSummary("Uploads a file, extracts its text and indexes it as a new version.")
-            .DisableAntiforgery();
+            .DisableAntiforgery()
+            .RequireRateLimiting(RateLimiting.Ai);
 
+        // Reads are metered as ordinary API calls, because that is all they are.
+        //
+        // These three were previously in the AI group with upload, and the AI policy is a
+        // CONCURRENCY limiter of two with a queue of four - sized for model calls that take tens
+        // of seconds. So listing documents, which is one indexed SELECT, had to queue behind
+        // whatever the model was doing: ask a question, browse to Knowledge while it thinks, and
+        // the list returns 429. The symptom looked like the UI hammering the API. It was a plain
+        // database read wearing a model call's rate limit.
         group.MapGet("/", ListAsync)
             .WithName("ListDocuments")
-            .WithSummary("Lists documents for the caller's tenant.");
+            .WithSummary("Lists documents for the caller's tenant.")
+            .RequireRateLimiting(RateLimiting.Api);
 
         group.MapGet("/{id:guid}/versions", VersionsAsync)
             .WithName("ListDocumentVersions")
-            .WithSummary("Returns the version history of a document.");
+            .WithSummary("Returns the version history of a document.")
+            .RequireRateLimiting(RateLimiting.Api);
 
+        // Static metadata. It reads no database at all.
         group.MapGet("/formats", Formats)
             .WithName("ListDocumentFormats")
-            .WithSummary("Lists supported upload formats and limits.");
+            .WithSummary("Lists supported upload formats and limits.")
+            .RequireRateLimiting(RateLimiting.Api);
 
         return routes;
     }

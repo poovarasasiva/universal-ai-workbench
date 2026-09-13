@@ -24,16 +24,19 @@ See [PROGRESS.md](PROGRESS.md) for the detail. Nothing is marked complete until 
 | 5 | Agents, model routing, structured output with validation | Done |
 | 6 | Workflow engine, background execution, cancellation | Done |
 | 7 | MCP server and client | Done |
+| 8 | Deep research: SSRF-bounded web search and fetch | Done |
+| 9 | Document upload and parsing (txt, md, csv, json, pdf, docx) | Done |
 | 10 | Human-in-the-loop approvals | Done |
 | 11 | Identity, RBAC, tenant isolation | Done |
 | 12 | Rate limiting, idempotency, fallback | Done |
-| 8, 9 | Deep research, document upload and parsing | Not started |
-| 13–16 | Evaluation, cloud profile, CI and hardening | Partial / not started |
-| — | Angular frontend | Not started |
+| 13–14 | Evaluation harness, three-tier | Done |
+| 15 | Azure cloud profile | **Built, never run against a subscription** |
+| 16 | CI, container, SBOM, static analysis | Done |
+| — | Angular frontend | Done |
 
-**Known gap:** the multi-agent incident-investigation workflow is verified step by step but has not been observed running to completion on a memory-constrained Docker VM. See the memory note below.
+**252 unit tests pass**, plus 7 dataset-hygiene and 7 capability-contract evals. The full CI workflow has been run locally end to end; every job passes except CodeQL, which needs infrastructure this machine does not have.
 
-99 unit tests pass.
+**The honest gap:** the Azure profile (Phase 15) is wired, tested at the registration boundary, and has never made a call that reached Azure. Index creation, blob I/O, Key Vault resolution, Entra ID validation and Application Insights ingestion are unexercised. [docs/azure.md](docs/azure.md) says exactly what was and was not verified.
 
 ---
 
@@ -89,7 +92,7 @@ A modular monolith ([ADR-001](docs/architecture-decisions/ADR-001-modular-monoli
 
 ## Quick start
 
-Prerequisites: .NET 10 SDK, Docker Desktop, Node 20+ (frontend only).
+Prerequisites: .NET 10 SDK, Docker Desktop, Node 24 (frontend only; this is what CI uses).
 
 ### Memory: pick the model to fit the machine
 
@@ -289,6 +292,10 @@ Layered, with the model treated as untrusted throughout ([ADR-007](docs/architec
 - **Separation of duties.** An Analyst may *request* a high-risk write but gets 403 approving one; that needs `highrisk.execute`.
 - **Least privilege.** AI data tools connect to PostgreSQL through a dedicated `workbench_readonly` role created at container init, so an injected query cannot write even if every other guardrail failed.
 - **Risk classification.** Every capability is `Read`, `LowRiskWrite`, `HighRiskWrite` or `Critical`. The last two require explicit human approval.
+- **Approvals bound to arguments.** An approval is tied to a SHA-256 hash of the exact canonical arguments, is single-use, and resumes under the original requester rather than the approver. Approving "cancel order X" cannot be replayed to cancel order Y.
+- **Outbound requests.** Web research passes a three-layer SSRF boundary: URL shape, a host allow-list that is empty by default, and an address check applied again at connect time on the address actually being dialled — which is what DNS rebinding cannot get around. Redirects are followed manually and every hop is re-validated.
+- **Audit is append-only at the database.** `UPDATE`, `DELETE` and `TRUNCATE` on `AuditRecords` are rejected for every role including the table owner.
+- **Token quotas.** Per-tenant daily budgets enforced inside the model pipeline, which is the one place every model call passes through — a quota checked at the API boundary would miss the several calls a workflow makes after that boundary is behind it.
 
 Follows OWASP Top 10 and the OWASP GenAI/LLM risks (prompt injection, sensitive information disclosure, improper output handling, excessive agency, vector and embedding weaknesses, misinformation, unbounded consumption).
 
@@ -306,15 +313,22 @@ Follows OWASP Top 10 and the OWASP GenAI/LLM risks (prompt injection, sensitive 
 ## Testing
 
 ```bash
-dotnet test
+dotnet test tests/UniversalAIWorkbench.UnitTests
 ```
 
-| Suite | Covers |
-|---|---|
-| Unit | Domain rules, validation, authorization decisions, routing, retry policy |
-| Integration | PostgreSQL, MongoDB, Redis, Qdrant, MCP, workflow persistence (Testcontainers) |
-| AI evaluation | Answer quality, groundedness, citation correctness, tool selection |
-| Security | Prompt injection, cross-tenant access, unauthorized tools, SSRF, oversized input |
+Two test projects, deliberately. The split is by what each tier needs to run, so the fast one can gate every commit:
+
+| Suite | Needs | Covers |
+|---|---|---|
+| `UnitTests` (252) | Nothing | Authorization decisions, argument hashing, output guardrails, parsers, SSRF policy, blob naming, quota arithmetic, provider selection |
+| `AIEvaluationTests` – dataset hygiene (7) | Nothing | That the eval datasets are well-formed and every case asserts something |
+| `AIEvaluationTests` – capability contracts (7) | A running API + PostgreSQL | That a tool returns the right thing for the arguments a model would plausibly choose. **No model involved** |
+| `AIEvaluationTests` – schema compilation (6) | Ollama | That every structured-output contract compiles into a constrained decoder, since failure there is silent |
+| `AIEvaluationTests` – pipeline evals | API + model | Groundedness, citation correctness, refusal behaviour. Slow, opt-in |
+
+Tiers that need infrastructure skip themselves when it is absent rather than failing, so `dotnet test` is always meaningful.
+
+There is **no** integration suite using Testcontainers and no separate security suite; security properties are asserted inside the unit tests and the contract evals. An earlier version of this file claimed both existed.
 
 ---
 
@@ -324,16 +338,40 @@ dotnet test
 |---|---|
 | [001](docs/architecture-decisions/ADR-001-modular-monolith.md) | Modular monolith over microservices |
 | [002](docs/architecture-decisions/ADR-002-microsoft-extensions-ai.md) | Microsoft.Extensions.AI as the AI abstraction |
+| [003](docs/architecture-decisions/ADR-003-agent-framework.md) | Agent Framework only where a tool loop is genuinely needed |
+| [005](docs/architecture-decisions/ADR-005-mcp.md) | MCP as a transport, not a trust boundary |
 | [006](docs/architecture-decisions/ADR-006-local-first-ai.md) | Local-first, free-by-default AI |
 | [007](docs/architecture-decisions/ADR-007-tool-security.md) | Authorization lives outside the model |
+| [008](docs/architecture-decisions/ADR-008-human-approval.md) | Approvals bound to arguments, not to intent |
+| [011](docs/architecture-decisions/ADR-011-model-routing-and-structured-output.md) | Routing by role; validate every structured output |
+| [012](docs/architecture-decisions/ADR-012-workflow-engine.md) | Workflows as plug-ins; the engine owns the limits |
+| [013](docs/architecture-decisions/ADR-013-resilience-and-limits.md) | Limits tiered by what an operation costs |
 
-Remaining ADRs (Agent Framework, RAG, MCP, human approval, memory, observability) land with their phases.
+## Documentation
+
+| Document | What it covers |
+|---|---|
+| [workflows.md](docs/workflows.md) | The engine, the plug-in model, and each workflow |
+| [deep-research.md](docs/deep-research.md) | Web research, and the three-layer SSRF boundary |
+| [documents.md](docs/documents.md) | Upload, parsing, versioning, and the limits on each |
+| [human-in-the-loop.md](docs/human-in-the-loop.md) | Approvals, argument hashing, separation of duties |
+| [mcp.md](docs/mcp.md) | Server and client, and why an external server is untrusted |
+| [evaluation.md](docs/evaluation.md) | The three tiers and why they are split that way |
+| [threat-model.md](docs/threat-model.md) | Threats, controls, and the residual risks left over |
+| [azure.md](docs/azure.md) | The cloud profile, and what is verified versus written |
+| [ci.md](docs/ci.md) | What CI runs, and what it deliberately cannot |
 
 ---
 
 ## Known limitations
 
-- Only the Ollama provider path is runtime-verified. The Azure OpenAI and OpenAI paths compile and are wired, but have not been executed against live endpoints.
-- Local models produce weaker structured-output adherence than frontier models — which is why output validation is mandatory rather than best-effort.
-- Frontend not yet started.
-- Phases 1–16 are not implemented; see [PROGRESS.md](PROGRESS.md).
+Stated plainly, because a limitation you find yourself is worse than one you were told about:
+
+- **The Azure profile has never run against a subscription.** It is wired and its registration is tested; every call that would reach Azure is unexercised. See [azure.md](docs/azure.md).
+- **Answer quality tracks the model.** On `qwen2.5:1.5b` the research synthesiser often omits the `[1]` markers it is asked for. Validation catches it and the output says so, but a small local model is a small local model.
+- **The audit trail is append-only by trigger, not by storage.** Anyone who can `DROP TRIGGER` defeats it. It makes tampering a deliberate act that leaves a trace, not an impossibility.
+- **Audit retention is manual.** `DELETE` is blocked, so purging means disabling the trigger deliberately. Intended friction, but a deployment with a retention obligation needs a runbook.
+- **A token quota can be overrun by one request.** The cost of a call is not known until it returns.
+- **Model calls outside a request or workflow are unmetered**, by design — refusing on an unknown identity would be a denial of service rather than a quota.
+- **No OCR, no malware scanning** on uploads, and no `robots.txt` handling on research fetches.
+- **Migrations run at startup in Development only.** A production deployment must apply them deliberately.

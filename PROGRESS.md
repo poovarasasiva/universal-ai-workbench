@@ -258,20 +258,65 @@ Three gaps this document had carried since the threat model was written, now clo
 - [x] 15 unit tests over the guard and the ambient tenant, including concurrent-flow isolation;
       252 total, all passing
 - [x] docs/threat-model.md updated, including the four residual risks these changes leave behind
-## Phase 16 - CI and production hardening  `[~]`
-- [x] GitHub Actions: build + 113 unit tests + dataset hygiene (needs no infrastructure)
+## Phase 16 - CI and production hardening  `[x]`
+- [x] GitHub Actions: build + 279 unit tests + dataset hygiene (needs no infrastructure)
 - [x] Capability contract evals in CI against a real API, PostgreSQL only, no model needed
 - [x] Frontend production build
 - [x] Dependency audit: NuGet and npm, transitive included, fails on high or critical
 - [x] Production Dockerfile, non-root, liveness healthcheck; built and smoke-tested every run
 - [x] Container smoke test asserts the Production posture, not merely that it starts
-- [ ] Deployment stage (no target to deploy to)
-- [ ] SBOM and SAST beyond warnings-as-errors
+- [x] SBOM: CycloneDX over both stacks, 90-day retention, fails if a generator returns nothing
+- [x] SAST: CodeQL over C# and TypeScript, security-and-quality suite, explicit build
+- [x] Whole workflow run locally, job by job, before it ever ran on a runner
+- [ ] Deployment stage - still nothing to deploy to, and a stage that deploys nowhere is
+      a stage that rots
+
+## CodeQL: getting it running, and acting on what it found  `[x]`
+- [x] First run went red on both analysis jobs, and the log read like CodeQL had failed. It had
+      not: it built its database, evaluated all 203 queries, interpreted the results, and then
+      could not upload them - "Code scanning is not enabled for this repository"
+- [x] Cause: publishing to the Security tab needs GitHub Advanced Security, free on public
+      repositories and paid on private ones. `gh api` confirms it cannot be turned on here:
+      "Advanced security has not been purchased". The analysis had nowhere to put its answer
+- [x] Findings gated in the build instead (scripts/ci/gate-sarif.py), SARIF kept as an artifact,
+      and `security-events: write` dropped - a permission that cannot be exercised should not be
+      requested
+- [x] Gated on severity, not on any finding: high and critical fail, the rest are counted. Same
+      threshold the dependency audit uses, and for the same reason - a job that failed on every
+      maintainability observation would be switched off within a week
+- [x] The gate is a script, not an inline heredoc. The first attempt embedded Python in the YAML
+      and produced a file that would not parse; as a script it was tested against four SARIF
+      shapes (clean, empty, one high finding, a mixed pair) before being wired in
+- [x] Result: **zero high or critical findings** in either language. TypeScript entirely clean
+- [x] Found and fixed (cs/log-forging): the idempotency key was caller-supplied, length-checked
+      only, and written to a log line. A key carrying CRLF writes what looks like a second entry,
+      read by whoever is investigating an incident. Now constrained to an allow-list at the source
+      rather than escaped at the sink - one place reads the header, many places might log a value
+- [x] Found and fixed (cs/path-combine): Path.Combine silently discards everything before a rooted
+      argument. ResolveWithinRoot did catch that, one statement later - making its safety a
+      property of statement order rather than a stated precondition. Rooted paths now refused on
+      arrival
+- [x] Found and fixed (cs/local-not-disposed, IdempotencyMiddleware): the obvious fix would have
+      been a bug. A StreamReader closes its underlying stream on dispose, so a `using` would have
+      closed the buffer the next two lines read the response body from. The code was correct only
+      because nothing disposed the reader - an absent statement, not an intention. Now
+      `leaveOpen: true` and disposed
+- [x] Verified at runtime: a key with a space returns 400 naming what is allowed, a valid key
+      returns 202, and the same key replays with `Idempotency-Replayed: true` and a byte-identical
+      body - so the response buffer is still captured
+- [x] 27 tests over both changes, including a temp-directory suite for the local store
+- [x] Deliberately not changed: three Path.Combine sites that are safe, a stream whose ownership
+      transfers to its caller, and MemoryStream fixtures in tests. Rewriting working code so a tool
+      can prove what a reader can already see is how a codebase acquires indirection nobody can
+      justify later. docs/ci.md records each and why
+- [x] Corrected in passing: one of my own new tests asserted the wrong property first - that a
+      sanitised filename would not contain ".." - when separators are what make a traversal and
+      dots are harmless once flattened. It now asserts where the file landed, which is the claim
 
 ## Known gaps
-- Azure OpenAI and OpenAI provider paths compile and are wired, but have not been executed
-  against live endpoints. Only the Ollama path is runtime-verified.
-- Frontend not started.
+- The Azure profile is wired and its registration is tested, but no call has ever reached Azure.
+  Only the Ollama path is runtime-verified end to end. See docs/azure.md.
+- No deployment stage, because there is no target.
 
 ## Measured locally (llama3.2 on CPU, no GPU)
 - Cold model load before first token: ~200s. The Development profile sets
@@ -504,6 +549,43 @@ Built and ran the production image locally:
 
 Dependency audit is clean in both ecosystems. `xunit` 2.x reports as Legacy in favour of v3,
 which the workflow lists without failing the build.
+
+### Whole-workflow verification
+
+Every job run locally, replicating each step's commands, before relying on a runner. Counts are as
+they stood at that run - the suite has grown since:
+
+| Job | Result |
+|---|---|
+| Build and unit tests | Release build clean under warnings-as-errors; 252 unit + 7 dataset tests |
+| Capability contract evals | 7 evals against a real API on a clean `postgres:17-alpine` |
+| Frontend build | Production `ng build`, 324 kB initial / 88 kB transferred |
+| Dependency audit | No vulnerable NuGet packages; `npm audit` found 0 |
+| Container image | Built, live in 3s, `uid=1654(app)` non-root |
+| SBOM | 179 backend and 300 frontend components |
+| Static analysis | **Could not run** - no CodeQL CLI or query bundle on this machine |
+
+Worth more than the pass marks: the contract evals ran against an **empty** database, so all three
+migrations applied from scratch, and both audit triggers were present afterwards. That is stronger
+evidence than the earlier test, which only proved the migration works on a database that already
+existed.
+
+A local-only stumble, recorded because it will happen again: `npm ci` failed with `EPERM` on
+`esbuild.exe`, locked by a stray node process from an earlier SBOM run. CI starts with an empty
+`node_modules` on Linux and cannot hit it.
+
+### CodeQL findings, after the gate was working
+
+| Language | High or critical | Other |
+|---|---|---|
+| C# | 0 | 99 |
+| TypeScript | 0 | 0 |
+
+The C# count rose from 86 to 99 across these commits. That is not a regression: the new findings
+are in the test files added alongside the fixes, which use `Path.Combine` and `MemoryStream`
+freely. The security-adjacent findings that remain in `src/` are guards the analysis cannot
+follow - an allow-list validated with `All(predicate)`, and a rooted-path check that precedes the
+`Path.Combine` it protects.
 
 Found while doing this: the runtime base image cached locally was an 11-month-old release
 candidate, so the first image built but exited with "You must install or update .NET to run this

@@ -159,7 +159,15 @@ import { toProblem } from '../core/conversation';
                   }
                 </td>
                 <td class="dim">{{ run.createdAt | date: 'd MMM, HH:mm' }}</td>
-                <td class="dim">{{ duration(run) }}</td>
+                <td class="dim">
+                  @if (run.abandoned) {
+                    <span class="unknown" title="The run was abandoned, so how long it ran is not known.">
+                      &mdash;
+                    </span>
+                  } @else {
+                    {{ duration(run) }}
+                  }
+                </td>
                 <td><button class="secondary small">Open</button></td>
               </tr>
             }
@@ -190,6 +198,10 @@ import { toProblem } from '../core/conversation';
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+      }
+
+      .unknown {
+        cursor: help;
       }
 
       .err {
@@ -274,8 +286,19 @@ export class WorkflowsPage {
     }
   }
 
-  /** How long a run took, or has been going. */
+  /**
+   * How long a run took, or has been going.
+   *
+   * An abandoned run has no honest duration. Its completedAt is when reconciliation noticed the
+   * row, which for these five was hours after the process died - so the subtraction would report
+   * work that never happened, and report it in the same column, the same way, as a genuinely slow
+   * run. A dash and a tooltip say less and are true.
+   */
   protected duration(run: WorkflowRunSummary): string {
+    if (run.abandoned) {
+      return '';
+    }
+
     const started = new Date(run.startedAt ?? run.createdAt).getTime();
     const ended = run.completedAt ? new Date(run.completedAt).getTime() : Date.now();
     const seconds = Math.max(0, Math.round((ended - started) / 1000));

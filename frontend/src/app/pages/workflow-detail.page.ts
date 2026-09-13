@@ -190,7 +190,9 @@ export class WorkflowDetailPage implements OnInit, OnDestroy {
   }
 
   protected elapsed(run: WorkflowRun): string | null {
-    if (!run.startedAt) {
+    // An abandoned run's completedAt is when reconciliation noticed it, not when the work stopped,
+    // so there is no elapsed time to report. Returning null omits the field rather than guessing.
+    if (!run.startedAt || run.abandoned) {
       return null;
     }
 

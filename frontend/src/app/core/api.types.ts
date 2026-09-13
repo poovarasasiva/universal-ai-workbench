@@ -93,6 +93,8 @@ export interface WorkflowRun {
   correlationId: string;
   startedAt: string | null;
   completedAt: string | null;
+  /** Closed by reconciliation rather than by finishing, so completedAt is when it was noticed. */
+  abandoned: boolean;
   stepCount: number;
   currentStep: string | null;
   steps: WorkflowStep[];
@@ -209,6 +211,8 @@ export interface WorkflowRunSummary {
   createdAt: string;
   startedAt: string | null;
   completedAt: string | null;
+  /** Closed by reconciliation rather than by finishing, so completedAt is when it was noticed. */
+  abandoned: boolean;
   stepCount: number;
   toolCallCount: number;
   input: string;

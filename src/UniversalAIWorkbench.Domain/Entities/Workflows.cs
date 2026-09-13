@@ -32,6 +32,16 @@ public sealed class WorkflowExecution : TenantEntity
 
     public DateTimeOffset? CompletedAt { get; set; }
 
+    /// <summary>
+    /// True when the run was closed by reconciliation rather than by finishing.
+    ///
+    /// Needed because CompletedAt then records when the abandonment was NOTICED, not when the work
+    /// stopped - nobody knows the latter, since the process that would have written it is gone.
+    /// Without this flag the duration reads as hours of work that never happened, and a reader has
+    /// no way to tell that row apart from a genuinely slow one.
+    /// </summary>
+    public bool Abandoned { get; set; }
+
     public int StepCount { get; set; }
 
     public int ToolCallCount { get; set; }

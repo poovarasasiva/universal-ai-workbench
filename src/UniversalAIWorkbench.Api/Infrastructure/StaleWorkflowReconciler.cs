@@ -120,6 +120,11 @@ public sealed class StaleWorkflowReconciler : BackgroundService
                 + "action that had already completed was recorded, and anything that needed "
                 + "approval never ran.";
 
+            // Marks the row as closed by reconciliation. CompletedAt below is the moment this was
+            // noticed, not the moment the run stopped, so the duration derived from it is not a
+            // real elapsed time and must not be presented as one.
+            run.Abandoned = true;
+
             run.CompletedAt = DateTimeOffset.UtcNow;
             run.UpdatedAt = DateTimeOffset.UtcNow;
         }

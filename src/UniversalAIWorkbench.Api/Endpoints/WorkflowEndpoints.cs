@@ -166,6 +166,7 @@ public static class WorkflowEndpoints
             correlationId = execution.CorrelationId,
             startedAt = execution.StartedAt,
             completedAt = execution.CompletedAt,
+            abandoned = execution.Abandoned,
             stepCount = execution.StepCount,
             currentStep = execution.Steps
                 .OrderByDescending(step => step.Sequence)
@@ -262,6 +263,7 @@ public static class WorkflowEndpoints
                 run.CreatedAt,
                 run.StartedAt,
                 run.CompletedAt,
+                run.Abandoned,
                 run.StepCount,
                 run.ToolCallCount,
                 // Truncated: enough to recognise which run this was, not the whole prompt. A list

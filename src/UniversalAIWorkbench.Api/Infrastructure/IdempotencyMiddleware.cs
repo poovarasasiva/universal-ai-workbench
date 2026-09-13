@@ -109,7 +109,21 @@ public sealed class IdempotencyMiddleware
             await _next(context);
 
             buffer.Position = 0;
-            var body = await new StreamReader(buffer).ReadToEndAsync(context.RequestAborted);
+
+            // leaveOpen, and disposed - both parts matter, and the previous version had neither.
+            //
+            // A StreamReader closes its underlying stream when disposed, so the obvious "fix" for
+            // an undisposed reader here - wrapping it in a using - would close the buffer that the
+            // next two lines read from, and the response body would be lost. The old code was
+            // correct only because nothing disposed the reader, which is a property of an absent
+            // statement rather than a stated intention.
+            string body;
+
+            using (var reader = new StreamReader(
+                buffer, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true))
+            {
+                body = await reader.ReadToEndAsync(context.RequestAborted);
+            }
 
             buffer.Position = 0;
             await buffer.CopyToAsync(originalBody, context.RequestAborted);

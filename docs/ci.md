@@ -89,3 +89,29 @@ If this repository is ever made public, the better arrangement is the original o
 `security-events: write`, set `upload: true`, and delete the gate step. The Security tab deduplicates
 findings across runs, tracks them as they are fixed, and does not need anyone to download an
 artifact.
+
+
+### Findings the gate reports but does not fail on
+
+Three rules account for most of what CodeQL reports here, and each is worth knowing about before
+someone tries to drive the count to zero.
+
+**`cs/log-forging` on the idempotency key.** The key is validated against an allow-list of
+characters before it reaches a log line, so by the time it is logged it cannot contain a newline or
+a terminal escape. CodeQL still reports it: the validation is a guard that returns 400, not a
+transformation of the value, and its dataflow analysis does not model `key.All(predicate)` as a
+sanitiser. The finding is correct about the shape of the code and wrong about the risk.
+
+**`cs/path-combine` in `LocalFileStorage`.** Three sites. One combines a base directory with a
+literal; one combines two already-sanitised segments; one is inside `ResolveWithinRoot`, which now
+rejects a rooted path before combining and verifies containment afterwards. All three are safe and
+all three are still reported, because the guard is a preceding `if` rather than something the
+analysis can follow.
+
+**`cs/local-not-disposed` in tests.** `MemoryStream` fixtures, which need no disposal.
+
+None of these are contorted to satisfy the tool. A guard that a static analyser cannot follow is
+still a guard, and rewriting working code so a tool can prove what a reader can already see is how
+a codebase acquires indirection nobody can justify later. What *was* worth changing is recorded in
+the commit that made these changes: an input that genuinely was not validated, a precondition that
+was implicit, and a stream whose correctness depended on an absent statement.

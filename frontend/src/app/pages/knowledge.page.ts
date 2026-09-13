@@ -1,8 +1,10 @@
 import { Component, inject, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { WorkbenchApi } from '../core/workbench.api';
-import { GroundedAnswer, ProblemDetails } from '../core/api.types';
+import { DocumentSummary, GroundedAnswer, ProblemDetails } from '../core/api.types';
+import { DocumentUpload } from './document-upload';
 import { toProblem } from '../core/conversation';
 import { Session } from '../core/session';
 
@@ -15,7 +17,7 @@ import { Session } from '../core/session';
  */
 @Component({
   selector: 'app-knowledge',
-  imports: [FormsModule],
+  imports: [FormsModule, DatePipe, DocumentUpload],
   template: `
     <h1>Knowledge</h1>
     <p class="subtitle">
@@ -92,37 +94,119 @@ import { Session } from '../core/session';
     }
 
     @if (session.has('document.write')) {
-      <h2>Add a document</h2>
-      <p class="subtitle" style="margin-bottom:0.75rem">
-        Uploading content under a name that already exists creates a new version rather than
-        overwriting. The previous version is retained but excluded from retrieval, so an answer
-        cannot cite a superseded policy while still looking well-grounded.
+      <h2>Add documents</h2>
+      <p class="subtitle" style="margin-bottom:12px">
+        Uploading under a name that already exists creates a new version rather than overwriting.
+        The previous version is retained but excluded from retrieval, so an answer cannot cite a
+        superseded policy while still looking well-grounded.
       </p>
 
       <div class="card">
-        <div class="field">
-          <label for="doc-name">Name</label>
-          <input id="doc-name" [(ngModel)]="documentName" placeholder="Refund Policy" />
-        </div>
+        <app-document-upload (indexed)="onIndexed()" />
 
-        <div class="field">
-          <label for="doc-content">Content</label>
-          <textarea id="doc-content" [(ngModel)]="documentContent" style="min-height:7rem"></textarea>
-        </div>
+        <details class="paste">
+          <summary>Or paste text directly</summary>
 
-        <button
-          (click)="index()"
-          [disabled]="indexing() || !documentName.trim() || !documentContent.trim()"
-        >
-          {{ indexing() ? 'Indexing...' : 'Index document' }}
-        </button>
+          <div class="field" style="margin-top:12px">
+            <label for="doc-name">Name</label>
+            <input id="doc-name" [(ngModel)]="documentName" placeholder="Refund Policy" />
+          </div>
 
-        @if (indexResult()) {
-          <div class="notice info">{{ indexResult() }}</div>
-        }
+          <div class="field">
+            <label for="doc-content">Content</label>
+            <textarea id="doc-content" [(ngModel)]="documentContent" style="min-height:7rem"></textarea>
+          </div>
+
+          <button
+            (click)="index()"
+            [disabled]="indexing() || !documentName.trim() || !documentContent.trim()"
+          >
+            {{ indexing() ? 'Indexing...' : 'Index document' }}
+          </button>
+
+          @if (indexResult()) {
+            <div class="notice info">{{ indexResult() }}</div>
+          }
+        </details>
       </div>
     }
+
+    @if (session.has('document.read')) {
+      <div class="card-head" style="margin-top:32px">
+        <h2 style="margin:0">Indexed documents</h2>
+        <button class="secondary small" (click)="loadDocuments()" [disabled]="loadingDocs()">
+          {{ loadingDocs() ? 'Refreshing...' : 'Refresh' }}
+        </button>
+      </div>
+
+      @if (documents().length === 0) {
+        <div class="empty">
+          @if (loadingDocs()) {
+            Loading&hellip;
+          } @else {
+            Nothing indexed yet for this tenant. Upload a file above to make it answerable.
+          }
+        </div>
+      } @else {
+        <div class="card" style="padding:0;overflow:hidden">
+          <table>
+            <thead>
+              <tr>
+                <th>Document</th>
+                <th>Version</th>
+                <th>Status</th>
+                <th>Uploaded by</th>
+                <th>Updated</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (document of documents(); track document.id) {
+                <tr>
+                  <td>
+                    <strong>{{ document.name }}</strong>
+                    <div class="dim mono" style="margin-top:2px">{{ document.contentType }}</div>
+                  </td>
+                  <td>
+                    v{{ document.currentVersion }}
+                    @if (document.versions > 1) {
+                      <span class="dim"> of {{ document.versions }}</span>
+                    }
+                  </td>
+                  <td>
+                    <span class="badge" [class.ok]="document.status === 'Ready'">
+                      {{ document.status }}
+                    </span>
+                  </td>
+                  <td class="dim">{{ document.uploadedBy }}</td>
+                  <td class="dim">{{ document.updatedAt | date: 'd MMM, HH:mm' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    }
   `,
+  styles: [
+    `
+      .paste {
+        margin-top: 16px;
+        padding-top: 16px;
+        border-top: 1px solid var(--border-subtle);
+      }
+
+      .paste summary {
+        cursor: pointer;
+        color: var(--text-subtle);
+        font-size: 13px;
+        font-weight: 500;
+      }
+
+      .paste summary:hover {
+        color: var(--link);
+      }
+    `,
+  ],
 })
 export class KnowledgePage {
   private readonly api = inject(WorkbenchApi);
@@ -137,11 +221,39 @@ export class KnowledgePage {
   protected readonly answer = signal<GroundedAnswer | null>(null);
   protected readonly problem = signal<ProblemDetails | null>(null);
   protected readonly indexResult = signal<string | null>(null);
+  protected readonly documents = signal<DocumentSummary[]>([]);
+  protected readonly loadingDocs = signal(false);
 
   protected readonly examples = [
     'How long are client certificates valid for?',
     'How quickly must a critical incident be escalated?',
   ];
+
+  constructor() {
+    if (this.session.has('document.read')) {
+      void this.loadDocuments();
+    }
+  }
+
+  /** Refreshed after every successful upload, so the list reflects what was just indexed. */
+  protected onIndexed(): void {
+    void this.loadDocuments();
+  }
+
+  protected async loadDocuments(): Promise<void> {
+    this.loadingDocs.set(true);
+
+    try {
+      const response = await firstValueFrom(this.api.documents());
+      this.documents.set(response.documents);
+    } catch {
+      // Listing needs document.read. Without it the rest of the page still works, so this stays
+      // empty rather than raising an error the caller can do nothing about.
+      this.documents.set([]);
+    } finally {
+      this.loadingDocs.set(false);
+    }
+  }
 
   protected async ask(): Promise<void> {
     if (!this.question.trim() || this.busy()) {

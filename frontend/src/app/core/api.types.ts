@@ -141,3 +141,35 @@ export interface ProblemDetails {
   code?: string;
   correlationId?: string;
 }
+
+/** What the API accepts, read from the server rather than hard-coded in the UI. */
+export interface DocumentFormats {
+  extensions: string[];
+  maxUploadBytes: number;
+  maxExtractedCharacters: number;
+  note: string;
+}
+
+/** The result of an upload, including whether it produced a new version. */
+export interface UploadResult {
+  documentId: string;
+  version: number;
+  chunkCount: number;
+  alreadyIndexed: boolean;
+  name: string;
+  extracted: string;
+  truncated: boolean;
+  warning: string | null;
+  correlationId: string;
+}
+
+export interface DocumentSummary {
+  id: string;
+  name: string;
+  contentType: string;
+  currentVersion: number;
+  status: string;
+  uploadedBy: string;
+  updatedAt: string;
+  versions: number;
+}

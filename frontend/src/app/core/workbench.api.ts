@@ -1,10 +1,13 @@
 import { Injectable } from '@angular/core';
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpEvent, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { API_BASE } from './api-base';
 import {
   AuditEntry,
   Capability,
+  DocumentFormats,
+  DocumentSummary,
+  UploadResult,
   ChatResult,
   ChatTurn,
   GroundedAnswer,
@@ -44,6 +47,34 @@ export class WorkbenchApi {
 
   indexDocument(name: string, content: string): Observable<unknown> {
     return this.http.post(`${API_BASE}/api/knowledge/index`, { name, content });
+  }
+
+  // ---- Documents -----------------------------------------------------------
+
+  /** What the server will accept. Asked rather than assumed, so the two cannot disagree. */
+  documentFormats(): Observable<DocumentFormats> {
+    return this.http.get<DocumentFormats>(`${API_BASE}/api/documents/formats`);
+  }
+
+  documents(): Observable<{ documents: DocumentSummary[] }> {
+    return this.http.get<{ documents: DocumentSummary[] }>(`${API_BASE}/api/documents`);
+  }
+
+  /**
+   * Uploads a file, reporting progress as it goes.
+   *
+   * reportProgress with observe: 'events' is what makes a real progress bar possible - without
+   * it the browser has already sent the whole file before anything is observable, and a "progress"
+   * bar would be an animation pretending to measure something.
+   */
+  uploadDocument(file: File): Observable<HttpEvent<UploadResult>> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+
+    return this.http.post<UploadResult>(`${API_BASE}/api/documents`, form, {
+      reportProgress: true,
+      observe: 'events',
+    });
   }
 
   // ---- Workflows -----------------------------------------------------------

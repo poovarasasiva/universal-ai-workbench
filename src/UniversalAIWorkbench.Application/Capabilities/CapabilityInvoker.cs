@@ -47,6 +47,7 @@ public sealed class CapabilityInvoker
     private readonly IApprovalGate _approvalGate;
     private readonly IAuditSink _audit;
     private readonly IOptionsMonitor<WorkflowOptions> _limits;
+    private readonly Activity.ActivityRecorder _activity;
     private readonly ILogger<CapabilityInvoker> _logger;
 
     public CapabilityInvoker(
@@ -55,6 +56,7 @@ public sealed class CapabilityInvoker
         IApprovalGate approvalGate,
         IAuditSink audit,
         IOptionsMonitor<WorkflowOptions> limits,
+        Activity.ActivityRecorder activity,
         ILogger<CapabilityInvoker> logger)
     {
         _registry = registry;
@@ -62,6 +64,7 @@ public sealed class CapabilityInvoker
         _approvalGate = approvalGate;
         _audit = audit;
         _limits = limits;
+        _activity = activity;
         _logger = logger;
     }
 
@@ -82,9 +85,19 @@ public sealed class CapabilityInvoker
         var capability = resolved.Value;
         var descriptor = capability.Descriptor;
 
+        // Opened before authorization, so a refusal is visible as something that was attempted
+        // rather than as an absence. A capability that was denied is more interesting to watch
+        // than one that ran.
+        var activityId = _activity.Start(
+            Activity.ActivityKind.Capability, descriptor.Name, descriptor.Risk.ToString());
+
         var authorization = _authorizer.Authorize(descriptor, caller, context.AllowedCapabilities);
         if (!authorization.IsSuccess)
         {
+            _activity.Finish(
+                activityId, Activity.ActivityKind.Capability, Activity.ActivityStatus.Denied,
+                descriptor.Name, authorization.Error!.Code);
+
             await AuditAsync(caller, descriptor, context, "denied", authorization.Error!.Code, cancellationToken);
             return Result<CapabilityInvocation>.Failure(authorization.Error!);
         }
@@ -109,6 +122,10 @@ public sealed class CapabilityInvoker
                 var approvalId = await RequestApprovalAsync(
                     descriptor, arguments, argumentsHash, caller, context, cancellationToken)
                     .ConfigureAwait(false);
+
+                _activity.Finish(
+                    activityId, Activity.ActivityKind.Capability, Activity.ActivityStatus.Skipped,
+                    descriptor.Name, "waiting for human approval");
 
                 await AuditAsync(caller, descriptor, context, "approval_required", null, cancellationToken);
 
@@ -147,6 +164,10 @@ public sealed class CapabilityInvoker
 
             if (!result.IsSuccess)
             {
+                _activity.Finish(
+                    activityId, Activity.ActivityKind.Capability, Activity.ActivityStatus.Failed,
+                    descriptor.Name, result.Error!.Code, stopwatch.ElapsedMilliseconds);
+
                 await AuditAsync(caller, descriptor, context, "failed", result.Error!.Code, cancellationToken);
                 return Result<CapabilityInvocation>.Failure(result.Error!);
             }
@@ -162,6 +183,10 @@ public sealed class CapabilityInvoker
                     .ConfigureAwait(false);
             }
 
+            _activity.Finish(
+                activityId, Activity.ActivityKind.Capability, Activity.ActivityStatus.Succeeded,
+                descriptor.Name, output.Summary, stopwatch.ElapsedMilliseconds);
+
             await AuditAsync(caller, descriptor, context, "succeeded", null, cancellationToken);
 
             return Result<CapabilityInvocation>.Success(
@@ -171,6 +196,10 @@ public sealed class CapabilityInvoker
         {
             // The capability timed out rather than the caller cancelling.
             stopwatch.Stop();
+            _activity.Finish(
+                activityId, Activity.ActivityKind.Capability, Activity.ActivityStatus.Failed,
+                descriptor.Name, "timed out", stopwatch.ElapsedMilliseconds);
+
             await AuditAsync(caller, descriptor, context, "timed_out", null, cancellationToken);
 
             return Result<CapabilityInvocation>.Failure(Error.Timeout(
@@ -183,6 +212,10 @@ public sealed class CapabilityInvoker
             // so an exception cannot leak a connection string or an internal hostname.
             stopwatch.Stop();
             _logger.LogError(ex, "Capability {Capability} failed unexpectedly.", descriptor.Name);
+            _activity.Finish(
+                activityId, Activity.ActivityKind.Capability, Activity.ActivityStatus.Failed,
+                descriptor.Name, "failed", stopwatch.ElapsedMilliseconds);
+
             await AuditAsync(caller, descriptor, context, "error", null, CancellationToken.None);
 
             return Result<CapabilityInvocation>.Failure(Error.Dependency(

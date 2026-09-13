@@ -1,6 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { WorkbenchApi } from './workbench.api';
+import { ActivityItem, ChatStream } from './chat-stream';
 import { AuditEntry, ChatResult, ChatTurn, ProblemDetails } from './api.types';
 
 /** A message in the thread, plus what the platform recorded about producing it. */
@@ -10,8 +11,12 @@ export interface Message {
   text: string;
   /** Present on assistant messages once the answer arrives. */
   result?: ChatResult;
-  /** Capability calls behind this answer, read from the audit trail. */
+  /** Capability calls behind this answer, read from the audit trail once it finishes. */
   activity?: AuditEntry[];
+  /** What the platform did, as it happened. Streamed, so it fills in while the answer forms. */
+  live: ActivityItem[];
+  /** Set once the stream reports the answer complete. */
+  correlationId?: string;
   /** Set instead of text when the turn failed. */
   problem?: ProblemDetails;
   readonly at: Date;
@@ -31,7 +36,9 @@ export interface Message {
 @Injectable({ providedIn: 'root' })
 export class Conversation {
   private readonly api = inject(WorkbenchApi);
+  private readonly stream = inject(ChatStream);
   private nextId = 1;
+  private abort?: AbortController;
 
   readonly messages = signal<Message[]>([]);
   readonly busy = signal(false);
@@ -74,35 +81,100 @@ export class Conversation {
     // Captured before the user's turn is appended, so the model is not sent the question twice.
     const history = this.history();
 
-    const user: Message = { id: this.nextId++, role: 'user', text: trimmed, at: new Date() };
-    const assistant: Message = { id: this.nextId++, role: 'assistant', text: '', at: new Date() };
+    const user: Message = { id: this.nextId++, role: 'user', text: trimmed, at: new Date(), live: [] };
+    const assistant: Message = { id: this.nextId++, role: 'assistant', text: '', at: new Date(), live: [] };
 
     this.messages.update((messages) => [...messages, user, assistant]);
     this.startTimer();
 
+    this.abort = new AbortController();
+    let correlationId = '';
+    let failed = false;
+    const started = performance.now();
+
     try {
-      const answer = await firstValueFrom(this.api.chat(trimmed, history));
+      await this.stream.send(trimmed, history, {
+        onToken: (token) =>
+          this.patch(assistant.id, (message) => (message.text += token)),
 
-      this.patch(assistant.id, (message) => {
-        message.text = answer.answer;
-        message.result = answer;
-      });
+        onActivity: (item) =>
+          this.patch(assistant.id, (message) => {
+            // A finishing event replaces the opening one with the same id, so a row becomes its
+            // own result rather than the panel filling with pairs.
+            const existing = message.live.findIndex((entry) => entry.id === item.id);
 
-      // Asked after the answer and scoped to its correlation id, so what is shown is the
-      // system's own record of what executed rather than anything inferred from the prose.
-      try {
-        const audit = await firstValueFrom(this.api.audit(answer.correlationId));
-        const tools = audit.entries.filter((entry) => entry.tool);
-        this.patch(assistant.id, (message) => (message.activity = tools));
-      } catch {
-        // Reading the audit trail needs admin.manage. A caller without it still gets the answer;
-        // they simply do not get the activity panel.
-        this.patch(assistant.id, (message) => (message.activity = []));
+            message.live =
+              existing >= 0
+                ? message.live.map((entry, index) => (index === existing ? item : entry))
+                : [...message.live, item];
+          }),
+
+        onError: (code, detail) => {
+          failed = true;
+          this.patch(assistant.id, (message) => {
+            message.problem = { title: 'The assistant could not answer', detail, code };
+          });
+        },
+
+        onDone: (id) => (correlationId = id),
+      }, this.abort.signal);
+
+      if (!failed) {
+        const durationMs = Math.round(performance.now() - started);
+
+        this.patch(assistant.id, (message) => {
+          message.correlationId = correlationId;
+          message.result = {
+            answer: message.text,
+            correlationId,
+            // The stream does not carry these; the activity panel reports the model and the
+            // token counts instead, from the events themselves.
+            modelId: modelFrom(message.live),
+            warnings: [],
+            inputTokens: null,
+            outputTokens: null,
+            durationMs,
+          };
+        });
+
+        await this.loadAudit(assistant.id, correlationId);
       }
     } catch (error: unknown) {
-      this.patch(assistant.id, (message) => (message.problem = toProblem(error)));
+      // An abort is the user's own doing and is not a failure to report.
+      if (!(error instanceof DOMException && error.name === 'AbortError')) {
+        this.patch(assistant.id, (message) => (message.problem = toProblem(error)));
+      }
     } finally {
+      this.abort = undefined;
       this.stopTimer();
+    }
+  }
+
+  /** Stops the answer in progress. What has already streamed is kept. */
+  cancel(): void {
+    this.abort?.abort();
+  }
+
+  /**
+   * Reads the audit trail for this turn once it is finished.
+   *
+   * The live panel shows what the platform reported while working; this is the system's own
+   * durable record of the same thing. They agree, and the second one is the one that survives a
+   * refresh - so the panel keeps showing something after the stream is long gone.
+   */
+  private async loadAudit(messageId: number, correlationId: string): Promise<void> {
+    if (!correlationId) {
+      return;
+    }
+
+    try {
+      const audit = await firstValueFrom(this.api.audit(correlationId));
+      const tools = audit.entries.filter((entry) => entry.tool);
+      this.patch(messageId, (message) => (message.activity = tools));
+    } catch {
+      // Reading the audit trail needs admin.manage. A caller without it still gets the answer and
+      // the live panel; they simply do not get the durable record.
+      this.patch(messageId, (message) => (message.activity = []));
     }
   }
 
@@ -150,4 +222,9 @@ export function toProblem(error: unknown): ProblemDetails {
     status: response?.status,
     detail: response?.message ?? 'The request could not be completed.',
   };
+}
+
+/** Picks the model name out of the streamed events, since the stream carries no summary. */
+function modelFrom(items: ActivityItem[]): string {
+  return items.find((item) => item.kind === 'model')?.label ?? 'unknown';
 }

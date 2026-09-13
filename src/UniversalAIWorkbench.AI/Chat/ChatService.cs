@@ -43,11 +43,18 @@ public sealed class ChatService
     /// Passed per call rather than injected because the tool set is request-scoped: it depends on
     /// who is asking and which workflow is active, while this service is a singleton.
     /// </param>
+    /// <param name="activity">
+    /// The request's activity recorder. Passed rather than injected because this service is a
+    /// singleton and the recorder belongs to one request: injecting it would have shared a single
+    /// recorder across every concurrent caller, putting one tenant's execution detail into
+    /// another tenant's stream. The container refused to build, which is how that was found.
+    /// </param>
     public async Task<Result<ChatResult>> CompleteAsync(
         ChatRequest request,
         CallerContext caller,
         CancellationToken cancellationToken,
-        IList<AITool>? tools = null)
+        IList<AITool>? tools = null,
+        Application.Activity.ActivityRecorder? activity = null)
     {
         var prepared = Prepare(request);
         if (!prepared.IsSuccess)
@@ -57,6 +64,15 @@ public sealed class ChatService
 
         var (messages, role) = prepared.Value;
         var client = _router.GetClient(role);
+
+        // The model call is the longest thing in the request by a wide margin, so it is worth
+        // seeing as it happens. The label names the model rather than the role: "qwen2.5:1.5b" is
+        // what someone needs when an answer is slow or odd, and "Chat" is not.
+        var activityId = activity?.Start(
+            Application.Activity.ActivityKind.Model,
+            _router.ResolveModelId(role),
+            tools is { Count: > 0 } ? $"{tools.Count} tools available" : "no tools");
+
         var stopwatch = Stopwatch.StartNew();
 
         var response = await client
@@ -64,6 +80,19 @@ public sealed class ChatService
             .ConfigureAwait(false);
 
         stopwatch.Stop();
+
+        if (activityId is not null)
+        {
+            activity!.Finish(
+                activityId,
+                Application.Activity.ActivityKind.Model,
+                Application.Activity.ActivityStatus.Succeeded,
+                _router.ResolveModelId(role),
+                response.Usage is { } usage
+                    ? $"{usage.InputTokenCount} in / {usage.OutputTokenCount} out"
+                    : null,
+                stopwatch.ElapsedMilliseconds);
+        }
 
         // Checked before anything is returned: an empty completion is a dependency failure rather
         // than an answer, and leaked tool-call syntax means the model cannot do what was asked of
@@ -95,10 +124,19 @@ public sealed class ChatService
     /// Streams the answer as it is produced. Only assistant-visible text is yielded, never
     /// intermediate reasoning, so the transport cannot leak content the response contract excludes.
     /// </summary>
+    /// <summary>
+    /// Streams an answer, with the same capabilities available as the non-streaming path.
+    ///
+    /// Tools were missing here until the activity panel made it obvious: a streamed answer was the
+    /// model talking from memory while the other endpoint could look things up, so the same
+    /// question got two different answers depending on which code path served it.
+    /// </summary>
     public async IAsyncEnumerable<Result<string>> StreamAsync(
         ChatRequest request,
         CallerContext caller,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
+        [EnumeratorCancellation] CancellationToken cancellationToken,
+        IList<AITool>? tools = null,
+        Application.Activity.ActivityRecorder? activity = null)
     {
         var prepared = Prepare(request);
         if (!prepared.IsSuccess)
@@ -110,17 +148,40 @@ public sealed class ChatService
         var (messages, role) = prepared.Value;
         var client = _router.GetClient(role);
 
+        var modelId = _router.ResolveModelId(role);
+        var activityId = activity?.Start(
+            Application.Activity.ActivityKind.Model,
+            modelId,
+            tools is { Count: > 0 } ? $"{tools.Count} tools available" : "no tools");
+
+        var stopwatch = Stopwatch.StartNew();
+        var produced = 0;
+
         await foreach (var update in client
-                           .GetStreamingResponseAsync(messages, BuildOptions(role), cancellationToken)
+                           .GetStreamingResponseAsync(messages, BuildOptions(role, tools), cancellationToken)
                            .ConfigureAwait(false))
         {
             foreach (var content in update.Contents)
             {
                 if (content is TextContent { Text.Length: > 0 } text)
                 {
+                    produced += text.Text.Length;
                     yield return Result<string>.Success(text.Text);
                 }
             }
+        }
+
+        stopwatch.Stop();
+
+        if (activityId is not null)
+        {
+            activity!.Finish(
+                activityId,
+                Application.Activity.ActivityKind.Model,
+                Application.Activity.ActivityStatus.Succeeded,
+                modelId,
+                $"{produced:N0} characters",
+                stopwatch.ElapsedMilliseconds);
         }
     }
 

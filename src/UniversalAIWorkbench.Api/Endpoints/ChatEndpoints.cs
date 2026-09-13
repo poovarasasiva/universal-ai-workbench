@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Threading.Channels;
+using UniversalAIWorkbench.Application.Activity;
 using Microsoft.AspNetCore.Mvc;
 using UniversalAIWorkbench.AI.Chat;
 using UniversalAIWorkbench.Api.Infrastructure;
@@ -37,6 +39,7 @@ public static class ChatEndpoints
         ChatService chatService,
         CapabilityToolFactory toolFactory,
         TenantProvider tenantProvider,
+        ActivityRecorder activity,
         IOptionsMonitor<WorkflowOptions> limits,
         IHostEnvironment environment,
         CancellationToken cancellationToken)
@@ -53,7 +56,7 @@ public static class ChatEndpoints
         var budget = new ToolCallBudget(limits.CurrentValue.MaxToolCalls);
         var tools = toolFactory.CreateTools(caller, new CapabilityInvocationContext(), budget);
 
-        var result = await chatService.CompleteAsync(request, caller, cancellationToken, tools);
+        var result = await chatService.CompleteAsync(request, caller, cancellationToken, tools, activity);
 
         return result.IsSuccess
             ? TypedResults.Ok(result.Value)
@@ -68,6 +71,10 @@ public static class ChatEndpoints
         [FromBody] ChatRequest request,
         HttpContext context,
         ChatService chatService,
+        CapabilityToolFactory toolFactory,
+        TenantProvider tenantProvider,
+        ActivityRecorder activity,
+        IOptionsMonitor<WorkflowOptions> limits,
         IHostEnvironment environment,
         ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
@@ -75,30 +82,93 @@ public static class ChatEndpoints
         var logger = loggerFactory.CreateLogger("ChatStream");
         var caller = CallerContextResolver.Resolve(context, environment);
 
+        tenantProvider.Assign(caller.TenantId);
+
         context.Response.Headers.ContentType = "text/event-stream";
         context.Response.Headers.CacheControl = "no-cache";
         // Disables response buffering in reverse proxies that would otherwise defeat streaming.
         context.Response.Headers["X-Accel-Buffering"] = "no";
 
+        // The same tools the non-streaming path builds. Without them a streamed answer would be
+        // the model talking to itself while the other endpoint could look things up - the same
+        // question answered two different ways depending on which button was pressed.
+        var budget = new ToolCallBudget(limits.CurrentValue.MaxToolCalls);
+        var tools = toolFactory.CreateTools(caller, new CapabilityInvocationContext(), budget);
+
+        // Tokens and activity arrive from different places and must interleave: a tool call
+        // happens in the middle of a generation, and showing it afterwards would defeat the point.
+        // Both are funnelled into one channel and written in arrival order.
+        var output = Channel.CreateUnbounded<(string Event, object Payload)>(
+            new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
+
+        var pump = Task.Run(async () =>
+        {
+            try
+            {
+                await foreach (var item in activity.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    await output.Writer.WriteAsync(("activity", new
+                    {
+                        id = item.Id,
+                        kind = item.Kind.ToString().ToLowerInvariant(),
+                        status = item.Status.ToString().ToLowerInvariant(),
+                        label = item.Label,
+                        detail = item.Detail,
+                        durationMs = item.DurationMs,
+                        at = item.At
+                    }), cancellationToken).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // The request ended. Nothing is owed to a stream nobody is reading.
+            }
+        }, cancellationToken);
+
+        var generate = Task.Run(async () =>
+        {
+            try
+            {
+                await foreach (var chunk in chatService
+                    .StreamAsync(request, caller, cancellationToken, tools, activity)
+                    .ConfigureAwait(false))
+                {
+                    var payload = chunk.IsSuccess
+                        ? ("token", (object)new { text = chunk.Value })
+                        : ("error", new
+                        {
+                            code = chunk.Error!.Code,
+                            message = chunk.Error.Message,
+                            correlationId = caller.CorrelationId
+                        });
+
+                    await output.Writer.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
+
+                    if (!chunk.IsSuccess)
+                    {
+                        return;
+                    }
+                }
+            }
+            finally
+            {
+                // Completing the recorder ends the activity pump, which ends the merged stream.
+                // Done here rather than by a publisher: the request owns the lifetime, and a
+                // publisher completing it would silence every later event.
+                activity.Complete();
+                output.Writer.TryComplete();
+            }
+        }, cancellationToken);
+
         try
         {
-            await foreach (var chunk in chatService.StreamAsync(request, caller, cancellationToken))
+            await foreach (var (name, payload) in output.Reader
+                .ReadAllAsync(cancellationToken).ConfigureAwait(false))
             {
-                if (!chunk.IsSuccess)
-                {
-                    await WriteEventAsync(context, "error", new
-                    {
-                        code = chunk.Error!.Code,
-                        message = chunk.Error.Message,
-                        correlationId = caller.CorrelationId
-                    }, cancellationToken);
-
-                    return;
-                }
-
-                await WriteEventAsync(context, "token", new { text = chunk.Value }, cancellationToken);
+                await WriteEventAsync(context, name, payload, cancellationToken);
             }
 
+            await generate;
             await WriteEventAsync(context, "done", new { correlationId = caller.CorrelationId }, cancellationToken);
         }
         catch (OperationCanceledException)
@@ -106,6 +176,11 @@ public static class ChatEndpoints
             // The client disconnected or cancelled. Downstream work is already cancelled by the
             // shared token; nothing further is owed to a connection that is gone.
             logger.LogInformation("Chat stream cancelled for correlation {CorrelationId}.", caller.CorrelationId);
+        }
+        finally
+        {
+            activity.Complete();
+            await Task.WhenAny(pump, Task.Delay(TimeSpan.FromSeconds(1), CancellationToken.None));
         }
     }
 

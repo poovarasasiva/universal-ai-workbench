@@ -149,6 +149,11 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<ITokenQuotaStore, TokenQuotaStore>();
         services.AddScoped<TokenQuotaGuard>();
 
+        // Scoped: one recorder per request, so a stream shows that request's work and nobody
+        // else's. Registered here rather than in the API project because the publishers - the
+        // invoker, the chat service, the retriever - live below it.
+        services.AddScoped<Application.Activity.ActivityRecorder>();
+
         services.AddScoped<CapabilityRegistry>();
         services.AddScoped<CapabilityAuthorizer>();
         services.AddScoped<CapabilityInvoker>();

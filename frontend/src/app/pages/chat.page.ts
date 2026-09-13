@@ -157,6 +157,40 @@ import { Session } from '../core/session';
                         restart also loads it
                       </span>
                     }
+                    <button class="tool-chip" (click)="conversation.cancel()">Stop</button>
+                  </div>
+                }
+
+                <!-- Live execution. Shown open while the turn is running, because that is when
+                     it answers "is anything happening?", and collapsed to a summary afterwards. -->
+                @if (message.live.length > 0) {
+                  <div class="live" [class.running]="!message.result && !message.problem">
+                    @for (item of message.live; track item.id) {
+                      <div class="live-row" [class.pending]="item.status === 'started'">
+                        <span class="live-icon" [class]="'k-' + item.kind">
+                          <app-icon [name]="iconFor(item.kind)" [size]="12" />
+                        </span>
+
+                        <span class="live-label">{{ item.label }}</span>
+
+                        @if (item.detail) {
+                          <span class="live-detail dim">{{ item.detail }}</span>
+                        }
+
+                        <span class="live-end">
+                          @if (item.durationMs !== null) {
+                            <span class="dim">{{ item.durationMs }}ms</span>
+                          }
+                          @switch (item.status) {
+                            @case ('started') { <span class="spinner"></span> }
+                            @case ('succeeded') { <app-icon name="check" [size]="12" /> }
+                            @case ('denied') { <span class="badge danger">denied</span> }
+                            @case ('skipped') { <span class="badge warn">waiting</span> }
+                            @default { <span class="badge danger">failed</span> }
+                          }
+                        </span>
+                      </div>
+                    }
                   </div>
                 }
               </div>
@@ -392,6 +426,108 @@ import { Session } from '../core/session';
         }
       }
 
+      /* ---- Live execution ---- */
+
+      .live {
+        margin-top: 10px;
+        border: 1px solid var(--border-subtle);
+        border-radius: 6px;
+        background: var(--n10);
+        overflow: hidden;
+      }
+
+      /* A quiet left rule while the turn is running, so the panel reads as active without
+         animating anything large enough to be distracting next to streaming text. */
+      .live.running {
+        border-left: 2px solid var(--b100);
+      }
+
+      .live-row {
+        display: grid;
+        grid-template-columns: 20px auto 1fr auto;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 10px;
+        border-bottom: 1px solid var(--border-subtle);
+        font-size: 12.5px;
+      }
+
+      .live-row:last-child {
+        border-bottom: none;
+      }
+
+      .live-row.pending {
+        background: var(--b50);
+      }
+
+      .live-icon {
+        display: grid;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        border-radius: 4px;
+        color: var(--n500);
+        background: var(--n30);
+      }
+
+      /* Colour by what kind of work it is, so a glance separates model time from tool calls. */
+      .live-icon.k-model {
+        background: var(--p50);
+        color: var(--p400);
+      }
+
+      .live-icon.k-capability {
+        background: var(--b50);
+        color: var(--b400);
+      }
+
+      .live-icon.k-retrieval {
+        background: var(--g50);
+        color: var(--g400);
+      }
+
+      .live-label {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .live-detail {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .live-end {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--g400);
+      }
+
+      .spinner {
+        width: 11px;
+        height: 11px;
+        border: 2px solid var(--b75);
+        border-top-color: var(--b400);
+        border-radius: 50%;
+        animation: spin 0.7s linear infinite;
+      }
+
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .spinner {
+          animation-duration: 2s;
+        }
+      }
+
       /* ---- Execution detail ---- */
 
       .tools {
@@ -530,6 +666,22 @@ export class ChatPage {
 
       queueMicrotask(() => this.scrollToBottom());
     });
+  }
+
+  /** Maps an activity kind to its glyph. Unknown kinds fall back rather than rendering nothing. */
+  protected iconFor(kind: string): string {
+    switch (kind) {
+      case 'model':
+        return 'sparkle';
+      case 'capability':
+        return 'tool';
+      case 'retrieval':
+        return 'search';
+      case 'guardrail':
+        return 'shield';
+      default:
+        return 'workflows';
+    }
   }
 
   protected isOpen(id: number): boolean {

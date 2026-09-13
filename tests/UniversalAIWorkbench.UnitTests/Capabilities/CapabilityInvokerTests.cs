@@ -236,6 +236,9 @@ public class CapabilityInvokerTests
             gate ?? new FakeApprovalGate(),
             audit,
             new StaticOptionsMonitor<WorkflowOptions>(new WorkflowOptions { MaxToolResultBytes = maxToolResultBytes }),
+            // A real recorder rather than a stub: it is designed never to throw and never to
+            // block, and a test that used a fake would stop proving that.
+            new UniversalAIWorkbench.Application.Activity.ActivityRecorder(),
             NullLogger<CapabilityInvoker>.Instance);
 }
 

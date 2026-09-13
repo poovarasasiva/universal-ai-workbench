@@ -90,6 +90,10 @@ builder.Services.AddSingleton<BackgroundWorkflowRunner>();
 builder.Services.AddSingleton<IBackgroundWorkflowRunner>(sp => sp.GetRequiredService<BackgroundWorkflowRunner>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<BackgroundWorkflowRunner>());
 
+// Closes out runs abandoned by a restart. Only ones past their own timeout, so a second instance
+// cannot mark a first instance's live runs as failed when it boots.
+builder.Services.AddHostedService<StaleWorkflowReconciler>();
+
 // ---- Infrastructure ------------------------------------------------------
 builder.Services.AddWorkbenchInfrastructure(builder.Configuration);
 

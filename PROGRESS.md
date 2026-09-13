@@ -337,10 +337,93 @@ you give me the number of days in plain text?"
       computed fields survive serialisation - a field the model cannot see is a field it cannot use
 - [x] 286 unit tests pass
 
+## UI overhaul: AI Workbench  `[x]`
+
+Ten points of feedback, delivered as six slices with a commit each, on the explicit constraint
+that nothing existing was to break. 296 unit tests passed before the first slice and after the
+last, and every slice was checked in a browser rather than only compiled.
+
+- [x] Renamed to **AI Workbench** / "Agentic AI Platform". Shell rebuilt on Atlassian's design
+      language: 4px spacing grid, 3px radii, blue-tinted neutrals, left nav with icons grouped
+      into Workspace and Administration
+- [x] styles.css rewritten wholesale but **every existing class name preserved**, so the
+      restyling could not silently change what any page rendered
+- [x] Chat: real conversational context, history sent with each turn. Verified by contrast -
+      the same follow-up question answered correctly with history and incoherently without
+- [x] The status indicator moved **out of the transcript**. "Thinking..." was being rendered as
+      though the assistant had said it; a machine state now reads as a machine state
+- [x] Live agent execution streamed to the chat over SSE, so a multi-step run shows its steps as
+      they happen instead of going quiet and then producing a paragraph
+- [x] Document upload rebuilt around the states an upload actually has - queued, uploading,
+      extracting, indexed, failed - rather than a spinner covering all five
+- [x] Capabilities became a permission mapper with real enforcement, persisted per tenant
+- [x] Workflow page left as the placeholder the feedback asked for, then extended with a run
+      list once the detailed requirements were deferred
+
+### Capability policy: an administrative control that can only subtract  `[x]`
+- [x] **A policy can only take access away. It can never grant it.** Ticking a role adds a
+      condition on top of the permission the caller must already hold. Without that asymmetry
+      admin.manage would be a master key to every other permission in the system
+- [x] Said on the screen itself, not only in the code - an admin looking at role checkboxes will
+      otherwise reasonably assume ticking one delegates access
+- [x] Store failure fails **closed** (`capability.policy_unavailable`). If a database hiccup meant
+      "allow", a capability an admin had just disabled would start running again
+- [x] Per tenant, so one tenant cannot disable a capability for the whole deployment
+- [x] Every change audited into the same append-only record as the actions it governs
+- [x] Role names validated against a closed set - an unknown role would restrict a capability to
+      nobody while looking like a deliberate narrowing
+- [x] Verified by blocking the Admin who set the policy: off means off, or it is not a control
+- [x] 5-second cache, evicted after a write commits, so the screen never shows a stale decision
+
+### The run list, and the orphans it exposed  `[x]`
+- [x] `GET /api/workflows` with a status filter and a limit clamped to 1..100. A started run was
+      previously findable only if you still had the tab open
+- [x] `GET /api/workflows/definitions` serves the dropdown from the registry, permission-filtered.
+      The hard-coded list had **already drifted**: deep-research shipped, was registered, worked,
+      and was invisible because nobody added a line to a dropdown in another project
+- [x] The list immediately showed **five runs stuck at "Running" for two days** - orphaned by
+      process restarts, and previously invisible to everyone
+
+### Stale-run reconciliation  `[x]`
+- [x] A run executes in-process. Kill the process and the row stays Pending or Running forever,
+      because the only thing that would have written a final status went with it
+- [x] **Bounded by the configured timeout**, and that bound is the design. Failing every in-flight
+      row at startup is right for one instance and destructive for two: instance B would fail
+      instance A's live runs on every boot, and a rolling deploy would kill work in progress on
+      every release. No legitimate run outlives its own timeout, whoever owns it
+- [x] WaitingForApproval excluded - that run is waiting for a person, which can fairly take days
+- [x] Re-checked every 10 minutes, not only at startup: a runner that dies without taking the
+      process with it leaves the same orphan
+- [x] The error text says the run was **abandoned**, not that the workflow failed. Those call for
+      completely different responses, and without it the orphans read as bugs in order-status
+- [x] Verified against the five real orphans: all five moved to Failed, nothing left in Pending
+      or Running
+
+### A duration nobody had measured  `[x]`
+- [x] Found by looking at the page, not by a test: the reconciled rows read **"317m 58s"**
+- [x] Cause: completedAt on those rows is when reconciliation *noticed* the orphan, not when the
+      work stopped - which nobody knows. The column reported five hours of work that never
+      happened, in the same place and format as a genuinely slow run
+- [x] `Abandoned` flag on the entity, set by the reconciler. List shows an em dash with a tooltip;
+      the detail page omits its elapsed field. Saying nothing is the accurate answer
+- [x] A persisted flag rather than inference from the error text or the duration's size -
+      inference would break the moment anyone reworded the message, and would be silently wrong
+      in the same direction as the original bug
+- [x] Migration backfills the five rows by matching the reconciler's error text. Not how one
+      normally identifies rows, and the only signal they carry, since they predate the column.
+      Anchored so a run merely quoting the phrase cannot match. Touched 5 rows of 43
+- [x] Verified by reading the rendered DOM, not a screenshot: the abandoned rows render an em
+      dash, the completed run directly beneath still reads "1m 33s"
+
 ## Known gaps
 - The Azure profile is wired and its registration is tested, but no call has ever reached Azure.
   Only the Ollama path is runtime-verified end to end. See docs/azure.md.
 - No deployment stage, because there is no target.
+- The Workflow section is the placeholder the UI feedback asked for, plus a run list. Its detailed
+  requirements have not been given yet, so what is there is deliberately minimal rather than done.
+- Reconciliation closes an abandoned run but cannot say when it stopped, only when that was
+  noticed. The duration is suppressed rather than estimated. Recording a heartbeat per run would
+  make it knowable; nothing needs it yet.
 
 ## Measured locally (llama3.2 on CPU, no GPU)
 - Cold model load before first token: ~200s. The Development profile sets

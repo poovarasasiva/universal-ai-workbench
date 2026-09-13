@@ -39,6 +39,11 @@ public static class WorkflowEndpoints
             .WithSummary("Starts a workflow. Returns 202 with an id to poll.")
             .RequireRateLimiting(RateLimiting.Workflows);
 
+        group.MapGet("/", ListAsync)
+            .WithName("ListWorkflowRuns")
+            .WithSummary("Recent runs for the caller's tenant.")
+            .RequireRateLimiting(RateLimiting.Api);
+
         // Before the {id} route. Both are GETs under the same group, and although the id is
         // constrained to a guid - so "definitions" could never match it - relying on that is a
         // fragile way to order routes.
@@ -202,6 +207,74 @@ public static class WorkflowEndpoints
     /// Lists only what this caller may actually use, so the surface a client sees matches the
     /// surface the authorization pipeline would permit.
     /// </summary>
+    /// <summary>
+    /// Recent runs for the tenant.
+    ///
+    /// The page that starts workflows had no way to find one afterwards, which is a contradiction
+    /// at the centre of a feature whose premise is that a run survives the browser closing: state
+    /// was persisted and then unreachable unless somebody kept the URL.
+    ///
+    /// Tenant-scoped by the global query filter rather than by a Where clause here, so a missing
+    /// filter is impossible rather than merely unlikely.
+    /// </summary>
+    private static async Task<IResult> ListAsync(
+        HttpContext context,
+        WorkbenchDbContext db,
+        TenantProvider tenantProvider,
+        IHostEnvironment environment,
+        [FromQuery] string? status,
+        [FromQuery] int? limit,
+        CancellationToken cancellationToken)
+    {
+        var caller = CallerContextResolver.Resolve(context, environment);
+        tenantProvider.Assign(caller.TenantId);
+
+        // Bounded regardless of what the caller asks for: an unbounded list over a table that
+        // grows with every run is an expensive query one query string away.
+        var take = Math.Clamp(limit ?? 25, 1, 100);
+
+        var query = db.WorkflowExecutions.AsNoTracking();
+
+        // "active" is the filter people actually want - what is happening now - and it spans three
+        // statuses, so asking for it by name is kinder than asking for the set.
+        if (string.Equals(status, "active", StringComparison.OrdinalIgnoreCase))
+        {
+            query = query.Where(run =>
+                run.Status == WorkflowStatus.Pending
+                || run.Status == WorkflowStatus.Running
+                || run.Status == WorkflowStatus.WaitingForApproval);
+        }
+        else if (!string.IsNullOrWhiteSpace(status)
+                 && Enum.TryParse<WorkflowStatus>(status, ignoreCase: true, out var parsed))
+        {
+            query = query.Where(run => run.Status == parsed);
+        }
+
+        var runs = await query
+            .OrderByDescending(run => run.CreatedAt)
+            .Take(take)
+            .Select(run => new
+            {
+                run.Id,
+                workflow = run.WorkflowName,
+                status = run.Status.ToString(),
+                run.RequestedBy,
+                run.CreatedAt,
+                run.StartedAt,
+                run.CompletedAt,
+                run.StepCount,
+                run.ToolCallCount,
+                // Truncated: enough to recognise which run this was, not the whole prompt. A list
+                // is scanned, and a paragraph per row makes it unscannable.
+                input = run.Input.Length > 120 ? run.Input.Substring(0, 120) + "..." : run.Input,
+                // The error only. The result can be long, and anyone who wants it opens the run.
+                run.Error,
+            })
+            .ToListAsync(cancellationToken);
+
+        return TypedResults.Ok(new { runs, correlationId = caller.CorrelationId });
+    }
+
     /// <summary>
     /// The workflows this caller can start.
     ///

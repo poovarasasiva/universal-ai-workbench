@@ -16,6 +16,7 @@ import {
   StartedWorkflow,
   WorkflowDefinition,
   WorkflowRun,
+  WorkflowRunSummary,
 } from './api.types';
 
 /**
@@ -92,6 +93,21 @@ export class WorkbenchApi {
    * deep-research workflow shipped and worked but never appeared, because adding it meant
    * remembering to edit a dropdown in a different project.
    */
+  /**
+   * Recent runs for the tenant.
+   *
+   * @param status "active" for anything still going, a WorkflowStatus name to filter, or nothing.
+   */
+  workflowRuns(status?: string, limit = 25): Observable<{ runs: WorkflowRunSummary[] }> {
+    let params = new HttpParams().set('limit', limit);
+
+    if (status) {
+      params = params.set('status', status);
+    }
+
+    return this.http.get<{ runs: WorkflowRunSummary[] }>(`${API_BASE}/api/workflows`, { params });
+  }
+
   workflowDefinitions(): Observable<{ workflows: WorkflowDefinition[] }> {
     return this.http.get<{ workflows: WorkflowDefinition[] }>(
       `${API_BASE}/api/workflows/definitions`,

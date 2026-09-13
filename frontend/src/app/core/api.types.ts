@@ -199,3 +199,18 @@ export interface WorkflowDefinition {
   supportsHumanApproval: boolean;
   capabilities: string[];
 }
+
+/** A row in the run list. Deliberately smaller than WorkflowRun: a list is scanned, not read. */
+export interface WorkflowRunSummary {
+  id: string;
+  workflow: string;
+  status: string;
+  requestedBy: string;
+  createdAt: string;
+  startedAt: string | null;
+  completedAt: string | null;
+  stepCount: number;
+  toolCallCount: number;
+  input: string;
+  error: string | null;
+}

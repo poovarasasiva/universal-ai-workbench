@@ -313,6 +313,30 @@ Three gaps this document had carried since the threat model was written, now clo
       sanitised filename would not contain ".." - when separators are what make a traversal and
       dots are harmless once flattened. It now asserts where the file landed, which is the claim
 
+## Durations computed rather than inferred  `[x]`
+Prompted by a question the platform answered badly: "what is the duration of order ORD-1001? can
+you give me the number of days in plain text?"
+- [x] Two runs, two different failures, neither containing a number: one listed every fact about
+      the order and skipped the arithmetic, the other claimed it had no access to the order at all
+- [x] Cause: get_order_status returned three ISO-8601 timestamps and left the subtraction to a
+      1.5B model. The answer was in the data and nobody had computed it
+- [x] daysFromOrderToDelivery, daysInTransit and daysSincePlaced now computed in the capability.
+      The platform's own rule is that the model decides what it needs and deterministic code
+      decides how it happens; a duration is squarely the second
+- [x] Calendar days, not elapsed hours - the gap between the 21st and the 27th is six days whatever
+      time of day either happened. The same distinction already cost this codebase an answer once,
+      when search_incidents read withinDays as a rolling 24-hour window
+- [x] Offsets normalised to UTC first, so the same instant written in two time zones cannot produce
+      two different answers
+- [x] The capability description names the fields, because a model that does not know a field
+      exists goes back to computing dates itself
+- [x] Same-day delivery reports 0, not null: zero is an answer, null reads as unknown
+- [x] Verified: the same question now answers "delivered in 6 days" - four runs, wording varies,
+      the number does not. Ground truth from the database: 6 days placed to delivered, 3 in transit
+- [x] 7 tests including the offset case, same-day delivery, an order still in flight, and that the
+      computed fields survive serialisation - a field the model cannot see is a field it cannot use
+- [x] 286 unit tests pass
+
 ## Known gaps
 - The Azure profile is wired and its registration is tested, but no call has ever reached Azure.
   Only the Ollama path is runtime-verified end to end. See docs/azure.md.

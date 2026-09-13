@@ -22,7 +22,50 @@ public sealed record OrderStatusView(
     DateTimeOffset? EstimatedDeliveryAt,
     string? Carrier,
     string? TrackingNumber,
-    IReadOnlyList<OrderLineView> Lines);
+    IReadOnlyList<OrderLineView> Lines)
+{
+    /// <summary>
+    /// Whole days from the order being placed to it being delivered. Null until it is delivered.
+    ///
+    /// Computed here rather than left to the model, and that is the whole point of this block.
+    /// Asked "how long did ORD-1001 take, in days?", the tool returned three ISO-8601 timestamps
+    /// and the answer came back with every fact about the order and no number - twice, in two
+    /// different ways. A small model does date arithmetic badly, and a large one does it at a cost
+    /// and with a chance of being wrong.
+    ///
+    /// Arithmetic is not a thing to ask a language model for when the data layer already knows.
+    /// The governing rule of this platform is that the model decides what it needs and
+    /// deterministic code decides how it happens; a duration is squarely the second.
+    /// </summary>
+    public int? DaysFromOrderToDelivery => WholeDaysBetween(PlacedAt, DeliveredAt);
+
+    /// <summary>Whole days from despatch to delivery. Null until it is delivered.</summary>
+    public int? DaysInTransit => WholeDaysBetween(ShippedAt, DeliveredAt);
+
+    /// <summary>
+    /// Whole days since the order was placed, for one that has not been delivered yet.
+    ///
+    /// Null once delivered, because then the question is how long it took, not how long it has
+    /// been - and two similar numbers side by side is how a reader ends up quoting the wrong one.
+    /// </summary>
+    public int? DaysSincePlaced =>
+        DeliveredAt is null ? WholeDaysBetween(PlacedAt, DateTimeOffset.UtcNow) : null;
+
+    /// <summary>
+    /// Calendar days between two instants, in UTC.
+    ///
+    /// Dates rather than elapsed hours, because "six days" is what someone means by the gap
+    /// between the 21st and the 27th, whatever time of day either happened. The same distinction
+    /// cost an answer once already in this codebase: search_incidents once treated withinDays as a
+    /// rolling 24-hour window, so an incident 33 hours old was not "yesterday" and the
+    /// investigation concluded there had been no incident.
+    /// </summary>
+    private static int? WholeDaysBetween(DateTimeOffset? from, DateTimeOffset? to) =>
+        from is { } start && to is { } end
+            ? DateOnly.FromDateTime(end.UtcDateTime).DayNumber
+              - DateOnly.FromDateTime(start.UtcDateTime).DayNumber
+            : null;
+}
 
 public sealed record OrderLineView(string Sku, string ProductName, int Quantity, decimal UnitPrice);
 
@@ -60,7 +103,11 @@ public sealed class GetOrderStatus : Capability<GetOrderStatusArguments>
         Name = "get_order_status",
         Description =
             "Gets the current status, shipment and delivery estimate for a single order, by its "
-            + "order code (for example ORD-1001). Returns not_found if no such order exists.",
+            + "order code (for example ORD-1001). Returns not_found if no such order exists. "
+            // Named explicitly, because a model that does not know a field exists will try to
+            // work the number out from the timestamps - which is the failure this replaced.
+            + "Durations are already calculated: daysFromOrderToDelivery, daysInTransit and "
+            + "daysSincePlaced. Use them rather than computing dates yourself.",
         Risk = RiskLevel.Read,
         RequiredPermission = Permissions.OrderRead,
         ExposeViaMcp = true,

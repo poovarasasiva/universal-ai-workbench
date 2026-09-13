@@ -415,12 +415,111 @@ last, and every slice was checked in a browser rather than only compiled.
 - [x] Verified by reading the rendered DOM, not a screenshot: the abandoned rows render an em
       dash, the completed run directly beneath still reads "1m 33s"
 
+## Enterprise UI and Angular architecture  `[x]`
+
+A second, larger pass: world-class UI/UX, modern Angular, performance,
+maintainability. Delivered as five slices with a commit each. 296 unit and 13
+evaluation tests passed before the first and after the last.
+
+### Foundation: two themes and a real icon set  `[x]`
+- [x] **Two-layer tokens.** Palette tokens hold raw colour; semantic tokens say what a colour is
+      FOR. Components may only use the second, so dark mode redefines ~40 values and nothing else -
+      no `.dark` variants, no duplicated rules, no component that knows which theme it is in
+- [x] Dark is **not an inversion**. Shadow does almost nothing on a dark ground, so elevation is
+      carried by surfaces getting lighter as they come forward - the opposite of the light theme's
+      instinct. The brand blue is lifted because #0052CC on near-black is unreadable, not merely dark
+- [x] Theme resolution has **three states, not two**. "Follow the system" is a choice distinct from
+      "light"; collapsing them is why apps appear to forget the setting or override a deliberate
+      choice at sunset. An explicit pick beats the OS in both directions
+- [x] Icons from **Lucide**, imported by name so only the ~45 used reach the bundle. Templates ask
+      for `name="knowledge"`, never `name="book-open"` - the glyph for a concept is one line to
+      change, and two screens cannot drift apart
+- [x] `lucide-angular` supports Angular 13-21 and this is 22, so the framework-agnostic core package
+      is used and the SVG is built with `createElementNS`. That also **removed a sanitizer bypass**
+      the hand-drawn set had needed
+- [x] Product mark drawn by hand, deliberately. A logo that is a stock icon in a rounded square is
+      the most recognisable signature of a prototype
+- [x] Nav hover loses the underline - an underline is a link affordance, and a nav item is a target.
+      Active state pairs a filled background with a left marker, so it survives both themes and
+      colour-blind vision
+- [x] Focus rings on `:focus-visible` only; `prefers-reduced-motion` respected throughout
+
+### The 429 nobody could explain  `[x]`
+- [x] "Too many requests" while browsing Knowledge was **not** the UI. The page loads documents once
+      in its constructor and once per upload; nothing polls
+- [x] Cause: every route under `/api/documents` shared one group with `RequireRateLimiting(Ai)`, and
+      the Ai policy is a **concurrency limiter of 2 with a queue of 4** - sized for model calls that
+      take tens of seconds. Listing documents, one indexed SELECT, queued behind the model
+- [x] Upload stays on the AI limiter (parsing and embedding really do occupy the model); the three
+      reads move to the ordinary API limiter
+- [x] Verified under load, with a control: with both AI permits held by real completions,
+      `/api/documents` returned 200 ten times out of ten while `/api/knowledge/search` - left on the
+      AI limiter deliberately - timed out waiting for a permit. Same load, opposite behaviour
+
+### Chat: honest progress, and streaming that is actually fast  `[x]`
+- [x] "Working..." was all the UI could say because **nothing ever published the events**.
+      `ActivityKind` had Guardrail and Retrieval members that no code emitted
+- [x] The input guardrail now publishes, so a turn arrives as guardrail -> model -> capability ->
+      model, and the client maps that to *Checking the request*, *Working out what to do*, *Looking
+      up order status*, and - on the first token - *Writing the answer*
+- [x] **Every stage is derived from a real event**, never from a timer walking through
+      plausible-sounding phrases. That is how this feature usually gets built and why users learn to
+      distrust it
+- [x] Capability names are translated for display: `get_order_status` reads as "Looking up order
+      status". Showing the raw identifier is the difference between a product and a debugger
+- [x] **The slowness was ours.** `onToken` called `patch()`, which maps the entire message array and
+      allocates a new object per token, then notifies - so every token re-rendered the whole thread,
+      at a cost proportional to conversation length. The chat got slower the more you used it
+- [x] The in-flight answer now lives in its own signal, and appends are coalesced to one per
+      animation frame. Nothing is dropped; the buffer is delayed by at most a frame, and is
+      committed in a `finally` so a cancelled or failed turn keeps what had already arrived
+- [x] **Measured, not asserted**: a 297-character answer streaming into a four-turn thread produced
+      45 DOM mutations in total - including the status indicator, activity trail and chips
+- [x] Stage progression observed live with real timings: capability at 11.7s, back to composing at
+      12.7s, then the answer
+
+### Workflows and Capabilities  `[x]`
+- [x] Status colour was a switch in the list and a different switch in the detail page, and they had
+      **already disagreed** - Cancelled grey in one, missing from the other. One shared map now, plus
+      a plain meaning per status, because "WaitingForApproval" does not tell a newcomer that nothing
+      has been changed yet
+- [x] Back navigation is a **real link**, not `history.back()`: middle-clickable, announced as its
+      destination, and correct for someone who arrived from a bookmark
+- [x] The run action row had three buttons of equal weight. Now one primary Start run with icon and
+      loading state, examples demoted beside it
+- [x] Risk stopped being a type name in a cell. "HighRiskWrite" is not a phrase anyone says, and four
+      similar-length words give the eye nothing to compare in the column where difference matters
+      most. Now a phrase, a colour and a four-segment severity bar - three redundant signals, so it
+      survives colour-blind vision
+- [x] Capabilities became cards: description, risk, permission, switch and role chips do not fit
+      columns without cells of wildly different heights
+- [x] Each row ends in the sentence that matters: *"Only Admin - and only if they already hold
+      order.write"*. Chips describe the controls; that line describes what they have done
+
+### Architecture  `[x]`
+- [x] The shell was deciding between "application" and "login form" in one template, so the component
+      every screen depends on also owned form validation and an auth error path. Sign-in is its own
+      lazy route behind a **functional guard**, with a **typed non-nullable reactive form**
+- [x] `pages/` is gone. Six screens became `features/<name>/`, each with its own components
+- [x] The 761-line chat component became a page, a status indicator, an activity trail, a stage
+      mapper and a stylesheet
+- [x] Shared UI kit where repetition was real and had already drifted: badge, empty state, page
+      header, back link, icon. Not a component per element
+- [x] `OnPush` on every new component, `input()`/`output()`/`viewChild()` signal APIs, `computed` for
+      derived state, `afterRenderEffect` for the scroll that has to follow the DOM
+- [x] Zoneless change detection, standalone components and lazy routes were already in place and were
+      kept
+- [x] Initial bundle **349kB to 317kB**, despite adding a theme system and an icon library
+
 ## Known gaps
 - The Azure profile is wired and its registration is tested, but no call has ever reached Azure.
   Only the Ollama path is runtime-verified end to end. See docs/azure.md.
 - No deployment stage, because there is no target.
-- The Workflow section is the placeholder the UI feedback asked for, plus a run list. Its detailed
-  requirements have not been given yet, so what is there is deliberately minimal rather than done.
+- The Workflow section has a launcher, a run list and a run detail view. Its detailed requirements
+  have still not been given, so it is polished rather than complete.
+- The frontend has no automated tests. Every UI claim in this file was verified by driving the real
+  browser - which is evidence, but not a regression net. A change could break a screen and nothing
+  would fail.
 - Reconciliation closes an abandoned run but cannot say when it stopped, only when that was
   noticed. The duration is suppressed rather than estimated. Recording a heartbeat per run would
   make it knowable; nothing needs it yet.

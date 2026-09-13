@@ -540,3 +540,18 @@ Independent of this project, these are the habits that did the work.
 | [deep-research.md](deep-research.md) | The web research feature in detail |
 | [azure.md](azure.md) | Running it on Microsoft Azure |
 | [ci.md](ci.md) | What the robot checks |
+
+---
+
+## Want this as a Word file?
+
+This page is the source. To get a formatted `.docx` from it:
+
+```bash
+pip install python-docx
+python scripts/docs/md-to-docx.py docs/how-this-was-built.md "How This Was Built.docx"
+```
+
+The same script converts any document in `docs/`. Only the Markdown is committed — a Word file in
+the repository would drift from the page it was made from, and the binary one wins arguments it
+should not.

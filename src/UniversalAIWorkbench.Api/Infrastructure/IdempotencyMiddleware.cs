@@ -57,14 +57,16 @@ public sealed class IdempotencyMiddleware
 
         var key = header.ToString();
 
-        if (string.IsNullOrWhiteSpace(key) || key.Length > MaxKeyLength)
+        if (!IsWellFormedKey(key))
         {
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
             await context.Response.WriteAsJsonAsync(new
             {
                 title = "Invalid idempotency key",
                 status = StatusCodes.Status400BadRequest,
-                detail = $"{HeaderName} must be between 1 and {MaxKeyLength} characters.",
+                detail =
+                    $"{HeaderName} must be 1 to {MaxKeyLength} characters of letters, digits, "
+                    + "'.', '-', '_' or ':'.",
                 code = "idempotency.invalid_key"
             });
 
@@ -133,6 +135,27 @@ public sealed class IdempotencyMiddleware
             context.Response.Body = originalBody;
         }
     }
+
+    /// <summary>
+    /// <summary>
+    /// Whether a client-supplied idempotency key is one this service will accept.
+    ///
+    /// An allow-list of characters, not only a length check, and the reason is what the key does
+    /// next: it is logged. A key containing a carriage return and a newline can write what looks
+    /// like a second log entry, of the reader's choosing - the reader here being whoever is
+    /// investigating an incident. Serilog's JSON formatter escapes it in the file sink, but the
+    /// console sink renders a template, and no log line should depend on which sink happens to be
+    /// configured for its integrity.
+    ///
+    /// Constraining the input is better than escaping it at the point of logging, because there is
+    /// one place that reads the header and an unbounded number of places a value might eventually
+    /// be written. An idempotency key is an opaque token - a UUID, a request id - so nothing
+    /// legitimate needs a character outside this set.
+    /// </summary>
+    private static bool IsWellFormedKey(string key) =>
+        key.Length is > 0 and <= MaxKeyLength
+        && key.All(character =>
+            char.IsAsciiLetterOrDigit(character) || character is '.' or '-' or '_' or ':');
 
     /// <summary>
     /// Includes the path so the same key used for two different operations does not collide, and

@@ -122,6 +122,10 @@ public sealed class LocalFileStorage : IDocumentStorage
             return Task.FromResult<Stream?>(null);
         }
 
+        // Ownership of this stream transfers to the caller, which is why it is not disposed here
+        // and must not be. Static analysis reports it as an undisposed local, and that is the
+        // limit of what the tool can see: the method's contract is to hand back an open stream,
+        // and disposing it would return something already closed.
         Stream stream = new FileStream(
             path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 81_920, useAsync: true);
 
@@ -137,6 +141,20 @@ public sealed class LocalFileStorage : IDocumentStorage
     /// </summary>
     private string ResolveWithinRoot(string relative)
     {
+        // Rejected before combining, not after.
+        //
+        // Path.Combine silently discards everything before a rooted argument, so combining a
+        // store root with "/etc/passwd" yields "/etc/passwd" and the root is gone. The
+        // containment check below does catch that - but only because it runs afterwards, which
+        // makes this method's safety depend on the order of two statements rather than on a
+        // stated precondition. A rooted path is never legitimate here, so it is refused where it
+        // arrives.
+        if (Path.IsPathRooted(relative))
+        {
+            throw new InvalidOperationException(
+                "A rooted path cannot be resolved inside the document store.");
+        }
+
         var combined = Path.GetFullPath(Path.Combine(_root, relative));
 
         // The separator on the root prevents a sibling directory whose name merely starts with

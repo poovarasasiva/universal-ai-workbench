@@ -56,7 +56,7 @@ public sealed class ChatService
         IList<AITool>? tools = null,
         Application.Activity.ActivityRecorder? activity = null)
     {
-        var prepared = Prepare(request);
+        var prepared = Prepare(request, activity);
         if (!prepared.IsSuccess)
         {
             return Result<ChatResult>.Failure(prepared.Error!);
@@ -138,7 +138,7 @@ public sealed class ChatService
         IList<AITool>? tools = null,
         Application.Activity.ActivityRecorder? activity = null)
     {
-        var prepared = Prepare(request);
+        var prepared = Prepare(request, activity);
         if (!prepared.IsSuccess)
         {
             yield return Result<string>.Failure(prepared.Error!);
@@ -185,14 +185,44 @@ public sealed class ChatService
         }
     }
 
-    private Result<(List<ChatMessage> Messages, ModelRole Role)> Prepare(ChatRequest request)
+    /// <param name="activity">
+    /// Optional. The input guardrail is published as an activity because it is a real step that
+    /// can real fail: a request refused here never reaches a model at all, and a progress display
+    /// that jumps straight from "sent" to "refused" makes that look like the model's verdict
+    /// rather than a check that ran before it.
+    /// </param>
+    private Result<(List<ChatMessage> Messages, ModelRole Role)> Prepare(
+        ChatRequest request,
+        Application.Activity.ActivityRecorder? activity = null)
     {
         var historyText = request.History.Select(turn => turn.Text).ToList();
+
+        var guardrailId = activity?.Start(
+            Application.Activity.ActivityKind.Guardrail, "Checking the request");
 
         var validation = _guardrail.Validate(request.Message, historyText);
         if (!validation.IsSuccess)
         {
+            if (guardrailId is not null)
+            {
+                activity!.Finish(
+                    guardrailId,
+                    Application.Activity.ActivityKind.Guardrail,
+                    Application.Activity.ActivityStatus.Denied,
+                    "Checking the request",
+                    validation.Error!.Code);
+            }
+
             return Result<(List<ChatMessage>, ModelRole)>.Failure(validation.Error!);
+        }
+
+        if (guardrailId is not null)
+        {
+            activity!.Finish(
+                guardrailId,
+                Application.Activity.ActivityKind.Guardrail,
+                Application.Activity.ActivityStatus.Succeeded,
+                "Checking the request");
         }
 
         if (!TryParseRole(request.ModelRole, out var role))

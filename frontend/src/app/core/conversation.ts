@@ -43,6 +43,16 @@ export class Conversation {
   readonly messages = signal<Message[]>([]);
   readonly busy = signal(false);
 
+  /**
+   * The answer currently being streamed, kept out of the thread so that appending a token does
+   * not rewrite the conversation. `streaming` is the id of the message it belongs to.
+   */
+  readonly streaming = signal<number | null>(null);
+  readonly streamingText = signal('');
+
+  private buffer = '';
+  private frame?: number;
+
   /** Seconds since the request started, so a slow local model shows progress rather than nothing. */
   readonly elapsed = signal(0);
   private timer?: ReturnType<typeof setInterval>;
@@ -85,6 +95,13 @@ export class Conversation {
     const assistant: Message = { id: this.nextId++, role: 'assistant', text: '', at: new Date(), live: [] };
 
     this.messages.update((messages) => [...messages, user, assistant]);
+
+    // The in-flight answer renders from its own small signal rather than from the thread. See
+    // appendToken.
+    this.streaming.set(assistant.id);
+    this.streamingText.set('');
+    this.buffer = '';
+
     this.startTimer();
 
     this.abort = new AbortController();
@@ -94,8 +111,7 @@ export class Conversation {
 
     try {
       await this.stream.send(trimmed, history, {
-        onToken: (token) =>
-          this.patch(assistant.id, (message) => (message.text += token)),
+        onToken: (token) => this.appendToken(token),
 
         onActivity: (item) =>
           this.patch(assistant.id, (message) => {
@@ -118,6 +134,11 @@ export class Conversation {
 
         onDone: (id) => (correlationId = id),
       }, this.abort.signal);
+
+      // Before the result is assembled below, which reads message.text. The finally block calls
+      // this too and it is idempotent - that call is the safety net for the cancelled and failed
+      // paths, which never reach here.
+      this.commitStreamedText(assistant.id);
 
       if (!failed) {
         const durationMs = Math.round(performance.now() - started);
@@ -145,6 +166,11 @@ export class Conversation {
         this.patch(assistant.id, (message) => (message.problem = toProblem(error)));
       }
     } finally {
+      // In finally, not on the success path: a cancelled answer keeps what had already streamed,
+      // and an answer that failed halfway keeps the part that arrived before it did. Committing
+      // only on success would silently discard both.
+      this.commitStreamedText(assistant.id);
+
       this.abort = undefined;
       this.stopTimer();
     }
@@ -176,6 +202,62 @@ export class Conversation {
       // the live panel; they simply do not get the durable record.
       this.patch(messageId, (message) => (message.activity = []));
     }
+  }
+
+  /**
+   * Appends one streamed token.
+   *
+   * This is the hot path of the whole application, and it used to rewrite the conversation on
+   * every token: patch() maps the entire message array and allocates a fresh object for the
+   * message being edited, then notifies. At a few hundred tokens per answer that is a few hundred
+   * full re-renders of the thread, each one proportional to how long the conversation already is
+   * - so the chat got measurably slower the more you used it, which is exactly the complaint.
+   *
+   * Two changes fix it. The in-flight text lives in its own signal, so appending touches one
+   * string instead of the thread. And updates are coalesced to one per animation frame: the model
+   * emits tokens faster than the screen can show them, so rendering each one individually is work
+   * nobody can see. Everything still arrives - the buffer is only ever delayed by a frame.
+   */
+  private appendToken(token: string): void {
+    this.buffer += token;
+
+    if (this.frame !== undefined) {
+      return;
+    }
+
+    this.frame = requestAnimationFrame(() => {
+      this.frame = undefined;
+      this.flushTokens();
+    });
+  }
+
+  /** Moves the streamed text into the thread, where it becomes part of the conversation. */
+  private commitStreamedText(messageId: number): void {
+    this.flushTokens();
+
+    const streamed = this.streamingText();
+
+    if (streamed.length > 0) {
+      this.patch(messageId, (message) => (message.text = streamed));
+    }
+
+    this.streaming.set(null);
+    this.streamingText.set('');
+  }
+
+  private flushTokens(): void {
+    if (this.frame !== undefined) {
+      cancelAnimationFrame(this.frame);
+      this.frame = undefined;
+    }
+
+    if (this.buffer.length === 0) {
+      return;
+    }
+
+    const pending = this.buffer;
+    this.buffer = '';
+    this.streamingText.update((text) => text + pending);
   }
 
   /** Replaces one message immutably, so the signal actually notifies. */

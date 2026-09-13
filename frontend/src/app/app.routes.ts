@@ -20,7 +20,7 @@ export const routes: Routes = [
     path: 'chat',
     title: 'Chat - AI Workbench',
     canActivate: [signedIn],
-    loadComponent: () => import('./pages/chat.page').then((m) => m.ChatPage),
+    loadComponent: () => import('./features/chat/chat.page').then((m) => m.ChatPage),
   },
   {
     path: 'knowledge',

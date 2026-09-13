@@ -32,6 +32,17 @@ public interface IDocumentStore
         Guid documentId, int version, int chunkCount, string embeddingVersion, CancellationToken cancellationToken);
 
     Task FailVersionAsync(Guid documentId, int version, string error, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Records where the original file was stored, once it is known.
+    ///
+    /// Separate from ingestion because the storage name is built from the document id and version,
+    /// and neither exists until a version has been created. Naming the file before that meant
+    /// guessing, and the guess was wrong: every upload was stored as "v1" regardless of which
+    /// version it actually became.
+    /// </summary>
+    Task SetStorageUriAsync(
+        Guid documentId, int version, string storageUri, CancellationToken cancellationToken);
 }
 
 /// <summary>

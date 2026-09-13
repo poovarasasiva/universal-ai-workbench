@@ -10,6 +10,8 @@
     </PackageReference>
     <PackageReference Include="MongoDB.Driver" />
     <PackageReference Include="Qdrant.Client" />
+    <PackageReference Include="PdfPig" />
+    <PackageReference Include="DocumentFormat.OpenXml" />
     <PackageReference Include="Microsoft.Extensions.Caching.StackExchangeRedis" />
   </ItemGroup>
 </Project>

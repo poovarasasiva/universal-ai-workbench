@@ -134,6 +134,23 @@ public sealed class DocumentStore : IDocumentStore
         await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task SetStorageUriAsync(
+        Guid documentId, int version, string storageUri, CancellationToken cancellationToken)
+    {
+        var entity = await _db.DocumentVersions
+            .FirstOrDefaultAsync(
+                record => record.DocumentId == documentId && record.Version == version, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (entity is null)
+        {
+            return;
+        }
+
+        entity.StorageUri = storageUri;
+        await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task FailVersionAsync(
         Guid documentId, int version, string error, CancellationToken cancellationToken)
     {

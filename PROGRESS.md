@@ -63,7 +63,7 @@ in response header and every log line, OpenAPI document served.
 - [x] Refusal path when nothing clears the threshold (the model is not called at all)
 - [x] Document versioning end to end, with supersession and duplicate detection
 - [x] Endpoints: /api/knowledge/index, /search, /ask
-- [ ] File upload and parsing (PDF/DOCX) - Phase 9
+- [x] File upload and parsing (PDF/DOCX) - Phase 9
 ## Phase 5 - Agents  `[x]`
 - [x] Five reusable agents (Orchestrator, Research, Data, Analysis, Validation), no more
 - [x] Agent Framework used only where a tool loop is genuinely needed; plain IChatClient elsewhere
@@ -95,7 +95,31 @@ in response header and every log line, OpenAPI document served.
 - [x] Tool namespacing so external tools cannot impersonate first-party capabilities
 - [x] External results fenced as untrusted data and size-capped
 ## Phase 8 - Deep research  `[ ]`
-## Phase 9 - Documents  `[ ]`
+## Phase 9 - Documents  `[x]`
+- [x] Five parsers behind one IDocumentParser port: txt, md, csv, json, pdf, docx
+- [x] Registry refuses at construction if two parsers claim one extension
+- [x] Magic-byte signature check before parsing; extension and content type are not evidence
+- [x] Separate upload (25MB) and extraction (2M char) ceilings, because zips expand
+- [x] DOCX ceiling checked inside the element loop, so a decompression bomb stops early
+- [x] PDF page cap; scanned PDFs reported as needing OCR, not indexed as empty
+- [x] CSV/JSON rendered as "column: value" / "path: value" so the text is retrievable
+- [x] Truncation surfaced in the response rather than buried
+- [x] SafeFileName: allow-list stem plus id and version prefix; storage confined to the root
+- [x] Parser exceptions logged, never returned
+- [x] IDocumentStorage port; LocalFileStorage adapter (Blob is Phase 15)
+- [x] Endpoints: POST /api/documents, GET /, GET /{id}/versions, GET /formats
+- [x] docs/documents.md
+- [x] Found and fixed: storage name was built before ingestion reported the version, so every
+      upload was filed as v1 and a second upload overwrote the first (ingest-then-store, plus
+      SetStorageUriAsync). Verified: v1 and v2 both present on disk under the real document id.
+- [x] Found and fixed: JSON values went through JsonElement.ToString, which reformats - a boolean
+      indexed as .NET's "True" and 1.50 as 1.5, forms the source document never used. GetRawText
+      instead. Caught by a unit test, not by inspection.
+- [x] 45 unit tests over the parsers and the security helpers; 158 total, all passing
+- [x] Runtime verified: txt/csv/json/pdf indexed; grounded answer cited an uploaded PDF; zip
+      renamed .pdf rejected (signature_mismatch); .sh rejected (unsupported_format); traversal
+      name landed inside the tenant root; duplicate re-upload made no new version; revised
+      content became v2 and retrieval cited v2
 ## Phase 10 - Human-in-the-loop  `[x]`
 - [x] Approvals bound to exact arguments by SHA-256 hash, not to intent or session
 - [x] Approval is a gate lookup, not a caller-set flag

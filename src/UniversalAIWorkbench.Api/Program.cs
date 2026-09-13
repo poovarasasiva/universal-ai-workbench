@@ -253,6 +253,7 @@ app.MapKnowledgeEndpoints();
 app.MapWorkflowEndpoints();
 app.MapApprovalEndpoints();
 app.MapAuditEndpoints();
+app.MapDocumentEndpoints();
 
 if (app.Configuration.GetValue<bool>($"{FeatureOptions.SectionName}:Mcp"))
 {

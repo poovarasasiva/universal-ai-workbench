@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using UniversalAIWorkbench.Application.Approvals;
 using UniversalAIWorkbench.Application.Audit;
+using UniversalAIWorkbench.Application.Documents;
 using UniversalAIWorkbench.Application.Capabilities;
 using UniversalAIWorkbench.Application.Capabilities.Business;
 using UniversalAIWorkbench.Application.Rag;
@@ -62,6 +63,15 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IDocumentStore, DocumentStore>();
         services.AddScoped<Retriever>();
         services.AddScoped<IngestionService>();
+
+        // ---- Documents ----
+        services.AddSingleton<IDocumentParser, Documents.PlainTextParser>();
+        services.AddSingleton<IDocumentParser, Documents.CsvParser>();
+        services.AddSingleton<IDocumentParser, Documents.JsonParser>();
+        services.AddSingleton<IDocumentParser, Documents.PdfParser>();
+        services.AddSingleton<IDocumentParser, Documents.DocxParser>();
+        services.AddSingleton<DocumentParserRegistry>();
+        services.AddSingleton<Documents.IDocumentStorage, Documents.LocalFileStorage>();
 
         services.AddScoped<CapabilityRegistry>();
         services.AddScoped<CapabilityAuthorizer>();

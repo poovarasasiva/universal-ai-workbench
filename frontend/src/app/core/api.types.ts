@@ -69,12 +69,7 @@ export interface Capability {
 }
 
 export type WorkflowStatus =
-  | 'Pending'
-  | 'Running'
-  | 'WaitingForApproval'
-  | 'Completed'
-  | 'Failed'
-  | 'Cancelled';
+  'Pending' | 'Running' | 'WaitingForApproval' | 'Completed' | 'Failed' | 'Cancelled';
 
 /** One observable step. Carries an actor and a summary, never model reasoning. */
 export interface WorkflowStep {

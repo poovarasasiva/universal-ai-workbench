@@ -4,7 +4,6 @@ import {
   ElementRef,
   afterRenderEffect,
   computed,
-  effect,
   inject,
   signal,
   viewChild,
@@ -151,8 +150,7 @@ import { stageFor } from './chat-stage';
                           <app-icon name="warning" [size]="14" />
                           <span>
                             Nothing was looked up. This answer came from the model itself rather
-                            than from your data &mdash; treat any specific fact in it as
-                            unverified.
+                            than from your data &mdash; treat any specific fact in it as unverified.
                           </span>
                         </div>
                       } @else {
@@ -182,10 +180,7 @@ import { stageFor } from './chat-stage';
                 }
 
                 @if (message.live.length > 0) {
-                  <app-activity-trail
-                    [items]="message.live"
-                    [running]="isStreaming(message)"
-                  />
+                  <app-activity-trail [items]="message.live" [running]="isStreaming(message)" />
                 }
               </div>
             </div>

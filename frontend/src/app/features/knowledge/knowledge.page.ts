@@ -2,11 +2,11 @@ import { Component, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
-import { WorkbenchApi } from '../core/workbench.api';
-import { DocumentSummary, GroundedAnswer, ProblemDetails } from '../core/api.types';
+import { WorkbenchApi } from '../../core/workbench.api';
+import { DocumentSummary, GroundedAnswer, ProblemDetails } from '../../core/api.types';
 import { DocumentUpload } from './document-upload';
-import { toProblem } from '../core/conversation';
-import { Session } from '../core/session';
+import { toProblem } from '../../core/conversation';
+import { Session } from '../../core/session';
 
 /**
  * Grounded question answering.
@@ -114,7 +114,11 @@ import { Session } from '../core/session';
 
           <div class="field">
             <label for="doc-content">Content</label>
-            <textarea id="doc-content" [(ngModel)]="documentContent" style="min-height:7rem"></textarea>
+            <textarea
+              id="doc-content"
+              [(ngModel)]="documentContent"
+              style="min-height:7rem"
+            ></textarea>
           </div>
 
           <button

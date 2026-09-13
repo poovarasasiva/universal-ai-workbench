@@ -37,9 +37,7 @@ export class Theme {
     // switching back to "system" is immediately correct rather than correct after the next change.
     const query = window.matchMedia?.('(prefers-color-scheme: dark)');
 
-    query?.addEventListener('change', (event) =>
-      this.system.set(event.matches ? 'dark' : 'light'),
-    );
+    query?.addEventListener('change', (event) => this.system.set(event.matches ? 'dark' : 'light'));
 
     effect(() => {
       const resolved = this.resolved();

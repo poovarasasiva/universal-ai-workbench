@@ -91,8 +91,20 @@ export class Conversation {
     // Captured before the user's turn is appended, so the model is not sent the question twice.
     const history = this.history();
 
-    const user: Message = { id: this.nextId++, role: 'user', text: trimmed, at: new Date(), live: [] };
-    const assistant: Message = { id: this.nextId++, role: 'assistant', text: '', at: new Date(), live: [] };
+    const user: Message = {
+      id: this.nextId++,
+      role: 'user',
+      text: trimmed,
+      at: new Date(),
+      live: [],
+    };
+    const assistant: Message = {
+      id: this.nextId++,
+      role: 'assistant',
+      text: '',
+      at: new Date(),
+      live: [],
+    };
 
     this.messages.update((messages) => [...messages, user, assistant]);
 
@@ -110,30 +122,35 @@ export class Conversation {
     const started = performance.now();
 
     try {
-      await this.stream.send(trimmed, history, {
-        onToken: (token) => this.appendToken(token),
+      await this.stream.send(
+        trimmed,
+        history,
+        {
+          onToken: (token) => this.appendToken(token),
 
-        onActivity: (item) =>
-          this.patch(assistant.id, (message) => {
-            // A finishing event replaces the opening one with the same id, so a row becomes its
-            // own result rather than the panel filling with pairs.
-            const existing = message.live.findIndex((entry) => entry.id === item.id);
+          onActivity: (item) =>
+            this.patch(assistant.id, (message) => {
+              // A finishing event replaces the opening one with the same id, so a row becomes its
+              // own result rather than the panel filling with pairs.
+              const existing = message.live.findIndex((entry) => entry.id === item.id);
 
-            message.live =
-              existing >= 0
-                ? message.live.map((entry, index) => (index === existing ? item : entry))
-                : [...message.live, item];
-          }),
+              message.live =
+                existing >= 0
+                  ? message.live.map((entry, index) => (index === existing ? item : entry))
+                  : [...message.live, item];
+            }),
 
-        onError: (code, detail) => {
-          failed = true;
-          this.patch(assistant.id, (message) => {
-            message.problem = { title: 'The assistant could not answer', detail, code };
-          });
+          onError: (code, detail) => {
+            failed = true;
+            this.patch(assistant.id, (message) => {
+              message.problem = { title: 'The assistant could not answer', detail, code };
+            });
+          },
+
+          onDone: (id) => (correlationId = id),
         },
-
-        onDone: (id) => (correlationId = id),
-      }, this.abort.signal);
+        this.abort.signal,
+      );
 
       // Before the result is assembled below, which reads message.text. The finally block calls
       // this too and it is idempotent - that call is the safety net for the cancelled and failed

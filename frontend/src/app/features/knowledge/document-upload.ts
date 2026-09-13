@@ -1,10 +1,10 @@
 import { Component, inject, output, signal } from '@angular/core';
 import { HttpEventType } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
-import { WorkbenchApi } from '../core/workbench.api';
-import { DocumentFormats, UploadResult } from '../core/api.types';
-import { toProblem } from '../core/conversation';
-import { IconComponent } from '../core/icons';
+import { WorkbenchApi } from '../../core/workbench.api';
+import { DocumentFormats, UploadResult } from '../../core/api.types';
+import { toProblem } from '../../core/conversation';
+import { IconComponent } from '../../core/ui/icon';
 
 /**
  * One file's journey, which is deliberately more than "uploading" and "done".
@@ -82,7 +82,7 @@ interface Upload {
       <div class="uploads">
         @for (upload of uploads(); track upload.id) {
           <div class="upload" [class]="upload.stage">
-            <span class="file-icon"><app-icon name="file" [size]="15" /></span>
+            <span class="file-icon"><app-icon name="document" [size]="15" /></span>
 
             <div class="detail">
               <div class="filename">
@@ -116,7 +116,9 @@ interface Upload {
                     }
                   </div>
                   @if (upload.result?.warning) {
-                    <div class="notice warn" style="margin:6px 0 0">{{ upload.result?.warning }}</div>
+                    <div class="notice warn" style="margin:6px 0 0">
+                      {{ upload.result?.warning }}
+                    </div>
                   }
                 }
                 @case ('failed') {
@@ -127,10 +129,18 @@ interface Upload {
 
             <span class="status">
               @switch (upload.stage) {
-                @case ('done') { <app-icon name="check" [size]="15" /> }
-                @case ('failed') { <app-icon name="cross" [size]="15" /> }
-                @case ('queued') { <app-icon name="clock" [size]="14" /> }
-                @default { <span class="spin"></span> }
+                @case ('done') {
+                  <app-icon name="check" [size]="15" />
+                }
+                @case ('failed') {
+                  <app-icon name="close" [size]="15" />
+                }
+                @case ('queued') {
+                  <app-icon name="pending" [size]="14" />
+                }
+                @default {
+                  <span class="spin"></span>
+                }
               }
             </span>
           </div>
@@ -153,7 +163,9 @@ interface Upload {
         border: 2px dashed var(--border);
         border-radius: 6px;
         cursor: pointer;
-        transition: border-color 0.12s ease, background-color 0.12s ease;
+        transition:
+          border-color 0.12s ease,
+          background-color 0.12s ease;
       }
 
       .dropzone:hover,
@@ -283,8 +295,12 @@ interface Upload {
       }
 
       @keyframes slide {
-        0% { transform: translateX(-100%); }
-        100% { transform: translateX(250%); }
+        0% {
+          transform: translateX(-100%);
+        }
+        100% {
+          transform: translateX(250%);
+        }
       }
 
       .status {
@@ -293,8 +309,12 @@ interface Upload {
         padding-top: 4px;
       }
 
-      .upload.done .status { color: var(--g400); }
-      .upload.failed .status { color: var(--r400); }
+      .upload.done .status {
+        color: var(--g400);
+      }
+      .upload.failed .status {
+        color: var(--r400);
+      }
 
       .spin {
         width: 12px;
@@ -306,12 +326,18 @@ interface Upload {
       }
 
       @keyframes spin {
-        to { transform: rotate(360deg); }
+        to {
+          transform: rotate(360deg);
+        }
       }
 
       @media (prefers-reduced-motion: reduce) {
-        .bar.indeterminate i { animation-duration: 3s; }
-        .spin { animation-duration: 2s; }
+        .bar.indeterminate i {
+          animation-duration: 3s;
+        }
+        .spin {
+          animation-duration: 2s;
+        }
       }
     `,
   ],

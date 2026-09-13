@@ -3,10 +3,10 @@ import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { WorkbenchApi } from '../core/workbench.api';
-import { PendingApproval, ProblemDetails } from '../core/api.types';
-import { toProblem } from '../core/conversation';
-import { Session } from '../core/session';
+import { WorkbenchApi } from '../../core/workbench.api';
+import { PendingApproval, ProblemDetails } from '../../core/api.types';
+import { toProblem } from '../../core/conversation';
+import { Session } from '../../core/session';
 
 /**
  * The approval queue.
@@ -25,15 +25,15 @@ import { Session } from '../core/session';
   template: `
     <h1>Approvals</h1>
     <p class="subtitle">
-      Destructive actions stop here. Nothing in this queue has happened yet &mdash; each one is
-      held until someone with the elevated grant decides.
+      Destructive actions stop here. Nothing in this queue has happened yet &mdash; each one is held
+      until someone with the elevated grant decides.
     </p>
 
     @if (!session.has('highrisk.execute')) {
       <div class="notice">
         Your role may request a high-risk action but not authorise one. Approving needs
-        <span class="mono">highrisk.execute</span>, which only Admin holds &mdash; someone who
-        could not perform an action should not be able to permit it.
+        <span class="mono">highrisk.execute</span>, which only Admin holds &mdash; someone who could
+        not perform an action should not be able to permit it.
       </div>
     } @else {
       @if (problem(); as failure) {

@@ -46,7 +46,7 @@ export class ChatStream {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${this.session.bearer() ?? ""}`,
+        Authorization: `Bearer ${this.session.bearer() ?? ''}`,
       },
       body: JSON.stringify({ message, history }),
       signal,

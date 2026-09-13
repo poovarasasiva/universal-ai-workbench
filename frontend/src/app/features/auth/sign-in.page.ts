@@ -47,8 +47,8 @@ const ROLES = [
         </div>
 
         <p class="lede">
-          Tokens come from the local development issuer. It runs the same authentication pipeline
-          an Entra ID deployment uses &mdash; only the issuer differs &mdash; and it is unavailable
+          Tokens come from the local development issuer. It runs the same authentication pipeline an
+          Entra ID deployment uses &mdash; only the issuer differs &mdash; and it is unavailable
           outside the Development environment.
         </p>
 

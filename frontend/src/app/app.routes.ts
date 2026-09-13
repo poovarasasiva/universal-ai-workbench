@@ -26,32 +26,33 @@ export const routes: Routes = [
     path: 'knowledge',
     title: 'Knowledge - AI Workbench',
     canActivate: [signedIn],
-    loadComponent: () => import('./pages/knowledge.page').then((m) => m.KnowledgePage),
+    loadComponent: () => import('./features/knowledge/knowledge.page').then((m) => m.KnowledgePage),
   },
   {
     path: 'workflows',
     title: 'Workflows - AI Workbench',
     canActivate: [signedIn],
-    loadComponent: () => import('./pages/workflows.page').then((m) => m.WorkflowsPage),
+    loadComponent: () => import('./features/workflows/workflows.page').then((m) => m.WorkflowsPage),
   },
   {
     path: 'workflows/:id',
     title: 'Workflow run - AI Workbench',
     canActivate: [signedIn],
     loadComponent: () =>
-      import('./pages/workflow-detail.page').then((m) => m.WorkflowDetailPage),
+      import('./features/workflows/workflow-detail.page').then((m) => m.WorkflowDetailPage),
   },
   {
     path: 'approvals',
     title: 'Approvals - AI Workbench',
     canActivate: [signedIn],
-    loadComponent: () => import('./pages/approvals.page').then((m) => m.ApprovalsPage),
+    loadComponent: () => import('./features/approvals/approvals.page').then((m) => m.ApprovalsPage),
   },
   {
     path: 'capabilities',
     title: 'Capabilities - AI Workbench',
     canActivate: [signedIn],
-    loadComponent: () => import('./pages/capabilities.page').then((m) => m.CapabilitiesPage),
+    loadComponent: () =>
+      import('./features/capabilities/capabilities.page').then((m) => m.CapabilitiesPage),
   },
   { path: '**', redirectTo: 'chat' },
 ];

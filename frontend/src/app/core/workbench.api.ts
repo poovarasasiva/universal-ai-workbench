@@ -6,6 +6,7 @@ import {
   AuditEntry,
   Capability,
   ChatResult,
+  ChatTurn,
   GroundedAnswer,
   PendingApproval,
   StartedWorkflow,
@@ -24,8 +25,15 @@ export class WorkbenchApi {
 
   // ---- Chat ----------------------------------------------------------------
 
-  chat(message: string): Observable<ChatResult> {
-    return this.http.post<ChatResult>(`${API_BASE}/api/chat`, { message });
+  /**
+   * Sends a message with the turns that preceded it.
+   *
+   * History is passed on every call rather than held server-side, which keeps the API stateless -
+   * any instance can serve any turn, and there is no conversation to expire or clean up. The
+   * caller is responsible for bounding it; see Conversation.history().
+   */
+  chat(message: string, history: ChatTurn[] = []): Observable<ChatResult> {
+    return this.http.post<ChatResult>(`${API_BASE}/api/chat`, { message, history });
   }
 
   // ---- Knowledge -----------------------------------------------------------

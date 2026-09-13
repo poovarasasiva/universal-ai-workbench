@@ -3,7 +3,7 @@ import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { WorkbenchApi } from '../core/workbench.api';
 import { AuditEntry, ProblemDetails, WorkflowRun } from '../core/api.types';
-import { toProblem } from './chat.page';
+import { toProblem } from '../core/conversation';
 
 /**
  * One workflow run.

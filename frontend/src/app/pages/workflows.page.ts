@@ -4,7 +4,7 @@ import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { WorkbenchApi } from '../core/workbench.api';
 import { ProblemDetails, StartedWorkflow } from '../core/api.types';
-import { toProblem } from './chat.page';
+import { toProblem } from '../core/conversation';
 
 /**
  * Starting a workflow.

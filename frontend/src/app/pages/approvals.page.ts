@@ -5,7 +5,7 @@ import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { WorkbenchApi } from '../core/workbench.api';
 import { PendingApproval, ProblemDetails } from '../core/api.types';
-import { toProblem } from './chat.page';
+import { toProblem } from '../core/conversation';
 import { Session } from '../core/session';
 
 /**

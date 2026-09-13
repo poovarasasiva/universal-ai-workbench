@@ -19,6 +19,18 @@ export interface DevToken {
   permissions: string[];
 }
 
+/**
+ * One prior turn, sent back with the next message so the assistant has context.
+ *
+ * Only "user" and "assistant" are meaningful. A "system" turn is constructed server-side and
+ * never accepted from a client, so the rules of the assistant cannot be redefined by whoever is
+ * typing into it.
+ */
+export interface ChatTurn {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
 export interface ChatResult {
   answer: string;
   correlationId: string;

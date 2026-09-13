@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { WorkbenchApi } from '../core/workbench.api';
 import { GroundedAnswer, ProblemDetails } from '../core/api.types';
-import { toProblem } from './chat.page';
+import { toProblem } from '../core/conversation';
 import { Session } from '../core/session';
 
 /**

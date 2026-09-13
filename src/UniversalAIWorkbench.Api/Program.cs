@@ -136,6 +136,21 @@ else
     builder.Services.AddDistributedMemoryCache();
 }
 
+// ---- Front-end origin ------------------------------------------------------
+// CORS is registered only in Development, for the Angular dev server. In production the UI is
+// served from the same origin as the API, so no cross-origin policy is needed - and a permissive
+// policy that exists only because it was convenient locally is how one ends up shipped.
+if (builder.Environment.IsDevelopment())
+{
+    builder.Services.AddCors(cors => cors.AddPolicy(
+        "frontend",
+        policy => policy
+            .WithOrigins("http://localhost:4200")
+            .AllowAnyHeader()
+            .AllowAnyMethod()
+            .WithExposedHeaders("X-Correlation-Id", "Idempotency-Replayed", "Retry-After")));
+}
+
 // ---- API surface ---------------------------------------------------------
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
@@ -181,6 +196,11 @@ if (app.Environment.IsDevelopment())
 
 app.UseSerilogRequestLogging();
 app.UseMiddleware<CorrelationIdMiddleware>();
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseCors("frontend");
+}
 
 // Idempotency runs BEFORE rate limiting, deliberately.
 //

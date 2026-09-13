@@ -1,0 +1,131 @@
+/**
+ * Contracts mirrored from the API.
+ *
+ * Hand-written rather than generated from OpenAPI. The surface is small, and a generator would
+ * add a build step and a code-generation dependency to save a few dozen lines - the kind of
+ * machinery that costs more than it returns at this size. If the surface grows, generate them.
+ *
+ * These deliberately mirror the response contract, which carries evidence and execution metadata
+ * and never the model's reasoning.
+ */
+
+export interface DevToken {
+  accessToken: string;
+  tokenType: string;
+  expiresInSeconds: number;
+  tenantId: string;
+  userId: string;
+  roles: string[];
+  permissions: string[];
+}
+
+export interface ChatResult {
+  answer: string;
+  correlationId: string;
+  modelId: string;
+  warnings: string[];
+  inputTokens: number | null;
+  outputTokens: number | null;
+  durationMs: number;
+}
+
+export interface Citation {
+  index: number;
+  documentName: string;
+  documentVersion: number;
+  documentId: string;
+  sourceUri: string | null;
+  excerpt: string;
+}
+
+export interface GroundedAnswer {
+  answer: string;
+  citations: Citation[];
+  correlationId: string;
+  durationMs: number;
+  /** False when nothing cleared the relevance threshold, which is a valid answer in itself. */
+  grounded: boolean;
+  warnings: string[];
+}
+
+export interface Capability {
+  name: string;
+  description: string;
+  risk: 'Read' | 'LowRiskWrite' | 'HighRiskWrite' | 'Critical';
+  isWrite: boolean;
+  requiresApproval: boolean;
+}
+
+export type WorkflowStatus =
+  | 'Pending'
+  | 'Running'
+  | 'WaitingForApproval'
+  | 'Completed'
+  | 'Failed'
+  | 'Cancelled';
+
+/** One observable step. Carries an actor and a summary, never model reasoning. */
+export interface WorkflowStep {
+  sequence: number;
+  actor: string;
+  name: string;
+  status: string;
+  summary: string | null;
+  durationMs: number;
+}
+
+export interface WorkflowRun {
+  workflowId: string;
+  workflow: string;
+  status: WorkflowStatus;
+  correlationId: string;
+  startedAt: string | null;
+  completedAt: string | null;
+  stepCount: number;
+  currentStep: string | null;
+  steps: WorkflowStep[];
+  result: string | null;
+  error: string | null;
+}
+
+export interface StartedWorkflow {
+  workflowId: string;
+  workflow: string;
+  status: WorkflowStatus;
+  correlationId: string;
+}
+
+export interface PendingApproval {
+  approvalId: string;
+  workflowExecutionId: string;
+  capabilityName: string;
+  risk: string;
+  /** The exact arguments that will execute - not a summary of them. */
+  arguments: string;
+  /** The model's stated reason. An unverified claim, shown as such. */
+  rationale: string;
+  expectedEffect: string;
+  requestedBy: string;
+  requestedAt: string;
+  expiresAt: string;
+}
+
+export interface AuditEntry {
+  correlationId: string;
+  userId: string;
+  action: string;
+  tool: string | null;
+  risk: string;
+  result: string;
+  reasonCode: string | null;
+  timestampUtc: string;
+}
+
+/** RFC 7807, as returned by the API. Carries a safe code, never internal detail. */
+export interface ProblemDetails {
+  title?: string;
+  status?: number;
+  detail?: string;
+  code?: string;
+  correlationId?: string;
+}

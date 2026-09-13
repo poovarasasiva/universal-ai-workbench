@@ -339,3 +339,25 @@ The most important known weakness is that the model sometimes answers **without 
 all** - a fluent answer with no tool call is indistinguishable from a real one to a reader. That
 is why the calendar-window regression is guarded in the contract tier as well: a guarantee that
 matters should not depend on a model choosing to invoke something.
+
+## Frontend  `[x]`
+- [x] Angular 22, standalone components, signals; no state library, no component framework
+- [x] Real JWT auth through the same pipeline as the API, with tenant/user/role switching
+- [x] Chat, Knowledge, Workflows, Workflow detail, Approvals, Capabilities
+- [x] Chat shows which capabilities ran, read from the audit trail by correlation id
+- [x] Approvals show the exact arguments that will execute, not a summary
+- [x] Workflow detail polls a run and shows the step timeline; never model reasoning
+- [x] Dev-server proxy; CORS registered in Development only
+- [x] Verified in a browser end to end
+
+### Verified in Chrome
+- Signed in as `alice@acme` (Admin, 12 permissions).
+- Asked "What is the status of order ORD-1001?" -> correct answer from real data, and the
+  **What ran** panel showed `get_order_status | Read | succeeded` from the audit trail.
+- Capabilities page as Admin: 6 available, 12 permissions.
+- Signed in again as Analyst: 9 permissions, and `/approvals` refuses with the explanation that
+  approving needs `highrisk.execute`, which only Admin holds.
+
+Note: the Angular CLI scaffold adds a vitest/jsdom/canvas stack that trips a known npm
+peer-resolution bug (`Cannot read properties of null (reading 'edgesOut')`). It was removed
+rather than worked around - the behaviour worth testing lives behind the API.

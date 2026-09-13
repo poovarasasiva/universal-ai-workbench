@@ -56,8 +56,19 @@ public sealed class SearchIncidentsArguments
     public string? Component { get; set; }
 
     /// <summary>
-    /// How far back to look. Clamped server side: an unbounded lookback over a large incident
-    /// table is an easy way to turn one tool call into an expensive scan.
+    /// How far back to look, in **calendar days**, counted from the start of today.
+    ///
+    /// Calendar days rather than rolling hours, because that is what the word means to the person
+    /// asking. This was originally a rolling 24-hour window, and it silently lost answers: a user
+    /// asking about "yesterday" produced <c>withinDays: 1</c>, while the incident had happened 33
+    /// hours earlier - yesterday by the calendar, outside the window by the clock. The search
+    /// returned nothing and the investigation concluded there had been no incident.
+    ///
+    /// A filter whose meaning differs from the word that produced it will keep costing answers,
+    /// and the failure looks like an absence of data rather than a bug.
+    ///
+    /// Clamped server side regardless: an unbounded lookback over a large table is an easy way to
+    /// turn one tool call into an expensive scan.
     /// </summary>
     [Range(1, 365)]
     public int WithinDays { get; set; } = 30;
@@ -106,7 +117,7 @@ public sealed class SearchIncidents : Capability<SearchIncidentsArguments>
                 },
                 "withinDays": {
                   "type": "integer",
-                  "description": "How many days back to search (1-365). Defaults to 30.",
+                  "description": "How many whole calendar days back to search, counted from the start of today, so 1 covers yesterday and today. Defaults to 30. Prefer a generous value: a missed incident changes the conclusion, an extra one does not.",
                   "minimum": 1,
                   "maximum": 365
                 },
@@ -127,7 +138,18 @@ public sealed class SearchIncidents : Capability<SearchIncidentsArguments>
     {
         var limit = Math.Clamp(arguments.Limit, 1, MaxLimit);
         var withinDays = Math.Clamp(arguments.WithinDays, 1, MaxLookbackDays);
-        var since = DateTimeOffset.UtcNow.AddDays(-withinDays);
+
+        // Counted back in whole calendar days from the start of today, so withinDays: 1 covers all
+        // of yesterday and today - which is what someone asking about "yesterday" means.
+        //
+        // A rolling 24-hour window loses real answers: an incident 33 hours old is yesterday by
+        // the calendar but outside the window by the clock, so the search returns nothing and the
+        // caller concludes there was no incident. That failure is invisible, because it looks like
+        // an absence of data rather than a filter that did not mean what the asker meant.
+        //
+        // Erring generous is deliberate. An extra incident in the results is noise the reader
+        // discards; a missing one silently changes the conclusion.
+        var since = new DateTimeOffset(DateTime.UtcNow.Date, TimeSpan.Zero).AddDays(-withinDays);
 
         var incidents = await _store
             .SearchAsync(
@@ -145,8 +167,8 @@ public sealed class SearchIncidents : Capability<SearchIncidentsArguments>
         return new CapabilityOutput(
             incidents,
             incidents.Count == 0
-                ? $"No incidents found in the last {withinDays} day(s)."
-                : $"Found {incidents.Count} incident(s) in the last {withinDays} day(s).");
+                ? $"No incidents found since {since:yyyy-MM-dd} ({withinDays} calendar day(s) back)."
+                : $"Found {incidents.Count} incident(s) since {since:yyyy-MM-dd}.");
     }
 
     private static string? NullIfBlank(string? value) =>

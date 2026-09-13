@@ -80,7 +80,8 @@ in response header and every log line, OpenAPI document served.
 - [x] Durable state: WorkflowExecution + WorkflowStep persisted at each transition
 - [x] 202 + poll execution model over a bounded background queue with capped concurrency
 - [x] Workflows: general-assistant, knowledge-rag, order-status
-- [~] incident-investigation: steps verified individually; full run not yet completed on this hardware
+- [x] incident-investigation: full multi-agent run completed (DataAgent 35s, AnalysisAgent 56s,
+      ValidationAgent 22s) after switching the local profile to qwen2.5:1.5b
 - [x] Endpoints: POST /api/workflows, GET /{id}, POST /{id}/cancel, GET /api/capabilities
 - [x] Approval suspend/resume wiring (durable, survives process restart)
 ## Phase 7 - MCP  `[x]`
@@ -268,3 +269,32 @@ is also configured with `OLLAMA_NUM_PARALLEL=1` and an explicit `OLLAMA_MAX_LOAD
 since two co-resident models is what turned a 190s workflow step into a 737s one earlier.
 
 This should unblock the incident-investigation workflow, which is still marked `[~]`.
+
+### Two defects found by running the investigation end to end
+
+**1. The lookback window did not mean what the word meant.**
+The question was "why did Acme get authentication failures *yesterday*". The model passed
+`withinDays: 1`, which was a rolling 24-hour window; the incident was 33 hours old - yesterday by
+the calendar, outside the window by the clock. `search_incidents` returned nothing and the
+investigation concluded there had been no incident.
+
+That is the worst shape of bug: a confident, well-formed, wrong answer that looks exactly like an
+absence of data. The tool was working; its filter simply did not mean what the asker meant.
+
+`withinDays` is now whole calendar days counted from the start of today, and errs generous - an
+extra incident is noise a reader discards, a missing one silently changes the conclusion.
+Verified with an incident 28 hours old: excluded by the old rolling window, found by the new one.
+
+**2. Polling a workflow burned the budget for starting one.**
+Status reads shared the token bucket with `POST /api/workflows`. But the API returns 202 and
+*requires* the client to poll, so a well-behaved client was throttled out of observing the run it
+had just started - the limit punished the behaviour the design forces on its callers. Status and
+cancel now use the cheap policy; only starting a run draws on the expensive one. Cancellation
+especially: throttling someone out of stopping a runaway run is the opposite of the point.
+Verified with 12 consecutive polls, all 200, against a dev burst limit of 3.
+
+### Answer quality at 1.5B
+The run completed and the pipeline behaved correctly throughout, but the analysis padded its
+evidence with irrelevant policy quotes, and the ValidationAgent caught it - the step summary
+records "Unsupported claims found" and the reported confidence was capped accordingly. The
+platform noticing its own weak output is the design working; the weak output itself is the model.

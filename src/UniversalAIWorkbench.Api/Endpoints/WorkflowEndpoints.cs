@@ -25,22 +25,31 @@ public static class WorkflowEndpoints
 {
     public static IEndpointRouteBuilder MapWorkflowEndpoints(this IEndpointRouteBuilder routes)
     {
-        var group = routes.MapGroup("/api/workflows")
-            .WithTags("Workflows")
-            // The most expensive operation the platform offers: a small burst, replenished slowly.
-            .RequireRateLimiting(RateLimiting.Workflows);
+        var group = routes.MapGroup("/api/workflows").WithTags("Workflows");
 
+        // Only STARTING a run draws on the expensive budget. Status reads and cancellation use the
+        // cheap policy, because they cost a database round trip rather than a multi-agent run.
+        //
+        // Sharing one bucket across all three was a real defect: this API returns 202 and requires
+        // the client to poll, so charging each poll from the start-a-workflow budget throttles a
+        // client out of observing the very run it just started. A limit must not punish the
+        // behaviour the API design forces on its callers.
         group.MapPost("/", StartAsync)
             .WithName("StartWorkflow")
-            .WithSummary("Starts a workflow. Returns 202 with an id to poll.");
+            .WithSummary("Starts a workflow. Returns 202 with an id to poll.")
+            .RequireRateLimiting(RateLimiting.Workflows);
 
         group.MapGet("/{id:guid}", GetAsync)
             .WithName("GetWorkflow")
-            .WithSummary("Returns the status and safe execution metadata for a run.");
+            .WithSummary("Returns the status and safe execution metadata for a run.")
+            .RequireRateLimiting(RateLimiting.Api);
 
         group.MapPost("/{id:guid}/cancel", CancelAsync)
             .WithName("CancelWorkflow")
-            .WithSummary("Requests cancellation of a running workflow.");
+            .WithSummary("Requests cancellation of a running workflow.")
+            // Cancellation must stay reachable. Throttling a caller out of stopping a runaway run
+            // is the opposite of what a limit is for.
+            .RequireRateLimiting(RateLimiting.Api);
 
         routes.MapGet("/api/capabilities", GetCapabilities)
             .WithTags("Capabilities")

@@ -138,7 +138,15 @@ in response header and every log line, OpenAPI document served.
 - [x] Audit query endpoint so tool calls are verified from the system record, not from prose
 - [x] Development fixture endpoints so cases own the state they depend on
 ## Phase 15 - Cloud profile  `[~]` (Azure OpenAI / OpenAI adapters wired; untested against real endpoints)
-## Phase 16 - Production hardening  `[ ]`
+## Phase 16 - CI and production hardening  `[~]`
+- [x] GitHub Actions: build + 113 unit tests + dataset hygiene (needs no infrastructure)
+- [x] Capability contract evals in CI against a real API, PostgreSQL only, no model needed
+- [x] Frontend production build
+- [x] Dependency audit: NuGet and npm, transitive included, fails on high or critical
+- [x] Production Dockerfile, non-root, liveness healthcheck; built and smoke-tested every run
+- [x] Container smoke test asserts the Production posture, not merely that it starts
+- [ ] Deployment stage (no target to deploy to)
+- [ ] SBOM and SAST beyond warnings-as-errors
 
 ## Known gaps
 - Azure OpenAI and OpenAI provider paths compile and are wired, but have not been executed
@@ -361,3 +369,27 @@ matters should not depend on a model choosing to invoke something.
 Note: the Angular CLI scaffold adds a vitest/jsdom/canvas stack that trips a known npm
 peer-resolution bug (`Cannot read properties of null (reading 'edgesOut')`). It was removed
 rather than worked around - the behaviour worth testing lives behind the API.
+
+### Phase 16 verification
+Built and ran the production image locally:
+
+| Check | Result |
+|---|---|
+| `/health/live` with the database unreachable | 200 |
+| `/health/ready` with the database unreachable | 503 |
+| `/api/dev/token` in Production | 401 (not mapped) |
+| Unauthenticated `/api/capabilities` | 401 |
+| API docs in Production | 401 |
+| Process user | `uid=1654(app)`, non-root |
+
+Dependency audit is clean in both ecosystems. `xunit` 2.x reports as Legacy in favour of v3,
+which the workflow lists without failing the build.
+
+Found while doing this: the runtime base image cached locally was an 11-month-old release
+candidate, so the first image built but exited with "You must install or update .NET to run this
+application". The workflow builds with `--pull` semantics on a clean runner, but it is the kind of
+failure that only appears on a machine with history.
+
+Also changed: the capability contract evals now check `/health/live` rather than `/health/ready`.
+Readiness gates on the model runtime, and gating a model-free suite on a model would have forced
+a multi-gigabyte download in CI for a dependency those tests never touch.

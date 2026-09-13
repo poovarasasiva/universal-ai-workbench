@@ -37,7 +37,13 @@ public sealed class CapabilityContractEvals : IAsyncLifetime
 
         try
         {
-            using var health = await _http.GetAsync("/health/ready");
+            // Liveness, not readiness, and deliberately so. Readiness gates on the model runtime,
+            // but this tier calls no model - gating it on one would make a model-free suite
+            // unrunnable in CI without a multi-gigabyte download, for a dependency it never uses.
+            //
+            // What these tests actually need is the API process and its database, and the token
+            // request below proves both: it will not succeed if the API is not serving.
+            using var health = await _http.GetAsync("/health/live");
             _available = health.IsSuccessStatusCode;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)

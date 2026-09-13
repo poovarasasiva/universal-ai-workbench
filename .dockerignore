@@ -1,0 +1,23 @@
+# Build output and local state. Excluding these keeps the build context small, which matters
+# because Docker uploads the whole context before the first instruction runs.
+**/bin/
+**/obj/
+**/node_modules/
+**/dist/
+**/.angular/
+**/logs/
+artifacts/
+
+# Never ship secrets or local configuration into an image layer.
+.env
+**/appsettings.Local.json
+**/secrets.json
+*.user
+
+.git/
+.github/
+.vs/
+.idea/
+tests/
+frontend/
+docs/

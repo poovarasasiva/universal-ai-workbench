@@ -79,6 +79,44 @@ public interface IOrderReadStore
 
     Task<IReadOnlyList<OrderStatusView>> FindByCustomerAsync(
         string tenantId, string customerCode, int limit, CancellationToken cancellationToken);
+
+    /// <param name="fulfilment">Which orders to return. See <see cref="FulfilmentFilter"/>.</param>
+    Task<IReadOnlyList<OrderStatusView>> SearchAsync(
+        string tenantId,
+        FulfilmentFilter fulfilment,
+        string? customerCode,
+        int limit,
+        CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Which orders a search should return, expressed as the question a person actually asks.
+///
+/// Deliberately not a raw status list. Asked for "orders not yet delivered", a model given a
+/// status enum has to work out for itself that Delivered is excluded, that Cancelled is not
+/// outstanding either, and that Pending, Confirmed, Processing and Shipped all qualify. It got
+/// that wrong: with no way to filter at all it probed order codes it had seen and reported both a
+/// shipped order and a delivered one.
+///
+/// Naming the intent instead of the states puts the definition in one place, in SQL, where it is
+/// enforced rather than inferred.
+/// </summary>
+public enum FulfilmentFilter
+{
+    /// <summary>Every order, whatever its state.</summary>
+    All = 0,
+
+    /// <summary>
+    /// Placed and not yet delivered, and not cancelled or failed - the orders somebody is still
+    /// waiting for. Pending, Confirmed, Processing, Shipped.
+    /// </summary>
+    Outstanding = 1,
+
+    /// <summary>Delivered, and therefore finished.</summary>
+    Delivered = 2,
+
+    /// <summary>Cancelled or failed: closed without being delivered.</summary>
+    Cancelled = 3,
 }
 
 public sealed class GetOrderStatusArguments
@@ -211,5 +249,143 @@ public sealed class GetCustomerOrders : Capability<GetCustomerOrdersArguments>
         return new CapabilityOutput(
             orders,
             $"Found {orders.Count} order(s) for customer {arguments.CustomerCode}.");
+    }
+}
+
+public sealed class SearchOrdersArguments
+{
+    /// <summary>
+    /// Which orders to return: outstanding, delivered, cancelled, or all.
+    ///
+    /// A string rather than the enum so an unrecognised value can be rejected with a message the
+    /// model can act on, instead of binding silently to whatever happens to be zero.
+    /// </summary>
+    [StringLength(32)]
+    public string Fulfilment { get; set; } = "outstanding";
+
+    /// <summary>Optional. Narrows the search to one customer.</summary>
+    [StringLength(64)]
+    [RegularExpression(@"^[A-Za-z0-9\-_]*$")]
+    public string? CustomerCode { get; set; }
+
+    /// <summary>Hard-capped server side; a model asking for more is clamped, not trusted.</summary>
+    [Range(1, 50)]
+    public int Limit { get; set; } = 25;
+}
+
+/// <summary>
+/// Finds orders by how far through fulfilment they are.
+///
+/// This exists because of a wrong answer. Asked to "list the orders which are not yet delivered",
+/// the assistant returned a shipped order and a delivered one - because no capability could filter
+/// by status at all. The only list tool needed a customer code, so the model fell back to probing
+/// order codes it had seen and describing whatever came back.
+///
+/// The fix is not a better prompt. The filter belongs in the query, where it is enforced, rather
+/// than in the model, where it is hoped for. A tool that returns the wrong rows and trusts the
+/// model to drop some of them is not a filter.
+/// </summary>
+public sealed class SearchOrders : Capability<SearchOrdersArguments>
+{
+    private const int MaxLimit = 50;
+
+    private readonly IOrderReadStore _store;
+
+    public SearchOrders(IOrderReadStore store) => _store = store;
+
+    public override CapabilityDescriptor Descriptor { get; } = new()
+    {
+        Name = "search_orders",
+        Description =
+            "Lists orders filtered by how far through fulfilment they are. Use this for questions "
+            + "about groups of orders - \"which orders have not been delivered yet\", \"show "
+            + "delivered orders\", \"what is outstanding for CUST-1001\". Set fulfilment to "
+            + "'outstanding' for orders still awaiting delivery, 'delivered' for completed ones, "
+            + "'cancelled' for those closed without delivery, or 'all'. The filtering is applied by "
+            + "the database, so every order returned already matches the filter and none needs to "
+            + "be excluded afterwards. Use get_order_status instead when a single order code is "
+            + "known.",
+        Risk = RiskLevel.Read,
+        RequiredPermission = Permissions.OrderRead,
+        ExposeViaMcp = true,
+        Timeout = TimeSpan.FromSeconds(15),
+        InputSchema = JsonSerializer.Deserialize<JsonElement>(
+            """
+            {
+              "type": "object",
+              "properties": {
+                "fulfilment": {
+                  "type": "string",
+                  "enum": ["outstanding", "delivered", "cancelled", "all"],
+                  "description": "Which orders to return. 'outstanding' means placed but not yet delivered, and not cancelled. Defaults to 'outstanding'."
+                },
+                "customerCode": {
+                  "type": "string",
+                  "description": "Optional. Restricts the search to one customer, for example CUST-1001."
+                },
+                "limit": {
+                  "type": "integer",
+                  "description": "Maximum orders to return (1-50). Defaults to 25.",
+                  "minimum": 1,
+                  "maximum": 50
+                }
+              },
+              "additionalProperties": false
+            }
+            """)
+    };
+
+    protected override async Task<Result<CapabilityOutput>> HandleAsync(
+        SearchOrdersArguments arguments, CallerContext caller, CancellationToken cancellationToken)
+    {
+        if (!TryParseFulfilment(arguments.Fulfilment, out var fulfilment))
+        {
+            // Named values rather than a generic validation failure: the model can correct itself
+            // from this, and cannot from "invalid argument".
+            return Result<CapabilityOutput>.Failure(Error.Validation(
+                "order.unknown_fulfilment",
+                $"'{arguments.Fulfilment}' is not a fulfilment filter. Use one of: outstanding, "
+                + "delivered, cancelled, all."));
+        }
+
+        var limit = Math.Clamp(arguments.Limit, 1, MaxLimit);
+
+        var orders = await _store
+            .SearchAsync(caller.TenantId, fulfilment, arguments.CustomerCode, limit, cancellationToken)
+            .ConfigureAwait(false);
+
+        // The summary states the filter that was applied, so the answer can say what was asked for
+        // rather than describing the rows as though they were everything.
+        var described = fulfilment switch
+        {
+            FulfilmentFilter.Outstanding => "not yet delivered",
+            FulfilmentFilter.Delivered => "delivered",
+            FulfilmentFilter.Cancelled => "cancelled or failed",
+            _ => "in any state",
+        };
+
+        var forCustomer = string.IsNullOrWhiteSpace(arguments.CustomerCode)
+            ? string.Empty
+            : $" for customer {arguments.CustomerCode}";
+
+        return new CapabilityOutput(
+            orders,
+            orders.Count == 0
+                ? $"No orders{forCustomer} are {described}."
+                : $"Found {orders.Count} order(s){forCustomer} {described}.");
+    }
+
+    private static bool TryParseFulfilment(string? value, out FulfilmentFilter fulfilment)
+    {
+        // Empty means the default, because a model omitting an optional argument is normal and
+        // should not be an error.
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            fulfilment = FulfilmentFilter.Outstanding;
+            return true;
+        }
+
+        return Enum.TryParse(value, ignoreCase: true, out fulfilment)
+               && Enum.IsDefined(fulfilment);
     }
 }

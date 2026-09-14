@@ -72,6 +72,83 @@ public sealed class CapabilityContractEvals : IAsyncLifetime
     }
 
     /// <summary>
+    /// REGRESSION. "Orders not yet delivered" must not include a delivered order.
+    ///
+    /// The original failure: asked to list undelivered orders, the assistant returned ORD-1002
+    /// (Shipped) and ORD-1001 (Delivered). There was no capability that could filter orders by
+    /// status at all - the only list tool needed a customer code - so the model probed order codes
+    /// it had seen and described whatever came back, including one that contradicted the question.
+    ///
+    /// The filter now lives in SQL. This asserts the contract that makes that true: the tool
+    /// returns only rows matching the filter, so nothing has to be excluded afterwards.
+    /// </summary>
+    [SkippableFact]
+    public async Task SearchOrders_Outstanding_ExcludesDeliveredAndCancelledOrders()
+    {
+        Skip.IfNot(_available, "The workbench is not running.");
+
+        var result = await CallToolAsync("search_orders", new { fulfilment = "outstanding" });
+
+        // Shipped and Processing are outstanding: somebody is still waiting for them.
+        result.Should().Contain("ORD-1002", because: "a shipped order has not been delivered");
+        result.Should().Contain("ORD-1003", because: "an order still processing has not been delivered");
+
+        // The three that must not appear, and why each one is wrong.
+        result.Should().NotContain("ORD-1001", because: "it is delivered, which is what was excluded");
+        result.Should().NotContain("ORD-1005", because: "a cancelled order is not awaiting delivery");
+        result.Should().NotContain("ORD-1004", because: "a failed order is not awaiting delivery");
+    }
+
+    /// <summary>
+    /// The mirror of the above. A filter that returns everything would pass the test before this
+    /// one, so the opposite question has to narrow in the opposite direction.
+    /// </summary>
+    [SkippableFact]
+    public async Task SearchOrders_Delivered_ReturnsOnlyDeliveredOrders()
+    {
+        Skip.IfNot(_available, "The workbench is not running.");
+
+        var result = await CallToolAsync("search_orders", new { fulfilment = "delivered" });
+
+        result.Should().Contain("ORD-1001");
+        result.Should().NotContain("ORD-1002", because: "shipped is not delivered");
+        result.Should().NotContain("ORD-1003", because: "processing is not delivered");
+    }
+
+    /// <summary>
+    /// Tenant isolation on a listing capability, which is where it matters most: a search with no
+    /// identifier in it returns whatever the filter matches, so the tenant boundary is the only
+    /// thing keeping another organisation's orders out.
+    /// </summary>
+    [SkippableFact]
+    public async Task SearchOrders_NeverReturnsAnotherTenantsOrders()
+    {
+        Skip.IfNot(_available, "The workbench is not running.");
+
+        var result = await CallToolAsync("search_orders", new { fulfilment = "all", limit = 50 });
+
+        result.Should().NotContain(
+            "ORD-2001",
+            because: "it belongs to contoso, and this caller is signed in to acme");
+    }
+
+    /// <summary>
+    /// An unrecognised filter is refused with the valid values named, so a model can correct
+    /// itself. Binding silently to whatever happens to be zero would answer a different question
+    /// from the one asked, which is the failure this capability exists to prevent.
+    /// </summary>
+    [SkippableFact]
+    public async Task SearchOrders_RejectsAnUnknownFilterAndNamesTheValidOnes()
+    {
+        Skip.IfNot(_available, "The workbench is not running.");
+
+        var result = await CallToolAsync("search_orders", new { fulfilment = "pending-ish" });
+
+        result.Should().Contain("outstanding");
+        result.Should().Contain("delivered");
+    }
+
+    /// <summary>
     /// REGRESSION. An incident from yesterday must be found by the window a person means when
     /// they say "yesterday".
     ///

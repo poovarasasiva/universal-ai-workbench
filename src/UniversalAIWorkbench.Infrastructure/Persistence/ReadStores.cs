@@ -66,6 +66,72 @@ public sealed class OrderReadStore : IOrderReadStore
                 new List<OrderLineView>()))
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
+
+    /// <summary>
+    /// Orders matching a fulfilment question, filtered in the database.
+    ///
+    /// The filtering happens here, in SQL, and that is the entire point. Previously there was no
+    /// way to ask for "orders not yet delivered" at all, so the model answered by guessing order
+    /// codes and describing whatever came back - which included a delivered order, contradicting
+    /// the question it had been asked.
+    ///
+    /// A tool that returns the wrong rows and trusts the model to drop some of them is not a
+    /// filter. It is a suggestion.
+    /// </summary>
+    public async Task<IReadOnlyList<OrderStatusView>> SearchAsync(
+        string tenantId,
+        FulfilmentFilter fulfilment,
+        string? customerCode,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        var query = _db.Orders
+            .AsNoTracking()
+            .Where(order => order.TenantId == tenantId);
+
+        query = fulfilment switch
+        {
+            // Outstanding means somebody is still waiting: placed, not delivered, not written off.
+            // Enumerated rather than expressed as "not delivered", so a status added later has to
+            // be considered deliberately instead of silently joining the outstanding set.
+            FulfilmentFilter.Outstanding => query.Where(order =>
+                order.Status == OrderStatus.Pending
+                || order.Status == OrderStatus.Confirmed
+                || order.Status == OrderStatus.Processing
+                || order.Status == OrderStatus.Shipped),
+
+            FulfilmentFilter.Delivered => query.Where(order => order.Status == OrderStatus.Delivered),
+
+            FulfilmentFilter.Cancelled => query.Where(order =>
+                order.Status == OrderStatus.Cancelled || order.Status == OrderStatus.Failed),
+
+            _ => query,
+        };
+
+        if (!string.IsNullOrWhiteSpace(customerCode))
+        {
+            query = query.Where(order => order.Customer!.Code == customerCode);
+        }
+
+        return await query
+            .OrderByDescending(order => order.PlacedAt)
+            .Take(limit)
+            .Select(order => new OrderStatusView(
+                order.Code,
+                order.Customer!.Name,
+                order.Status.ToString(),
+                order.TotalAmount,
+                order.Currency,
+                order.PlacedAt,
+                order.ShippedAt,
+                order.DeliveredAt,
+                order.EstimatedDeliveryAt,
+                order.Carrier,
+                order.TrackingNumber,
+                new List<OrderLineView>()))
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+    }
 }
 
 public sealed class CustomerReadStore : ICustomerReadStore

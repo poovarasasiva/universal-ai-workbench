@@ -46,6 +46,7 @@ public static class InfrastructureServiceCollectionExtensions
 
         services.AddScoped<ICapability, GetOrderStatus>();
         services.AddScoped<ICapability, GetCustomerOrders>();
+        services.AddScoped<ICapability, SearchOrders>();
         services.AddScoped<ICapability, GetCustomer>();
         services.AddScoped<ICapability, SearchCustomers>();
         services.AddScoped<ICapability, SearchIncidents>();

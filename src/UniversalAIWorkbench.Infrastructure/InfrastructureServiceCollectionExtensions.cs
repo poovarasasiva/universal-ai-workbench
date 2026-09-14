@@ -20,8 +20,10 @@ public static class InfrastructureServiceCollectionExtensions
     public static IServiceCollection AddWorkbenchInfrastructure(
         this IServiceCollection services, IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString("Postgres")
-            ?? throw new InvalidOperationException("ConnectionStrings:Postgres must be configured.");
+        // Normalised, so a managed provider's postgres:// URI works as given. See ConnectionStrings.
+        var connectionString = ConnectionStrings.Postgres(
+            configuration.GetConnectionString("Postgres")
+            ?? throw new InvalidOperationException("ConnectionStrings:Postgres must be configured."));
 
         // Scoped provider: one tenant per request, assigned from the authenticated identity.
         services.AddScoped<TenantProvider>();

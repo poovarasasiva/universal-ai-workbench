@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -7,89 +7,191 @@ import { WorkbenchApi } from '../../core/workbench.api';
 import { PendingApproval, ProblemDetails } from '../../core/api.types';
 import { toProblem } from '../../core/conversation';
 import { Session } from '../../core/session';
+import { IconComponent } from '../../core/ui/icon';
+import { PageHeaderComponent } from '../../core/ui/page-header';
+import { EmptyStateComponent } from '../../core/ui/empty-state';
+import { RiskIndicatorComponent } from '../capabilities/risk-indicator';
 
 /**
  * The approval queue.
  *
  * The design rule for this screen: show the **exact arguments that will execute**, not a summary
  * of them. An approver should never have to trust a description of what is about to happen, and
- * the approval is bound to these arguments by hash - approving this cannot authorise anything
- * else.
+ * the approval is bound to those arguments by hash - approving this cannot authorise anything
+ * else. The stated reason comes from the model and is labelled as an unverified claim, because
+ * the platform does not vouch for it.
  *
- * The stated reason comes from the model and is labelled as an unverified claim, because the
- * platform does not vouch for it.
+ * Two audiences, and they need different pages rather than the same page with a control hidden.
+ * Someone who may decide needs the evidence and the buttons. Someone who may not needs to
+ * understand why, and where to go instead - previously they got a title, a subtitle and one grey
+ * line in an otherwise empty screen, which reads as a page that failed to load rather than a
+ * boundary that was enforced.
  */
 @Component({
   selector: 'app-approvals',
-  imports: [FormsModule, RouterLink, DatePipe],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [
+    FormsModule,
+    RouterLink,
+    DatePipe,
+    IconComponent,
+    PageHeaderComponent,
+    EmptyStateComponent,
+    RiskIndicatorComponent,
+  ],
   template: `
-    <h1>Approvals</h1>
-    <p class="subtitle">
-      Destructive actions stop here. Nothing in this queue has happened yet &mdash; each one is held
-      until someone with the elevated grant decides.
-    </p>
+    <app-page-header
+      title="Approvals"
+      subtitle="Destructive actions stop here. Nothing in this queue has happened yet — each one is held until someone with the elevated grant decides."
+    >
+      @if (canDecide()) {
+        <button
+          class="subtle small icon-only"
+          (click)="refresh()"
+          [disabled]="busy()"
+          aria-label="Refresh"
+          title="Refresh"
+        >
+          <app-icon name="refresh" [size]="14" [class.spin]="busy()" />
+        </button>
+      }
+    </app-page-header>
 
-    @if (!session.has('highrisk.execute')) {
-      <div class="notice">
-        Your role may request a high-risk action but not authorise one. Approving needs
-        <span class="mono">highrisk.execute</span>, which only Admin holds &mdash; someone who could
-        not perform an action should not be able to permit it.
+    @if (!canDecide()) {
+      <!--
+        The page for someone who may not approve.
+
+        It explains the rule, names who can, and offers the thing they can actually do. The queue
+        itself is not shown, and that is the server's decision rather than this screen's: the
+        listing endpoint refuses without highrisk.execute, because the queue contains the exact
+        arguments of pending destructive actions.
+      -->
+      <div class="card explain">
+        <div class="explain-head">
+          <span class="glyph"><app-icon name="guardrail" [size]="20" /></span>
+          <div>
+            <h2>Your role may request a high-risk action, but not authorise one</h2>
+            <p>
+              Approving needs the <span class="mono">highrisk.execute</span> permission, which only
+              Admin holds. Someone who could not perform an action should not be able to permit it —
+              otherwise the approval gate becomes a way around the permission it exists to
+              reinforce.
+            </p>
+          </div>
+        </div>
+
+        <div class="steps">
+          <div class="step-row">
+            <span class="num">1</span>
+            <div>
+              <strong>You start a run that needs approval</strong>
+              <p>A cancellation, for example. The run pauses before anything is changed.</p>
+            </div>
+          </div>
+          <div class="step-row">
+            <span class="num">2</span>
+            <div>
+              <strong>An Admin sees it here</strong>
+              <p>
+                With the exact arguments that will execute, your stated reason, and the risk level.
+              </p>
+            </div>
+          </div>
+          <div class="step-row">
+            <span class="num">3</span>
+            <div>
+              <strong>The run resumes, or stops</strong>
+              <p>Either way the decision and its reason are written to the audit trail.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="explain-actions">
+          <a class="go" routerLink="/workflows">
+            <app-icon name="workflows" [size]="14" />
+            See your runs and their status
+          </a>
+          <span class="dim">A run waiting on a decision shows as “Waiting for approval”.</span>
+        </div>
       </div>
     } @else {
       @if (problem(); as failure) {
         <div class="notice error">
-          <strong>{{ failure.title }}</strong>
-          <div>{{ failure.detail }}</div>
+          <app-icon name="failed" [size]="14" />
+          <div>
+            <strong>{{ failure.title }}</strong>
+            <div>{{ failure.detail }}</div>
+          </div>
         </div>
       }
 
-      <div class="row" style="margin-bottom:1rem">
-        <button class="secondary" (click)="refresh()" [disabled]="busy()">
-          {{ busy() ? 'Loading...' : 'Refresh' }}
-        </button>
-      </div>
-
       @if (approvals().length === 0) {
-        <div class="card">
-          <div class="empty">
-            Nothing awaiting a decision.
-            <div style="margin-top:0.5rem">
-              <a routerLink="/workflows">Start an order-action run</a> to see one.
-            </div>
-          </div>
-        </div>
+        <app-empty-state
+          icon="approved"
+          title="Nothing awaiting a decision"
+          detail="High-risk actions pause here before they run. When one is waiting, it appears with the exact arguments it would execute."
+        >
+          <a class="go" routerLink="/workflows">
+            <app-icon name="workflows" [size]="14" />
+            Start an order-action run to see one
+          </a>
+        </app-empty-state>
+      } @else {
+        <p class="count dim">
+          {{ approvals().length }}
+          {{ approvals().length === 1 ? 'action is' : 'actions are' }} waiting on you.
+        </p>
       }
 
       @for (approval of approvals(); track approval.approvalId) {
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <span class="mono" style="font-size:1rem">{{ approval.capabilityName }}</span>
-              <span class="badge danger" style="margin-left:0.5rem">{{ approval.risk }}</span>
+        <div class="card approval">
+          <div class="approval-head">
+            <div class="identity">
+              <span class="mono name">{{ approval.capabilityName }}</span>
+              <app-risk-indicator [risk]="approval.risk" />
             </div>
-            <span class="dim" style="font-size:0.82rem">
-              requested by {{ approval.requestedBy }}
-            </span>
+
+            <div class="requested">
+              <span>
+                requested by <strong>{{ approval.requestedBy }}</strong>
+              </span>
+              <span class="dim">{{ approval.requestedAt | date: 'd MMM, HH:mm' }}</span>
+            </div>
           </div>
 
-          <p class="dim" style="margin:0 0 0.75rem;font-size:0.9rem">
-            {{ approval.expectedEffect }}
-          </p>
+          <p class="effect">{{ approval.expectedEffect }}</p>
 
-          <label>Exactly what will run</label>
-          <pre>{{ pretty(approval.arguments) }}</pre>
-          <div class="dim" style="font-size:0.8rem;margin-bottom:0.85rem">
-            The approval is bound to these arguments. Approving this cannot authorise a different
-            order.
+          <div class="section">
+            <div class="section-label">
+              Exactly what will run
+              <span class="bound">
+                <app-icon name="guardrail" [size]="11" />
+                bound by hash
+              </span>
+            </div>
+            <pre>{{ pretty(approval.arguments) }}</pre>
+            <p class="note">
+              The approval is bound to these arguments. Approving this cannot authorise a different
+              order.
+            </p>
           </div>
 
-          <label>Stated reason &mdash; an unverified claim by the model</label>
-          <div class="citation" style="margin-bottom:0.85rem">
-            {{ approval.rationale || 'No reason given.' }}
+          <div class="section">
+            <div class="section-label">Stated reason</div>
+            <div class="rationale">
+              <app-icon name="info" [size]="13" />
+              <span>{{ approval.rationale || 'No reason given.' }}</span>
+            </div>
+            <p class="note">
+              An unverified claim by the model. The platform does not vouch for it.
+            </p>
           </div>
 
           <div class="field">
-            <label [attr.for]="'reason-' + approval.approvalId">Your decision note</label>
+            <label [attr.for]="'reason-' + approval.approvalId">
+              Your decision note
+              <span class="dim">— recorded in the audit trail</span>
+            </label>
             <input
               [id]="'reason-' + approval.approvalId"
               [(ngModel)]="reasons[approval.approvalId]"
@@ -97,51 +199,58 @@ import { Session } from '../../core/session';
             />
           </div>
 
-          <div class="row">
+          <div class="decide">
             <button
               (click)="decide(approval, true)"
               [disabled]="deciding() === approval.approvalId"
             >
-              Approve and resume
+              @if (deciding() === approval.approvalId) {
+                <app-icon name="running" [size]="14" class="spin" />
+                Working&hellip;
+              } @else {
+                <app-icon name="check" [size]="14" />
+                Approve and resume
+              }
             </button>
+
             <button
               class="danger"
               (click)="decide(approval, false)"
               [disabled]="deciding() === approval.approvalId"
             >
+              <app-icon name="close" [size]="14" />
               Reject
             </button>
-            <a
-              class="dim"
-              style="font-size:0.85rem"
-              [routerLink]="['/workflows', approval.workflowExecutionId]"
-            >
+
+            <a class="run-link" [routerLink]="['/workflows', approval.workflowExecutionId]">
               View the run
             </a>
-          </div>
 
-          <div class="meta">
-            <span>requested {{ approval.requestedAt | date: 'short' }}</span>
-            <span>expires {{ approval.expiresAt | date: 'short' }}</span>
+            <span class="expiry"> expires {{ approval.expiresAt | date: 'd MMM, HH:mm' }} </span>
           </div>
         </div>
       }
     }
   `,
+  styleUrl: './approvals.page.css',
 })
-export class ApprovalsPage implements OnInit {
+export class ApprovalsPage {
   private readonly api = inject(WorkbenchApi);
-  protected readonly session = inject(Session);
+  private readonly session = inject(Session);
 
-  protected readonly approvals = signal<PendingApproval[]>([]);
+  protected readonly approvals = signal<readonly PendingApproval[]>([]);
   protected readonly busy = signal(false);
   protected readonly deciding = signal<string | null>(null);
   protected readonly problem = signal<ProblemDetails | null>(null);
 
   protected reasons: Record<string, string> = {};
 
-  ngOnInit(): void {
-    if (this.session.has('highrisk.execute')) {
+  /** Mirrors the server check. The listing endpoint refuses without it, so this also avoids a
+      request that is certain to be refused. */
+  protected readonly canDecide = computed(() => this.session.has('highrisk.execute'));
+
+  constructor() {
+    if (this.canDecide()) {
       void this.refresh();
     }
   }

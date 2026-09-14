@@ -35,6 +35,7 @@ public sealed class WorkbenchDbContext : DbContext
     public DbSet<Conversation> Conversations => Set<Conversation>();
     public DbSet<ConversationMessage> ConversationMessages => Set<ConversationMessage>();
     public DbSet<ExecutionTraceEntry> ExecutionTraces => Set<ExecutionTraceEntry>();
+    public DbSet<CapabilityExecution> CapabilityExecutions => Set<CapabilityExecution>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -49,6 +50,7 @@ public sealed class WorkbenchDbContext : DbContext
         ConfigureConversations(builder);
         ConfigureTraces(builder);
         ConfigureWorkflowQueueing(builder);
+        ConfigureCapabilityExecutions(builder);
 
         base.OnModelCreating(builder);
     }
@@ -355,6 +357,33 @@ public sealed class WorkbenchDbContext : DbContext
             // without it every poll by every worker is a sequential scan of the whole history of
             // runs - which grows for ever while the runnable set stays tiny.
             entity.HasIndex(run => new { run.Status, run.LeaseExpiresAt, run.CreatedAt });
+        });
+    }
+
+    private void ConfigureCapabilityExecutions(ModelBuilder builder)
+    {
+        builder.Entity<CapabilityExecution>(entity =>
+        {
+            entity.HasKey(record => record.Id);
+
+            entity.Property(record => record.TenantId).HasMaxLength(64).IsRequired();
+            entity.Property(record => record.CapabilityName).HasMaxLength(128).IsRequired();
+            entity.Property(record => record.ArgumentsHash).HasMaxLength(128).IsRequired();
+
+            // The index IS the mechanism, not an optimisation. Two workers briefly overlapping on
+            // one run both check, both find nothing, and both try to record; the database decides
+            // which wins. Without the uniqueness this is a check-then-act race that surfaces as a
+            // duplicated write under exactly the conditions it exists to prevent.
+            entity.HasIndex(record => new
+                {
+                    record.WorkflowExecutionId,
+                    record.CapabilityName,
+                    record.ArgumentsHash
+                })
+                .IsUnique();
+
+            entity.HasQueryFilter(record => _tenantProvider.TenantId == null
+                || record.TenantId == _tenantProvider.TenantId);
         });
     }
 

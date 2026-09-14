@@ -147,6 +147,44 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
                     b.ToTable("AuditRecords");
                 });
 
+            modelBuilder.Entity("UniversalAIWorkbench.Domain.Entities.CapabilityExecution", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ArgumentsHash")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("CapabilityName")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<DateTimeOffset>("ExecutedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Result")
+                        .HasColumnType("text");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("WorkflowExecutionId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkflowExecutionId", "CapabilityName", "ArgumentsHash")
+                        .IsUnique();
+
+                    b.ToTable("CapabilityExecutions");
+                });
+
             modelBuilder.Entity("UniversalAIWorkbench.Domain.Entities.CapabilityPolicyRecord", b =>
                 {
                     b.Property<string>("TenantId")

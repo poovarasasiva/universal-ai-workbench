@@ -716,10 +716,15 @@ Every one reproduced before being fixed, and verified after.
   it works, so `LastHeartbeatAt` records the last sign of life. A run whose process died is now
   reclaimed and re-run rather than abandoned, so the question mostly stops arising - and when it
   does, the heartbeat answers it.
-- Recovery is **re-execution, not resume**. A reclaimed run starts its workflow from the top. That
-  is safe for the workflows here because their writes are approval-gated and an approval is
-  single-use, but a future workflow with an un-gated write before its approval point would repeat
-  that write. Step-level checkpointing is the fix and is not done.
+- Recovery is **re-execution, not resume**. A reclaimed run starts its workflow from the top, so it
+  repeats the model calls it already made - which costs time and tokens.
+  - **The danger is fixed**: a write cannot happen twice. Every write inside a run is recorded
+    against (run, capability, arguments hash) behind a unique index, and a repeat replays the
+    original result instead of executing. Reads are deliberately excluded - suppressing a repeated
+    read would return stale data to a run that asked again.
+  - **The cost is not**. Step-level checkpointing would let a resumed run skip work it already did
+    rather than redo it. Not done, and the reason it is no longer urgent is that redoing work is
+    now merely wasteful rather than unsafe.
 
 ## Measured locally (llama3.2 on CPU, no GPU)
 - Cold model load before first token: ~200s. The Development profile sets

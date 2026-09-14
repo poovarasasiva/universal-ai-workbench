@@ -47,6 +47,7 @@ public sealed class CapabilityInvoker
     private readonly IApprovalGate _approvalGate;
     private readonly IAuditSink _audit;
     private readonly Tracing.IExecutionTraceSink _trace;
+    private readonly ICapabilityIdempotencyStore _idempotency;
     private readonly IOptionsMonitor<WorkflowOptions> _limits;
     private readonly CapabilityPolicyEvaluator _policy;
     private readonly Activity.ActivityRecorder _activity;
@@ -58,6 +59,7 @@ public sealed class CapabilityInvoker
         IApprovalGate approvalGate,
         IAuditSink audit,
         Tracing.IExecutionTraceSink trace,
+        ICapabilityIdempotencyStore idempotency,
         IOptionsMonitor<WorkflowOptions> limits,
         CapabilityPolicyEvaluator policy,
         Activity.ActivityRecorder activity,
@@ -68,6 +70,7 @@ public sealed class CapabilityInvoker
         _approvalGate = approvalGate;
         _audit = audit;
         _trace = trace;
+        _idempotency = idempotency;
         _limits = limits;
         _policy = policy;
         _activity = activity;
@@ -194,6 +197,48 @@ public sealed class CapabilityInvoker
                 descriptor.Name, grant.ApprovalId, grant.DecidedBy);
         }
 
+        // Writes inside a run are guarded against happening twice.
+        //
+        // Recovery here is re-execution: a run whose process died is reclaimed and started again
+        // from the top. That is harmless for a read. For a write it is the difference between
+        // recording an incident once and recording it twice - and the approval gate only covers
+        // the high-risk ones, because an approval is consumed after the effect. A LowRiskWrite had
+        // nothing at all.
+        //
+        // Keyed on the run, the capability and the arguments: the same capability called with
+        // different arguments is a different action, not a retry.
+        var idempotencyKey = descriptor.IsWrite && context.WorkflowExecutionId is { } runId
+            ? (Run: runId, Hash: ArgumentsHasher.Hash(arguments))
+            : default((Guid Run, string Hash)?);
+
+        if (idempotencyKey is { } key)
+        {
+            var already = await _idempotency
+                .FindAsync(key.Run, caller.TenantId, descriptor.Name, key.Hash, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (already is not null)
+            {
+                _logger.LogInformation(
+                    "Capability {Capability} already ran in run {Run} with these arguments; replaying its result.",
+                    descriptor.Name, key.Run);
+
+                _activity.Finish(
+                    activityId, Activity.ActivityKind.Capability, Activity.ActivityStatus.Skipped,
+                    descriptor.Name, "already performed in this run");
+
+                await AuditAsync(caller, descriptor, context, "succeeded", "capability.replayed", cancellationToken);
+
+                // The first call's result, not a note saying it already happened. The model asked a
+                // question and got an answer; a resumed run should see the same answer.
+                return Result<CapabilityInvocation>.Success(new CapabilityInvocation(
+                    new CapabilityOutput(already, already),
+                    Approval: null,
+                    DurationMs: 0,
+                    Truncated: false));
+            }
+        }
+
         // Every capability runs under its own timeout, linked to the caller token so a cancelled
         // request stops downstream work rather than orphaning it.
         using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -225,6 +270,17 @@ public sealed class CapabilityInvoker
             }
 
             var (output, truncated) = BoundResult(result.Value, descriptor.Name);
+
+            // Recorded immediately after the effect, before anything else can fail. A write that
+            // happened and was not recorded is exactly the case that gets repeated.
+            if (idempotencyKey is { } recordKey)
+            {
+                await _idempotency
+                    .RecordAsync(
+                        recordKey.Run, caller.TenantId, descriptor.Name, recordKey.Hash,
+                        output.Summary, CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
 
             // Consumed only after the effect has actually happened, so a single approval cannot
             // authorise a second execution - which is what stops a retry from silently repeating

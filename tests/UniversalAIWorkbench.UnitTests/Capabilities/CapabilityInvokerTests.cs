@@ -300,6 +300,119 @@ public class CapabilityInvokerTests
         audit.Entries.Should().ContainSingle(entry => entry.Result == "succeeded");
     }
 
+    [Fact]
+    public async Task AWriteDoesNotHappenTwiceWhenARunIsReExecuted()
+    {
+        // The reason this exists. Recovery in this platform is re-execution: a run whose process
+        // died is reclaimed and started again from the top. For a read that is harmless; for a
+        // write it is the difference between recording an incident once and recording it twice.
+        var idempotency = new InMemoryIdempotencyStore();
+        var capability = new StubCapability(RiskLevel.LowRiskWrite, Permissions.OrderWrite);
+        var invoker = Create(capability, new RecordingAuditSink(), idempotency: idempotency);
+
+        var context = new CapabilityInvocationContext(WorkflowExecutionId: ExecutionId);
+        var arguments = JsonSerializer.Deserialize<JsonElement>(Json("ORD-1001"));
+
+        var first = await invoker.InvokeAsync(
+            capability.Descriptor.Name, arguments, Caller, context, CancellationToken.None);
+
+        var second = await invoker.InvokeAsync(
+            capability.Descriptor.Name, arguments, Caller, context, CancellationToken.None);
+
+        first.IsSuccess.Should().BeTrue();
+        second.IsSuccess.Should().BeTrue();
+
+        // Happened once, reported twice.
+        capability.ExecutionCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task TheReplayReturnsTheOriginalResult_NotANoteSayingItAlreadyRan()
+    {
+        // The model asked a question and got an answer. A resumed run should see the same answer,
+        // not a message about bookkeeping it has no way to act on.
+        var idempotency = new InMemoryIdempotencyStore();
+        var capability = new StubCapability(RiskLevel.LowRiskWrite, Permissions.OrderWrite);
+        var invoker = Create(capability, new RecordingAuditSink(), idempotency: idempotency);
+
+        var context = new CapabilityInvocationContext(WorkflowExecutionId: ExecutionId);
+        var arguments = JsonSerializer.Deserialize<JsonElement>(Json("ORD-1001"));
+
+        var first = await invoker.InvokeAsync(
+            capability.Descriptor.Name, arguments, Caller, context, CancellationToken.None);
+
+        var second = await invoker.InvokeAsync(
+            capability.Descriptor.Name, arguments, Caller, context, CancellationToken.None);
+
+        second.Value.Output!.Summary.Should().Be(first.Value.Output!.Summary);
+    }
+
+    [Fact]
+    public async Task DifferentArgumentsAreADifferentAction_NotARetry()
+    {
+        // Cancelling ORD-1001 and cancelling ORD-1002 are two things that should both happen.
+        // Keying on the capability alone would silently drop the second.
+        var idempotency = new InMemoryIdempotencyStore();
+        var capability = new StubCapability(RiskLevel.LowRiskWrite, Permissions.OrderWrite);
+        var invoker = Create(capability, new RecordingAuditSink(), idempotency: idempotency);
+
+        var context = new CapabilityInvocationContext(WorkflowExecutionId: ExecutionId);
+
+        await invoker.InvokeAsync(
+            capability.Descriptor.Name,
+            JsonSerializer.Deserialize<JsonElement>(Json("ORD-1001")),
+            Caller, context, CancellationToken.None);
+
+        await invoker.InvokeAsync(
+            capability.Descriptor.Name,
+            JsonSerializer.Deserialize<JsonElement>(Json("ORD-1002")),
+            Caller, context, CancellationToken.None);
+
+        capability.ExecutionCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task ReadsAreNotDeduplicated()
+    {
+        // A read has no effect to repeat, and suppressing the second one would return stale data
+        // to a run that deliberately asked again - which is a correctness bug dressed as safety.
+        var idempotency = new InMemoryIdempotencyStore();
+        var capability = new StubCapability(RiskLevel.Read, Permissions.OrderRead);
+        var invoker = Create(capability, new RecordingAuditSink(), idempotency: idempotency);
+
+        var context = new CapabilityInvocationContext(WorkflowExecutionId: ExecutionId);
+        var arguments = JsonSerializer.Deserialize<JsonElement>(Json("ORD-1001"));
+
+        await invoker.InvokeAsync(capability.Descriptor.Name, arguments, Caller, context, CancellationToken.None);
+        await invoker.InvokeAsync(capability.Descriptor.Name, arguments, Caller, context, CancellationToken.None);
+
+        capability.ExecutionCount.Should().Be(2);
+        idempotency.RecordCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AWriteOutsideARunIsNotDeduplicated()
+    {
+        // Idempotency is scoped to a run because that is the thing that gets re-executed. A chat
+        // turn has no run to be replayed within, and suppressing a repeat there would mean a user
+        // who deliberately asked twice got one answer.
+        var idempotency = new InMemoryIdempotencyStore();
+        var capability = new StubCapability(RiskLevel.LowRiskWrite, Permissions.OrderWrite);
+        var invoker = Create(capability, new RecordingAuditSink(), idempotency: idempotency);
+
+        var arguments = JsonSerializer.Deserialize<JsonElement>(Json("ORD-1001"));
+
+        await invoker.InvokeAsync(
+            capability.Descriptor.Name, arguments, Caller,
+            new CapabilityInvocationContext(), CancellationToken.None);
+
+        await invoker.InvokeAsync(
+            capability.Descriptor.Name, arguments, Caller,
+            new CapabilityInvocationContext(), CancellationToken.None);
+
+        capability.ExecutionCount.Should().Be(2);
+    }
+
     private static string Json(string orderCode) => "{\"orderCode\":\"" + orderCode + "\"}";
 
     private static JsonElement Arguments() => JsonSerializer.Deserialize<JsonElement>("{}");
@@ -309,13 +422,15 @@ public class CapabilityInvokerTests
         IAuditSink audit,
         int maxToolResultBytes = 32_768,
         IApprovalGate? gate = null,
-        IExecutionTraceSink? trace = null) =>
+        IExecutionTraceSink? trace = null,
+        ICapabilityIdempotencyStore? idempotency = null) =>
         new(new CapabilityRegistry([capability]),
             new CapabilityAuthorizer(new StaticOptionsMonitor<SecurityOptions>(new SecurityOptions())),
             gate ?? new FakeApprovalGate(),
             audit,
             // Tracing off unless a test asks for it, which is the production default too.
             trace ?? new DisabledTraceSink(),
+            idempotency ?? new NoIdempotencyStore(),
             new StaticOptionsMonitor<WorkflowOptions>(new WorkflowOptions { MaxToolResultBytes = maxToolResultBytes }),
             // An empty policy store: unconfigured means unrestricted, so these tests exercise the
             // static authorization path without policy interfering. Policy has its own tests.
@@ -376,6 +491,47 @@ internal sealed class RecordingAuditSink : IAuditSink
     }
 }
 
+/// <summary>
+/// Remembers nothing, which is the right default for tests about the gate rather than about
+/// recovery. A store that remembered would make the second call in a test silently a replay.
+/// </summary>
+internal sealed class NoIdempotencyStore : ICapabilityIdempotencyStore
+{
+    public Task<string?> FindAsync(
+        Guid workflowExecutionId, string tenantId, string capabilityName, string argumentsHash,
+        CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+
+    public Task<bool> RecordAsync(
+        Guid workflowExecutionId, string tenantId, string capabilityName, string argumentsHash,
+        string? result, CancellationToken cancellationToken) => Task.FromResult(true);
+}
+
+/// <summary>An in-memory store, for the tests that are about recovery.</summary>
+internal sealed class InMemoryIdempotencyStore : ICapabilityIdempotencyStore
+{
+    private readonly Dictionary<string, string?> _seen = [];
+
+    public int RecordCount { get; private set; }
+
+    public Task<string?> FindAsync(
+        Guid workflowExecutionId, string tenantId, string capabilityName, string argumentsHash,
+        CancellationToken cancellationToken) =>
+        Task.FromResult(_seen.TryGetValue(Key(workflowExecutionId, capabilityName, argumentsHash), out var result)
+            ? result ?? string.Empty
+            : null);
+
+    public Task<bool> RecordAsync(
+        Guid workflowExecutionId, string tenantId, string capabilityName, string argumentsHash,
+        string? result, CancellationToken cancellationToken)
+    {
+        RecordCount++;
+        _seen[Key(workflowExecutionId, capabilityName, argumentsHash)] = result;
+        return Task.FromResult(true);
+    }
+
+    private static string Key(Guid run, string capability, string hash) => $"{run}|{capability}|{hash}";
+}
+
 internal sealed class RecordingTraceSink : IExecutionTraceSink
 {
     public RecordingTraceSink(bool enabled) => Enabled = enabled;
@@ -417,10 +573,14 @@ internal sealed class StubCapability : ICapability
 
     public bool Executed { get; private set; }
 
+    /// <summary>How many times the effect actually happened. The number the retry tests are about.</summary>
+    public int ExecutionCount { get; private set; }
+
     public Task<Result<CapabilityOutput>> ExecuteAsync(
         JsonElement arguments, CallerContext caller, CancellationToken cancellationToken)
     {
         Executed = true;
+        ExecutionCount++;
         return Task.FromResult(Result<CapabilityOutput>.Success(new CapabilityOutput(_payload, "done")));
     }
 }

@@ -52,6 +52,26 @@ nobody has actually decided.
 **`highrisk.execute`** — held only by **Admin**. An **Analyst** holds `order.write` and can *start*
 such a run, but cannot authorise it.
 
+### And not the person who asked
+
+Holding `highrisk.execute` says you may approve. It does not say you may approve **your own**
+request.
+
+| Action | Your own request | Someone else's |
+|---|---|---|
+| ✅ Approve | ❌ Refused — `approval.self_approval_denied` | ✅ If you hold `highrisk.execute` |
+| ❌ Reject | ✅ Always — that is withdrawing it | ✅ If you hold `highrisk.execute` |
+
+The gate exists so a **second person** sees the exact arguments before anything irreversible
+happens. One person doing both halves is the gate approving itself.
+
+:::note Why it is configurable
+`Approvals:AllowSelfApproval` exists because a small deployment may genuinely have one
+administrator, and **a control nobody can satisfy gets worked around** — usually by sharing an
+account, which is worse than the thing it was avoiding. Turning it on is a deliberate, visible
+choice rather than a silent default.
+:::
+
 > Someone who could not perform an action should not be able to permit it.
 
 Otherwise the approval gate becomes a way *around* the permission it exists to reinforce.

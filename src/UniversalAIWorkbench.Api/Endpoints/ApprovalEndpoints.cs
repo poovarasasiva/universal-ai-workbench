@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using UniversalAIWorkbench.Api.Infrastructure;
 using UniversalAIWorkbench.Application.Approvals;
+using Microsoft.Extensions.Options;
+using UniversalAIWorkbench.Application.Configuration;
 using UniversalAIWorkbench.Domain.Common;
 using UniversalAIWorkbench.Domain.Entities;
 using UniversalAIWorkbench.Domain.Security;
@@ -80,10 +82,11 @@ public static class ApprovalEndpoints
         WorkbenchDbContext db,
         IBackgroundWorkflowRunner runner,
         TenantProvider tenantProvider,
+        IOptionsMonitor<ApprovalOptions> approvalOptions,
         IHostEnvironment environment,
         CancellationToken cancellationToken) =>
         DecideAsync(id, approve: true, request, context, approvals, db, runner, tenantProvider,
-            environment, cancellationToken);
+            approvalOptions, environment, cancellationToken);
 
     private static Task<IResult> RejectAsync(
         Guid id,
@@ -93,10 +96,11 @@ public static class ApprovalEndpoints
         WorkbenchDbContext db,
         IBackgroundWorkflowRunner runner,
         TenantProvider tenantProvider,
+        IOptionsMonitor<ApprovalOptions> approvalOptions,
         IHostEnvironment environment,
         CancellationToken cancellationToken) =>
         DecideAsync(id, approve: false, request, context, approvals, db, runner, tenantProvider,
-            environment, cancellationToken);
+            approvalOptions, environment, cancellationToken);
 
     private static async Task<IResult> DecideAsync(
         Guid workflowId,
@@ -107,6 +111,7 @@ public static class ApprovalEndpoints
         WorkbenchDbContext db,
         IBackgroundWorkflowRunner runner,
         TenantProvider tenantProvider,
+        IOptionsMonitor<ApprovalOptions> approvalOptions,
         IHostEnvironment environment,
         CancellationToken cancellationToken)
     {
@@ -136,6 +141,25 @@ public static class ApprovalEndpoints
         if (pending is null)
         {
             return Error.NotFound("approval.none_pending", "That run has no pending approval.")
+                .ToProblem(context);
+        }
+
+        // Separation of duty. Holding highrisk.execute says you may approve; it does not say you
+        // may approve your own request. The gate exists so a second person sees the exact
+        // arguments before anything irreversible happens, and one person doing both halves is the
+        // gate approving itself.
+        //
+        // Applies to approving only. Rejecting your own request is withdrawing it, which needs no
+        // second person - and refusing that would leave a requester unable to stop their own run.
+        if (approve
+            && !approvalOptions.CurrentValue.AllowSelfApproval
+            && string.Equals(execution.RequestedBy, caller.UserId, StringComparison.OrdinalIgnoreCase))
+        {
+            return Error.Forbidden(
+                    "approval.self_approval_denied",
+                    "You requested this action, so you may not also approve it. Someone else with "
+                    + "permission to approve must decide. You can still reject it, which withdraws "
+                    + "your own request.")
                 .ToProblem(context);
         }
 

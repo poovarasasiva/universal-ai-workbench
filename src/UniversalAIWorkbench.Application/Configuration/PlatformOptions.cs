@@ -140,6 +140,28 @@ public sealed class RagOptions
 }
 
 /// <summary>
+/// Human-in-the-loop policy.
+/// </summary>
+public sealed class ApprovalOptions
+{
+    public const string SectionName = "Approvals";
+
+    /// <summary>
+    /// Whether the person who requested a high-risk action may also approve it.
+    ///
+    /// Off by default, which is separation of duty: the approval gate exists so that a second
+    /// person sees the exact arguments before anything irreversible happens, and one person doing
+    /// both halves is the gate approving itself.
+    ///
+    /// Configurable rather than absolute because a small deployment may genuinely have one
+    /// administrator, and a control nobody can satisfy gets worked around - usually by sharing an
+    /// account, which is worse than the thing it was avoiding. Turning it on is a deliberate,
+    /// visible choice rather than a silent default.
+    /// </summary>
+    public bool AllowSelfApproval { get; set; }
+}
+
+/// <summary>
 /// Execution tracing: what each step was given and what it returned.
 ///
 /// Off by default, and that default is the important part. A trace holds arguments and results,

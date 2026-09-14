@@ -68,6 +68,9 @@ builder.Services.AddOptions<ConversationOptions>()
 builder.Services.AddOptions<TraceOptions>()
     .Bind(builder.Configuration.GetSection(TraceOptions.SectionName))
     .ValidateDataAnnotations().ValidateOnStart();
+builder.Services.AddOptions<ApprovalOptions>()
+    .Bind(builder.Configuration.GetSection(ApprovalOptions.SectionName))
+    .ValidateDataAnnotations().ValidateOnStart();
 builder.Services.AddOptions<PricingOptions>()
     .Bind(builder.Configuration.GetSection(PricingOptions.SectionName))
     .ValidateDataAnnotations().ValidateOnStart();

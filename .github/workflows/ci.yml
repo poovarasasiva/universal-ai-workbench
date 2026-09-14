@@ -155,7 +155,7 @@ jobs:
 
   # ---------------------------------------------------------------------------
   frontend:
-    name: Frontend build
+    name: Frontend build and tests
     runs-on: ubuntu-latest
 
     steps:
@@ -176,6 +176,12 @@ jobs:
       - name: Build
         working-directory: frontend
         run: npx ng build --configuration production
+
+      # Runs headless under jsdom via Vitest. Fast enough to sit in front of the
+      # build on every push rather than being something anyone remembers to run.
+      - name: Unit tests
+        working-directory: frontend
+        run: npm test
 
   # ---------------------------------------------------------------------------
   # Supply chain. Reported rather than merely scanned: a scan whose output

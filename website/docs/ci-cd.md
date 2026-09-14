@@ -71,6 +71,35 @@ See [Deployment](./deployment.md) for the options and the recommendation.
 
 ## Documentation
 
-This site builds from `website/` and publishes to GitHub Pages. Broken links **fail the build**:
-documentation that links to a page somebody renamed is worse than documentation that is missing,
-because a reader trusts it until it wastes their time.
+This site is deployed by **Netlify**, building from `website/` on every push to `master`.
+
+GitHub Pages was the first choice and turned out not to be available: a Pages site needs a
+**public** repository on the Free plan, and this repository is private by choice. The build passed
+and only the publish step failed, with a bare `HttpError: Not Found` that read like a broken
+workflow rather than a setting nobody had turned on. Netlify supports private repositories on its
+free tier, and already hosts the application, so it is one fewer platform to think about.
+
+### Setting up the site
+
+Everything is in `website/netlify.toml` except one field, because Netlify needs to be told where in
+the repository to look before it can read a configuration file there:
+
+1. **Add new site → Import from Git**, and pick this repository.
+2. Set **Base directory** to `website`.
+3. Leave build command and publish directory blank — `netlify.toml` supplies them.
+
+The config pins Node 22, sets cache headers that treat hashed assets as immutable and HTML as
+never-cacheable, and deliberately adds **no SPA rewrite**. Docusaurus emits real directories, so a
+catch-all rewrite would serve `index.html` for a genuinely missing page instead of the 404 the site
+already builds.
+
+### Why CI still builds it
+
+Netlify builds on its own schedule, and its failures appear in its own dashboard. Building here too
+means a broken link fails **next to the commit that caused it**, alongside every other check.
+
+`onBrokenLinks` is `throw`: documentation that links to a page somebody renamed is worse than
+documentation that is missing, because a reader trusts it until it wastes their time.
+
+The built site is also uploaded as an artefact, so the exact output can be inspected without
+reproducing the build.

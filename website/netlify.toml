@@ -1,0 +1,55 @@
+# Netlify configuration for the documentation site.
+#
+# This file lives in website/ rather than at the repository root deliberately. The repository holds
+# two deployable front ends - this site and the Angular application - and a root netlify.toml would
+# apply to whichever site Netlify built. Keeping each one beside the thing it describes means the
+# frontend can get its own site later without either configuration having to know about the other.
+#
+# It does mean one field must be set in the Netlify UI when the site is created:
+#
+#     Site configuration → Build & deploy → Base directory:  website
+#
+# Netlify then reads this file and needs nothing else.
+
+[build]
+  # Relative to the base directory, so these are website/ paths.
+  command = "npm run build"
+  publish = "build"
+
+[build.environment]
+  # Docusaurus 3 wants Node 20 or newer. Pinning it here rather than relying on Netlify's default
+  # means a change to that default cannot silently break a build that works locally.
+  NODE_VERSION = "22"
+
+  # Netlify sets CI=true, which makes npm treat warnings harshly in some toolchains. The build is
+  # already strict where it matters: onBrokenLinks is 'throw'.
+  NPM_FLAGS = "--no-fund --no-audit"
+
+# Docusaurus emits a fully static site with real directories, so it needs no SPA rewrite - unlike
+# the Angular application, which does. A catch-all rewrite here would actively hurt: it would serve
+# index.html for a genuinely missing page instead of the 404 Docusaurus builds.
+
+[[headers]]
+  for = "/*"
+
+  [headers.values]
+    # Documentation is public reading material, so the headers are about not being used as a
+    # vehicle rather than about protecting data.
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+
+[[headers]]
+  # Hashed assets are immutable by construction; the filename changes when the content does.
+  for = "/assets/*"
+
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  # HTML is not. Serving a stale page that references assets from a previous deploy is how a
+  # documentation site appears to have broken styling after a release.
+  for = "/*.html"
+
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"

@@ -13,11 +13,22 @@ const config: Config = {
   tagline: 'How an agentic AI platform is built, and why it is built that way',
   favicon: 'img/favicon.svg',
 
-  url: 'https://poovarasasiva.github.io',
-  baseUrl: '/universal-ai-workbench/',
+  /*
+   * Deployed to Netlify, which serves the site at the root of its own domain - hence baseUrl '/'
+   * rather than the '/repository-name/' a GitHub Pages project site needs.
+   *
+   * Netlify sets URL to the site's primary address during a build, so nothing has to be hardcoded
+   * or updated when the site is renamed. The fallback is only used for a local `npm run build`,
+   * where the value affects nothing but generated absolute links.
+   *
+   * Both are overridable, so publishing to GitHub Pages later needs no code change:
+   *   DOCS_URL=https://poovarasasiva.github.io DOCS_BASE_URL=/universal-ai-workbench/ npm run build
+   */
+  url: process.env.DOCS_URL ?? process.env.URL ?? 'https://ai-workbench-docs.netlify.app',
+  baseUrl: process.env.DOCS_BASE_URL ?? '/',
+
   organizationName: 'poovarasasiva',
   projectName: 'universal-ai-workbench',
-  deploymentBranch: 'gh-pages',
   trailingSlash: false,
 
   // Broken links fail the build. Documentation that links to a page somebody renamed is worse

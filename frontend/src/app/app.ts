@@ -1,6 +1,9 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { filter } from 'rxjs';
 import { Session } from './core/session';
+import { clearChunkRecoveryMarker, recoverFromStaleChunks } from './core/chunk-recovery';
 import { IconComponent } from './core/ui/icon';
 import { BrandMarkComponent } from './layout/brand';
 import { ThemeToggleComponent } from './layout/theme-toggle';
@@ -217,6 +220,20 @@ import { NAVIGATION } from './layout/navigation';
 export class App {
   protected readonly session = inject(Session);
   protected readonly navigation = NAVIGATION;
+
+  constructor() {
+    // Every screen is lazy-loaded, so a redeploy - or the dev server rebuilding under an open tab
+    // - can leave this application asking for a chunk filename that no longer exists. See
+    // chunk-recovery.ts for why the answer is a reload rather than a retry.
+    recoverFromStaleChunks();
+
+    inject(Router)
+      .events.pipe(
+        filter((event) => event instanceof NavigationEnd),
+        takeUntilDestroyed(),
+      )
+      .subscribe(() => clearChunkRecoveryMarker());
+  }
 
   protected initial(): string {
     return this.session.current()?.userId?.charAt(0) ?? '?';

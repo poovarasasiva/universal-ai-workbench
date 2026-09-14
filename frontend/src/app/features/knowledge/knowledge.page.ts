@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
@@ -7,6 +7,7 @@ import { DocumentSummary, GroundedAnswer, ProblemDetails } from '../../core/api.
 import { DocumentUpload } from './document-upload';
 import { toProblem } from '../../core/conversation';
 import { Session } from '../../core/session';
+import { IconComponent } from '../../core/ui/icon';
 
 /**
  * Grounded question answering.
@@ -17,7 +18,8 @@ import { Session } from '../../core/session';
  */
 @Component({
   selector: 'app-knowledge',
-  imports: [FormsModule, DatePipe, DocumentUpload],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [FormsModule, DatePipe, DocumentUpload, IconComponent],
   template: `
     <h1>Knowledge</h1>
     <p class="subtitle">
@@ -25,32 +27,63 @@ import { Session } from '../../core/session';
       model is never called at all, and the platform says so rather than filling the gap.
     </p>
 
-    <div class="card">
-      <div class="field">
-        <textarea
-          [(ngModel)]="question"
-          placeholder="Why would API clients get 401 errors after a certificate rotation?"
-          (keydown.control.enter)="ask()"
-        ></textarea>
+    @if (!canQuery()) {
+      <!--
+        Shown instead of the form, not beside it.
+
+        Offering a search box that is guaranteed to be refused is worse than not offering one: the
+        caller types a question, waits, and gets an error that reads like the system failed. The
+        distinction that matters here is between "nothing on record answers that" and "your role
+        may not read this at all", and only the second one is knowable before asking.
+      -->
+      <div class="card denied">
+        <span class="denied-glyph"><app-icon name="guardrail" [size]="18" /></span>
+        <div>
+          <strong>Knowledge is not available to your role.</strong>
+          <p>
+            Answering from indexed documents needs the
+            <span class="mono">knowledge.read</span> permission, which {{ roleNames() }} does not
+            hold. This is a permission boundary, not a gap in the documents &mdash; the answer may
+            well exist, and a role that may read knowledge would see it.
+          </p>
+          <p class="dim">To change this, an administrator changes your role.</p>
+        </div>
       </div>
+    } @else {
+      <div class="card">
+        <div class="field">
+          <textarea
+            [(ngModel)]="question"
+            placeholder="Why would API clients get 401 errors after a certificate rotation?"
+            (keydown.control.enter)="ask()"
+          ></textarea>
+        </div>
 
-      <div class="row">
-        <button (click)="ask()" [disabled]="busy() || !question.trim()">
-          {{ busy() ? 'Retrieving...' : 'Ask' }}
-        </button>
-
-        @for (example of examples; track example) {
-          <button class="secondary" style="font-size:0.82rem" (click)="question = example">
-            {{ example }}
+        <div class="row">
+          <button (click)="ask()" [disabled]="busy() || !question.trim()">
+            {{ busy() ? 'Retrieving...' : 'Ask' }}
           </button>
-        }
+
+          @for (example of examples; track example) {
+            <button class="secondary" style="font-size:0.82rem" (click)="question = example">
+              {{ example }}
+            </button>
+          }
+        </div>
       </div>
-    </div>
+    }
 
     @if (problem(); as failure) {
-      <div class="notice error">
-        <strong>{{ failure.title }}</strong>
-        <div>{{ failure.detail }}</div>
+      <!-- A refusal is not a failure, and must not be dressed as one. -->
+      <div class="notice" [class.error]="!isDenial(failure)" [class.warn]="isDenial(failure)">
+        <app-icon [name]="isDenial(failure) ? 'guardrail' : 'failed'" [size]="14" />
+        <div>
+          <strong>{{ isDenial(failure) ? 'Not permitted' : failure.title }}</strong>
+          <div>{{ failure.detail }}</div>
+          @if (isDenial(failure)) {
+            <div class="dim">The information may exist. Your role is not permitted to read it.</div>
+          }
+        </div>
       </div>
     }
 
@@ -193,6 +226,29 @@ import { Session } from '../../core/session';
   `,
   styles: [
     `
+      .denied {
+        display: flex;
+        gap: var(--s3);
+        align-items: flex-start;
+      }
+
+      .denied-glyph {
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        background: var(--warning-surface);
+        color: var(--warning-text);
+      }
+
+      .denied p {
+        margin: var(--s1) 0 0;
+        max-width: 62ch;
+        font-size: 13px;
+      }
+
       .paste {
         margin-top: 16px;
         padding-top: 16px;
@@ -228,6 +284,23 @@ export class KnowledgePage {
   protected readonly documents = signal<DocumentSummary[]>([]);
   protected readonly loadingDocs = signal(false);
 
+  /** Whether this caller may query at all. Mirrors the server check; never replaces it. */
+  protected readonly canQuery = computed(() => this.session.has('knowledge.read'));
+
+  protected readonly roleNames = computed(
+    () => this.session.current()?.roles?.join(', ') ?? 'your role',
+  );
+
+  /**
+   * Whether a failure is a refusal rather than a fault.
+   *
+   * Worth separating because they call for opposite reactions. A fault invites a retry; a refusal
+   * will be refused again, and the useful next step is a different role, not a second attempt.
+   */
+  protected isDenial(problem: ProblemDetails): boolean {
+    return problem.status === 403 || (problem.code ?? '').endsWith('_denied');
+  }
+
   protected readonly examples = [
     'How long are client certificates valid for?',
     'How quickly must a critical incident be escalated?',
@@ -260,7 +333,7 @@ export class KnowledgePage {
   }
 
   protected async ask(): Promise<void> {
-    if (!this.question.trim() || this.busy()) {
+    if (!this.question.trim() || this.busy() || !this.canQuery()) {
       return;
     }
 

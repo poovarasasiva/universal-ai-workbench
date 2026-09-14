@@ -513,8 +513,10 @@ evaluation tests passed before the first and after the last.
 
 ## Frontend tests  `[x]`
 
-- [x] 93 tests over 10 files on Angular 22's Vitest runner under jsdom, wired into CI beside the
-      production build so they run on every push rather than when somebody remembers
+- [x] Started at 93 tests over 10 files on Angular 22's Vitest runner under jsdom, wired into CI
+      beside the production build so they run on every push rather than when somebody remembers.
+      **163 over 15 files** by the end of the AskMyDocs rework, every addition written because
+      something had gone wrong
 - [x] Weighted towards **the bugs this project actually had**, not towards a coverage number
 - [x] Run list: an abandoned run reports no duration, because it once reported 317m 58s. Including
       the case that matters - an abandoned run and a genuinely slow one side by side in one list
@@ -541,10 +543,164 @@ evaluation tests passed before the first and after the last.
 - [x] Two of my own assertions were wrong when first written, and the code was right. Both were
       corrected against the real strings rather than the remembered ones
 
+## AskMyDocs review, and the bugs it surfaced  `[x]`
+
+Asked to analyse three AskMyDocs repositories as an engineering reference and adopt only what is
+genuinely better. Cloned and read rather than judged from the rendered site.
+
+### What was adopted
+- [x] **The interceptor navigates on 401.** Theirs signs out and redirects; ours cleared state and
+      stayed put. Same root cause as the sign-out bug below - reading their three-line signOut is
+      what made ours look wrong
+- [x] **Environment files.** We hardcoded `API_BASE = ''`; theirs separates dev from production.
+      Adopted, which is what a split Netlify/API deployment needs
+- [x] Their `*.api.ts` naming and `data-access`/`ui` split inside features reads well and is cheap
+
+### What was rejected, with reasons
+- [x] **PrimeNG.** Adopting it means either accepting their look or fighting a large dependency
+      back to the design language we already built. A big dependency for a net loss
+- [x] **Their auth state.** It re-reads sessionStorage on every guard check and returns
+      `Observable<boolean>`; ours is signal-based with computed permissions
+- [x] **Their testing.** The entire frontend suite is one `should be created` spec
+- [x] **Their CI.** The API repository has no workflow at all
+
+## Bugs the review and the rework found  `[x]`
+
+Every one reproduced before being fixed, and verified after.
+
+### Sign-out was signed out in name only
+- [x] `signOut()` cleared the token, so the shell vanished - but **Angular runs guards on
+      navigation, not when state changes**. The router stayed on /chat with the component alive and
+      its polling running. The interceptor had the same hole, and its comment claimed otherwise
+- [x] Navigation now lives in `signOut()` rather than in each caller, because leaving it to callers
+      is how both sites came to be wrong
+- [x] Worse, and found while fixing it: `Conversation` is root-provided, so **the previous tenant's
+      transcript survived into the next session**. The server never sent it - the leak was entirely
+      in the browser. Now keyed to tenant/user and discarded when that changes
+
+### The session did not know when it ended
+- [x] The API returns `expiresInSeconds`; the client stored it and never looked at it. That value is
+      measured from issue, so a token read back an hour later still claimed a full hour remaining -
+      the application rendered for someone whose session had ended, and they found out when an
+      action came back 401
+- [x] Absolute expiry recorded at sign-in, expired tokens discarded on restore, and a session that
+      expires with the tab open signs itself out at the boundary
+
+### A workflow that appeared to fail and then start working
+- [x] Reproduced exactly, and the error was mine: **NG0950**. The workflows rewrite moved polling
+      into the constructor, where a required input is not yet bound. The first poll threw, the catch
+      said "Request failed", and the retry five seconds later succeeded
+- [x] Polling starts from an effect now, which also fixed something `ngOnInit` could not: Angular
+      reuses the component when only the route parameter changes, so navigating between runs kept
+      polling the first id forever
+
+### Knowledge refusing a Viewer
+- [x] Investigated end to end. **The backend was right**: Viewer holds `customer.read` and
+      `order.read`, so 403 `knowledge.read_denied` is correct. Admin answers the same question
+      correctly, cited to Authentication Policy v2
+- [x] The UI dressed a refusal as a failure. A caller without the permission now gets the
+      explanation instead of a search box certain to be refused, and is told the answer may well
+      exist
+
+### Chat had two scrollbars
+- [x] The body scrolled as well as the transcript. The body no longer scrolls at all; exactly one
+      region does
+- [x] Two details that are easy to get wrong: the thread needs `min-height: 0` or the flex child
+      refuses to shrink and pushes the composer off-screen, and the bar's height is reserved as
+      **padding on the shell, not a margin on the content** - a top margin on a first child
+      collapses out onto the body and adds phantom overflow. Measured after: body overflow 0
+
+### The "unresponsive page" was not the application
+- [x] Could NOT reproduce the dynamic-import failure in three targeted attempts: navigating
+      mid-stream, six saturated connections against Chrome's per-origin limit, and a rebuild landing
+      during navigation
+- [x] Measured the machine instead: **0.4 GB free of 7.3 GB**, Ollama holding 1.7 GB, five of six
+      containers OOM-killed, and 37 orphaned node processes from failed test-worker starts
+- [x] That explains every reported symptom - inconsistent, worse after a chat, fixed by a new tab
+- [x] Handled the class of failure correctly anyway: a failed lazy import cannot be retried, because
+      the filename is gone after a redeploy. One reload to the destination, recorded per tab
+
+## Approvals, configuration, and the engineering review  `[x]`
+
+### Approvals is two pages, not one with a button hidden
+- [x] For a non-approver it was a title, a subtitle and one grey line in empty space - it read as a
+      page that had failed to load rather than a boundary that had been enforced
+- [x] The queue stays hidden from them, and that is the server's rule: the listing endpoint refuses
+      without `highrisk.execute`, because the queue holds the exact arguments of pending destructive
+      actions. The page no longer asks for it either
+- [x] What replaces the space is the reasoning, the three steps of what happens, and a link to their
+      own runs. **A person who cannot act still needs to know the feature works**
+
+### Managed database URIs
+- [x] Every hosted PostgreSQL hands out `postgres://user:pass@host/db`, and **Npgsql does not accept
+      that**. Deploying meant hand-translating a URI, and the failure is a confusing authentication
+      error rather than a format one. Same for Redis, where `rediss://` means TLS and
+      StackExchange.Redis wants `ssl=True`
+- [x] Both converted at startup; a native string passes through untouched. TLS required for any
+      remote host whether or not the URI says so - defaulting to plaintext on a missing parameter
+      would be a quiet downgrade
+- [x] 20 tests against the shapes providers actually emit. **One caught a bug in this code before it
+      shipped**: `DbConnectionStringBuilder.ContainsKey` answers "is this a keyword I recognise", not
+      "was it set", so the TLS default would never have applied
+
+### Separation of concerns
+- [x] `toProblem` lived in `conversation.ts` and was imported by six features, so a page with nothing
+      to do with chat pulled in the chat module to describe an HTTP error
+- [x] Duration formatting was the same expression written twice, and the copies had begun to diverge
+- [x] `document-upload` was 560 lines - 188 of CSS, plus validation testable only by building a
+      component, a DOM and a fake API. Now 337, with the rules extracted and tested
+- [x] **Deliberately not split**: `DeepResearchWorkflow`, 723 lines. It is one pipeline with a
+      private method per phase and reads top to bottom as the thing it is. Five classes that only
+      ever run in sequence would be more files and less clarity. Long is not badly factored
+
+### Performance, measured
+- [x] Audit came back mostly clean: every timer has cleanup, no page issues a duplicate request
+- [x] `/api/documents/formats` was refetched on every Knowledge visit for an endpoint whose answer
+      cannot change while the page is open. **3 calls became 1**
+- [x] A run waiting for approval polled every four seconds forever - an approval may sit for its
+      24-hour expiry, so twenty thousand requests to watch something no machine will change. Now
+      four seconds for what moves by itself, thirty for what waits on a person. **0 requests in 14
+      idle seconds, down from 3**
+- [x] The banner also stopped calling a paused run "running"
+
+### Negative flows, tested by stopping the API
+- [x] Users saw `Http failure response for http://localhost:4200/api/approvals: 502 Bad Gateway` -
+      an internal URL, a status code, nothing actionable
+- [x] **Two pages stated things that were false.** Capabilities announced "No capabilities are
+      registered"; Approvals showed an error *and* "Nothing awaiting a decision" - and telling an
+      approver there is nothing to approve is the one thing that screen must never get wrong
+- [x] Workflows and Knowledge said nothing at all, because their catch blocks swallowed the failure.
+      An unreachable API rendered as "No runs yet", which is false about the user's own data
+- [x] A transport failure now says the request never arrived, so nothing was changed. Retry offered
+      only where it can help - never a 403, because retrying a refusal teaches people the button
+      does nothing. Verified: retry recovered the page from error to 8 rows without a reload
+
+## Documentation site  `[x]`
+- [x] 18 pages of Docusaurus under `website/`, ordered the way a request travels through the system
+- [x] Written to explain **why**, naming the bug where a decision came from one
+- [x] `onBrokenLinks: throw` - documentation linking to a renamed page is worse than documentation
+      that is missing, because a reader trusts it until it wastes their time
+- [x] Deployed by **Netlify**, not GitHub Pages: a Pages site needs a public repository on the Free
+      plan and this one is private by choice. The build passed and only the publish failed, with a
+      bare `HttpError: Not Found` that read like a broken workflow
+- [x] CI still builds it, so a broken link fails next to the commit that caused it
+
 ## Known gaps
 - The Azure profile is wired and its registration is tested, but no call has ever reached Azure.
   Only the Ollama path is runtime-verified end to end. See docs/azure.md.
-- No deployment stage, because there is no target.
+- No deployment stage for the application, because there is no target. The analysis is done and
+  the recommendation is Cloud Run or Azure Container Apps over Render - same Dockerfile,
+  scale-to-zero, seconds to wake rather than tens of seconds. See the Deployment page.
+- **No free tier will host Ollama.** A deployed instance must call a hosted model, so "deployment
+  stays free" and "the AI works" need a deliberate choice between a provider's free tier and paying
+  for Azure OpenAI. Named rather than discovered after picking a host.
+- The documentation site builds and is archived on every push but is not served anywhere yet: it
+  needs one field set in the Netlify UI (Base directory: `website`).
+- The token is readable by any XSS, because it lives in sessionStorage. This is the first thing to
+  change before real users, and the answer is Entra ID with MSAL rather than extending the
+  development issuer.
+- Sign-out does not invalidate the token server-side; JWTs are stateless and it stays valid until
+  `exp`. Mitigated by the 60-minute lifetime.
 - The Workflow section has a launcher, a run list and a run detail view. Its detailed requirements
   have still not been given, so it is polished rather than complete.
 - Reconciliation closes an abandoned run but cannot say when it stopped, only when that was

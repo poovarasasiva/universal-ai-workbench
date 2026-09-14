@@ -25,6 +25,11 @@ public static class AiServiceCollectionExtensions
         services.AddMetrics();
         services.AddSingleton<TokenUsageTracker>();
 
+        // Singleton: what a provider can do is a property of the deployment, not of a request, and
+        // learning it per request would learn it repeatedly.
+        services.AddSingleton<UniversalAIWorkbench.Application.Configuration.IModelCapabilityRegistry,
+            UniversalAIWorkbench.Application.Configuration.ModelCapabilityRegistry>();
+
         var aiOptions = configuration.GetSection(AiOptions.SectionName).Get<AiOptions>() ?? new AiOptions();
 
         // A single pooled, resilient HttpClient shared by every AI provider call. Retries cover

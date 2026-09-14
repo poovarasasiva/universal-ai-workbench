@@ -24,12 +24,15 @@ public sealed class StructuredOutputService
 {
     private readonly IOptionsMonitor<AiOptions> _aiOptions;
     private readonly ILogger<StructuredOutputService> _logger;
+    private readonly IModelCapabilityRegistry _capabilities;
 
     public StructuredOutputService(
-        IOptionsMonitor<AiOptions> aiOptions, ILogger<StructuredOutputService> logger)
+        IOptionsMonitor<AiOptions> aiOptions, ILogger<StructuredOutputService> logger,
+        IModelCapabilityRegistry capabilities)
     {
         _aiOptions = aiOptions;
         _logger = logger;
+        _capabilities = capabilities;
     }
 
     public async Task<Result<T>> GenerateAsync<T>(
@@ -120,14 +123,40 @@ public sealed class StructuredOutputService
         {
             ChatResponse<T> response;
 
+            // The options this service builds do not name a model - the client already knows which
+            // one it is - so ask the client. Recording under a placeholder would file every
+            // provider's behaviour under one key and teach the registry nothing.
+            var modelId = options?.ModelId
+                ?? (client.GetService(typeof(ChatClientMetadata)) as ChatClientMetadata)?.DefaultModelId
+                ?? "unknown";
+
+            // Asked before trying. The platform used to make a constrained request on every
+            // structured call, have it refused, and retry unconstrained - correct, and one wasted
+            // model round trip every time for the entire life of the process. Once a provider has
+            // refused a schema we know it will refuse the next one, so we go straight to the path
+            // that works.
+            if (_capabilities.SupportsStructuredOutput(modelId) == false)
+            {
+                return await TryUnconstrainedAsync<T>(client, messages, options, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
             try
             {
                 response = await client
                     .GetResponseAsync<T>(messages, options, cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
+
+                // Recorded on success too, so an operator who wrongly configured a capable model
+                // as incapable is corrected by what actually happened.
+                _capabilities.ObserveStructuredOutput(modelId, supported: true);
             }
             catch (Exception ex) when (IsSchemaRejection(ex))
             {
+                // Remembered for this process only. Never persisted: a provider upgrade should be
+                // picked up on the next restart rather than remembered as broken for ever.
+                _capabilities.ObserveStructuredOutput(modelId, supported: false);
+
                 // The provider accepted the request but could not compile the schema into its
                 // constrained decoder. Local runtimes support a narrower JSON Schema subset than
                 // hosted ones, and which constructs are rejected is not discoverable up front.

@@ -1,5 +1,7 @@
 using UniversalAIWorkbench.Api.Infrastructure;
+using UniversalAIWorkbench.AI.Providers;
 using UniversalAIWorkbench.Application.Agents;
+using UniversalAIWorkbench.Application.Configuration;
 using UniversalAIWorkbench.Infrastructure.Persistence;
 
 namespace UniversalAIWorkbench.Api.Endpoints;
@@ -19,6 +21,12 @@ public static class AgentEndpoints
 {
     public static IEndpointRouteBuilder MapAgentEndpoints(this IEndpointRouteBuilder routes)
     {
+        routes.MapGet("/api/models", ListModels)
+            .WithTags("Models")
+            .WithName("ListModels")
+            .WithSummary("Models this deployment routes to, and what each is known to support.")
+            .RequireRateLimiting(RateLimiting.Api);
+
         routes.MapGet("/api/agents", List)
             .WithTags("Agents")
             .WithName("ListAgents")
@@ -26,6 +34,45 @@ public static class AgentEndpoints
             .RequireRateLimiting(RateLimiting.Api);
 
         return routes;
+    }
+
+    /// <summary>
+    /// What each role's model is known to be able to do.
+    ///
+    /// "Known" is doing work in that sentence. A capability can be asserted in configuration,
+    /// observed from what a provider actually did, or simply unknown - and the three are reported
+    /// distinctly, because "we have not found out" and "it cannot" lead to different decisions.
+    /// </summary>
+    private static IResult ListModels(
+        HttpContext context,
+        IModelRouter router,
+        IModelCapabilityRegistry capabilities,
+        TenantProvider tenantProvider,
+        IHostEnvironment environment)
+    {
+        var caller = CallerContextResolver.Resolve(context, environment);
+        tenantProvider.Assign(caller.TenantId);
+
+        var roles = Enum.GetValues<ModelRole>()
+            .Where(router.Supports)
+            .Select(role =>
+            {
+                var modelId = router.ResolveModelId(role);
+                var known = capabilities.Describe(modelId);
+
+                return new
+                {
+                    role = role.ToString(),
+                    modelId,
+                    toolCalling = known.ToolCalling,
+                    structuredOutput = known.StructuredOutput,
+                    vision = known.Vision,
+                    streaming = known.Streaming,
+                    contextTokens = known.ContextTokens
+                };
+            });
+
+        return TypedResults.Ok(new { models = roles });
     }
 
     private static IResult List(

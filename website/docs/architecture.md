@@ -22,7 +22,7 @@ that PostgreSQL, Angular or a language model exist.
 │  minimal APIs · auth · rate limiting · ProblemDetails          │
 ├───────────────────────────────────────────────────────────────┤
 │  .AI                    │  .Infrastructure                     │
-│  chat, agents,          │  EF Core, Qdrant, Mongo, Redis,      │
+│  chat, agents,          │  EF Core, Qdrant, Redis,             │
 │  workflows, guardrails  │  document storage, HTTP clients      │
 ├───────────────────────────────────────────────────────────────┤
 │  UniversalAIWorkbench.Application                             │

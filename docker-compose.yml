@@ -25,22 +25,6 @@ services:
       timeout: 5s
       retries: 10
 
-  mongodb:
-    image: mongo:8
-    mem_limit: 512m
-    environment:
-      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-workbench}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-workbench}
-      MONGO_INITDB_DATABASE: ${MONGO_DB:-workbench}
-    ports: ["27017:27017"]
-    volumes:
-      - mongo-data:/data/db
-    healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
   redis:
     image: redis:7-alpine
     mem_limit: 320m
@@ -142,6 +126,5 @@ services:
 
 volumes:
   postgres-data:
-  mongo-data:
   qdrant-data:
   ollama-models:

@@ -21,8 +21,6 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence;
 /// So both are accepted here. A native connection string is passed through untouched — this only
 /// converts what is unambiguously a URI, and a value that is already in the provider's own format
 /// is left exactly as it was.
-///
-/// MongoDB needs none of this: its driver takes mongodb:// and mongodb+srv:// directly.
 /// </summary>
 public static class ConnectionStrings
 {

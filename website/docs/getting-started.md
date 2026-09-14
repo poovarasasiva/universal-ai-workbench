@@ -15,12 +15,12 @@ Everything runs on your machine and costs nothing. No API key, no cloud account.
 |---|---|
 | **.NET 10 SDK** | The API and all four class libraries |
 | **Node 20+** | The Angular frontend |
-| **Docker Desktop** | PostgreSQL, Qdrant, MongoDB, Redis, Ollama, SearxNG |
+| **Docker Desktop** | PostgreSQL, Qdrant, Redis, Ollama, SearxNG |
 | **~8 GB RAM** | See the note below — this matters more than it looks |
 
 :::warning Memory is the real constraint
-Ollama holds about **1.7 GB** with a model loaded, and the five other containers add roughly
-1 GB more. On an 8 GB machine also running a browser and an IDE you will be close to the edge.
+Ollama holds about **1.7 GB** with a model loaded, and the four other containers add roughly
+700 MB more. On an 8 GB machine also running a browser and an IDE you will be close to the edge.
 
 When memory runs out the symptoms are confusing rather than obvious: Chrome discards a tab and its
 lazy-loaded chunks fail with `Failed to fetch dynamically imported module`, containers get killed,

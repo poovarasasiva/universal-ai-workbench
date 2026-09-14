@@ -95,7 +95,6 @@ Free managed tiers exist for everything this needs:
 |---|---|
 | PostgreSQL | Neon, Supabase |
 | Qdrant | Qdrant Cloud free cluster |
-| MongoDB | Atlas M0 |
 | Redis | Upstash |
 
 Nothing in the application assumes a local database. Connection strings come from configuration and

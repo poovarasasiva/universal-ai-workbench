@@ -16,7 +16,7 @@ central package management keeps versions in one file.
 | **Domain** | Entities, `Result<T>`/`Error`, permissions, risk levels | nothing |
 | **Application** | Capabilities, policy evaluation, activity, and the **ports** other layers implement | Domain |
 | **AI** | Chat, agents, workflow engine, guardrails, prompts | Application, Domain |
-| **Infrastructure** | EF Core, Qdrant, Mongo, Redis, document storage, HTTP clients | Application, Domain |
+| **Infrastructure** | EF Core, Qdrant, Redis, document storage, HTTP clients | Application, Domain |
 | **Api** | Endpoints, authentication, rate limiting, middleware, hosted services | all of the above |
 
 `Application` owns the interfaces; `Infrastructure` implements them. Swapping Ollama for Azure

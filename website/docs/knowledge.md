@@ -12,7 +12,7 @@ model is **never called at all** and the platform says so rather than filling th
 ## The pipeline
 
 ```text
-upload → extract text → chunk → embed → store in Qdrant (+ chunks in MongoDB)
+upload → extract text → chunk → embed → store in Qdrant (+ metadata in PostgreSQL)
 
 ask → embed the question → search → threshold → fence the passages → answer with citations
 ```

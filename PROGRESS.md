@@ -16,7 +16,7 @@ Nothing is marked `[x]` until it compiles, its tests pass, and it has been exerc
 - [x] Structured JSON logging (Serilog)
 - [x] OpenTelemetry traces + metrics with OTLP export
 - [x] Health checks: `/health/live`, `/health/ready`, `/health`
-- [x] Docker Compose: PostgreSQL, MongoDB, Redis, Qdrant, Ollama, optional OTel collector
+- [x] Docker Compose: PostgreSQL, Redis, Qdrant, Ollama, optional OTel collector
 - [x] Least-privilege read-only PostgreSQL role for AI data tools
 - [x] Dev scripts (PowerShell + bash), `.env.example`, `.gitignore`
 - [x] Unit tests green
@@ -50,7 +50,9 @@ in response header and every log line, OpenAPI document served.
 - [x] Indexes for the actual access paths; per-tenant unique business codes
 - [x] Database-backed audit sink on its own context, so denials survive a rollback
 - [x] Seed data across two tenants, so isolation is testable from the first run
-- [ ] MongoDB operational-events data source and data tool
+- [ ] An operational-events data source and data tool. MongoDB was provisioned for this and
+      removed again once it was clear nothing used it - see the note in Known gaps. Reintroduce a
+      store when the feature is built, chosen for what it then needs
 - [ ] CRUD API surface for Customer/Order/Incident/Document
 ## Phase 4 - RAG  `[x]`
 - [x] Boundary-aware chunking with overlap (paragraph > sentence > word > hard cut)
@@ -686,6 +688,12 @@ Every one reproduced before being fixed, and verified after.
 - [x] CI still builds it, so a broken link fails next to the commit that caused it
 
 ## Known gaps
+- MongoDB was removed. It had a package reference, a connection string, a compose service and a
+  512 MB container - and **no code used it**: no `IMongoClient`, no `GetCollection`, nothing. It
+  had been provisioned for the operational-events feature in Phase 3, which was never built.
+  Document chunks are in PostgreSQL and retrieval excerpts come from Qdrant payloads. Found by
+  stopping it to free memory and noticing nothing broke, which is a poor way to discover an unused
+  dependency and better than not discovering it.
 - The Azure profile is wired and its registration is tested, but no call has ever reached Azure.
   Only the Ollama path is runtime-verified end to end. See docs/azure.md.
 - No deployment stage for the application, because there is no target. The analysis is done and
@@ -747,7 +755,7 @@ count, is the binding constraint:
 
 Loading a second model pushed the Docker VM into memory exhaustion severe enough that the
 Docker Engine API itself began returning 500s. Compose now sets modest `mem_limit` values on
-PostgreSQL, MongoDB, Redis and Qdrant so they cannot crowd out the model runtime, and the
+PostgreSQL, Redis and Qdrant so they cannot crowd out the model runtime, and the
 README documents the 8 GiB requirement with the `.wslconfig` change.
 
 Smaller models were evaluated as a workaround and rejected for the tool-calling path:

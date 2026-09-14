@@ -8,7 +8,7 @@ The platform must be fully runnable by a developer with no paid API key, while k
 
 ## Decision
 
-Ollama is the default provider, running as a Docker Compose service alongside PostgreSQL, MongoDB, Redis and Qdrant. A companion `ollama-pull` service downloads the configured chat and embedding models on first `docker compose up`, so setup is one command rather than a manual checklist. No OpenAI or Azure key is required for any default code path.
+Ollama is the default provider, running as a Docker Compose service alongside PostgreSQL, Redis and Qdrant. A companion `ollama-pull` service downloads the configured chat and embedding models on first `docker compose up`, so setup is one command rather than a manual checklist. No OpenAI or Azure key is required for any default code path.
 
 ## Alternatives rejected
 

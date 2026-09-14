@@ -13,7 +13,7 @@ in your own data, take actions on your behalf, and stop for a human before doing
 destructive.
 
 It runs entirely on your machine, free, with no API key — a local model through Ollama, PostgreSQL,
-Qdrant, MongoDB, Redis and SearxNG in Docker. The same code runs against Azure OpenAI by changing
+Qdrant, Redis and SearxNG in Docker. The same code runs against Azure OpenAI by changing
 configuration, with no `if (provider == ...)` anywhere in the business logic.
 
 ## The idea it is built around

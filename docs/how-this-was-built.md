@@ -114,7 +114,6 @@ docker compose up -d
 |---|---|---|
 | **PostgreSQL** | A traditional database (tables, rows) | Orders, customers, approvals, the audit log |
 | **Qdrant** | A *vector* database | Finding documents by meaning — see below |
-| **MongoDB** | A document database | Flexible event data |
 | **Redis** | A very fast short-term memory | Remembering "I already handled this request" |
 | **Ollama** | Runs the AI model on your own machine | So the whole thing is free and offline |
 | **SearxNG** | A private web-search engine | Web research without paying for an API |

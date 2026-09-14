@@ -6,13 +6,12 @@ sidebar_position: 6
 
 # Database
 
-Four stores, each for something it is genuinely better at. PostgreSQL is the system of record.
+Three stores, each for something it is genuinely better at. PostgreSQL is the system of record.
 
 | Store | Holds | Why not PostgreSQL |
 |---|---|---|
 | **PostgreSQL** | Customers, orders, incidents, workflow runs, approvals, audit, quotas, capability policy | — |
 | **Qdrant** | Vector embeddings for retrieval | Purpose-built ANN search; pgvector would also work and is the obvious consolidation if you want one store |
-| **MongoDB** | Document chunks and extracted text | Schemaless chunk payloads that change shape as parsers improve |
 | **Redis** | Idempotency keys, short-lived caches | Expiry as a first-class feature |
 
 ## Tenant isolation

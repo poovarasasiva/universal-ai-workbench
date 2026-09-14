@@ -80,7 +80,7 @@ A modular monolith ([ADR-001](docs/architecture-decisions/ADR-001-modular-monoli
 | `Domain` | Entities, `Result`/`Error`, risk levels, permissions, `CallerContext`. No dependencies. |
 | `Application` | Configuration contracts, use cases, orchestration ports. |
 | `AI` | The **only** place that knows which AI provider is active. |
-| `Infrastructure` | PostgreSQL, MongoDB, Redis, Qdrant, external adapters. |
+| `Infrastructure` | PostgreSQL, Redis, Qdrant, external adapters. |
 | `Api` | HTTP surface, auth, health, telemetry wiring. |
 
 ---
@@ -89,7 +89,7 @@ A modular monolith ([ADR-001](docs/architecture-decisions/ADR-001-modular-monoli
 
 **Backend** — .NET 10, ASP.NET Core minimal APIs, Microsoft.Extensions.AI, Microsoft Agent Framework, MCP .NET SDK, EF Core, Serilog, OpenTelemetry, Polly (via `Microsoft.Extensions.Http.Resilience`).
 
-**Local, free, offline** — Ollama (chat + embeddings), Qdrant, PostgreSQL, MongoDB, Redis, all via Docker Compose.
+**Local, free, offline** — Ollama (chat + embeddings), Qdrant, PostgreSQL, Redis, all via Docker Compose.
 
 **Cloud path** — Azure OpenAI / OpenAI, Azure AI Search, Blob Storage, Entra ID, Key Vault, Application Insights. None of it is required to run locally.
 
@@ -107,7 +107,6 @@ Memory matters far more than CPU count here, and getting it wrong looks like a p
 
 | Container | Idle |
 |---|---|
-| MongoDB | 185 MB |
 | Qdrant | 32 MB |
 | PostgreSQL | 24 MB |
 | Redis | 5 MB |

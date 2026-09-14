@@ -1,3 +1,5 @@
+using UniversalAIWorkbench.Domain.Entities;
+
 namespace UniversalAIWorkbench.Application.Rag;
 
 /// <summary>
@@ -36,6 +38,20 @@ public sealed record DocumentChunk
     /// <summary>False once a newer version supersedes it. Excluded from retrieval by default.</summary>
     public bool IsCurrent { get; init; } = true;
 
+    /// <summary>
+    /// The document's visibility, denormalised onto every chunk.
+    ///
+    /// Copied here rather than joined at query time because the filter has to run inside the
+    /// vector search. A vector store cannot join to the documents table, and filtering after
+    /// retrieval would mean a caller spends their top-K budget on chunks they may not read -
+    /// quietly degrading their own results, and leaking the existence of the document through
+    /// how many results came back.
+    /// </summary>
+    public DocumentVisibility Visibility { get; init; } = DocumentVisibility.Tenant;
+
+    /// <summary>Roles permitted to retrieve this chunk when restricted. Empty when visible to the tenant.</summary>
+    public IReadOnlyList<string> AllowedRoles { get; init; } = [];
+
     public string? SourceUri { get; init; }
 }
 
@@ -66,6 +82,15 @@ public sealed record RetrievalQuery
     public bool CurrentVersionsOnly { get; init; } = true;
 
     public IReadOnlyCollection<Guid>? DocumentIds { get; init; }
+
+    /// <summary>
+    /// The caller's roles, used to filter restricted documents inside the search.
+    ///
+    /// Required rather than optional. An overload that could omit it would eventually be called
+    /// without it, and the failure mode of forgetting is that restricted documents become readable
+    /// by everyone - silently, and only in production where the restricted documents exist.
+    /// </summary>
+    public required IReadOnlySet<string> CallerRoles { get; init; }
 }
 
 /// <summary>
@@ -90,6 +115,20 @@ public interface IVectorStore
     /// <summary>Removes every chunk of a document version, used when a version is superseded or deleted.</summary>
     Task DeleteDocumentVersionAsync(
         string tenantId, Guid documentId, int version, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Updates the access rules stamped on a document's chunks.
+    ///
+    /// Needed because visibility is denormalised: changing it in the database alone would leave the
+    /// vector store enforcing the old rule, which is the dangerous direction - a document narrowed
+    /// to one role would keep answering everybody until it was next re-indexed.
+    /// </summary>
+    Task UpdateDocumentAccessAsync(
+        string tenantId,
+        Guid documentId,
+        DocumentVisibility visibility,
+        IReadOnlyList<string> allowedRoles,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>A citation the user can actually check.</summary>

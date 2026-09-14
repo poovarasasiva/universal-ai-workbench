@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using UniversalAIWorkbench.Application.Configuration;
 using UniversalAIWorkbench.Application.Rag;
+using UniversalAIWorkbench.Domain.Entities;
 using UniversalAIWorkbench.Infrastructure.Cloud;
 
 namespace UniversalAIWorkbench.Infrastructure.Rag;
@@ -119,6 +120,15 @@ public sealed class AzureAISearchVectorStore : IVectorStore
                 new SimpleField(nameof(ChunkDocument.DocumentId), SearchFieldDataType.String)
                     { IsFilterable = true },
                 new SimpleField(nameof(ChunkDocument.DocumentVersion), SearchFieldDataType.Int32)
+                    { IsFilterable = true },
+
+                // The access rules, filterable for the same reason tenant is: the check has to run
+                // inside the query, not over its results.
+                new SimpleField(nameof(ChunkDocument.Visibility), SearchFieldDataType.Int32)
+                    { IsFilterable = true },
+                new SimpleField(
+                    nameof(ChunkDocument.AllowedRoles),
+                    SearchFieldDataType.Collection(SearchFieldDataType.String))
                     { IsFilterable = true },
 
                 new SimpleField(nameof(ChunkDocument.DocumentName), SearchFieldDataType.String),
@@ -239,6 +249,67 @@ public sealed class AzureAISearchVectorStore : IVectorStore
     }
 
     /// <summary>
+    /// Rewrites the access rules on every chunk of a document.
+    ///
+    /// Azure AI Search has no update-by-query, so this reads the keys and merges. Two round trips
+    /// where Qdrant needs one - a real difference between the adapters, and not one the port can
+    /// pretend away.
+    ///
+    /// Every version, not just the current one: a superseded version stays indexed until it is
+    /// deleted, and leaving its old rules in place would let a narrowed document keep answering
+    /// through its own history.
+    /// </summary>
+    public async Task UpdateDocumentAccessAsync(
+        string tenantId,
+        Guid documentId,
+        DocumentVisibility visibility,
+        IReadOnlyList<string> allowedRoles,
+        CancellationToken cancellationToken)
+    {
+        var filter =
+            $"{nameof(ChunkDocument.TenantId)} eq '{Escape(tenantId)}' and "
+            + $"{nameof(ChunkDocument.DocumentId)} eq '{documentId:N}'";
+
+        var response = await _searchClient
+            .SearchAsync<ChunkDocument>(
+                searchText: null,
+                new SearchOptions
+                {
+                    Filter = filter,
+                    Size = 1000,
+                    Select = { nameof(ChunkDocument.Id) }
+                },
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        var updates = new List<ChunkDocument>();
+
+        await foreach (var result in response.Value.GetResultsAsync().ConfigureAwait(false))
+        {
+            if (result.Document?.Id is { Length: > 0 } id)
+            {
+                updates.Add(new ChunkDocument
+                {
+                    Id = id,
+                    Visibility = (int)visibility,
+                    AllowedRoles = allowedRoles
+                });
+            }
+        }
+
+        if (updates.Count == 0)
+        {
+            return;
+        }
+
+        // Merge rather than upload: these partial documents carry only the access fields, and an
+        // upload would blank everything else including the vector.
+        await _searchClient
+            .MergeDocumentsAsync(updates, cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Removes every chunk of one document version.
     ///
     /// Azure AI Search has no delete-by-query, so this reads the keys first and then deletes them.
@@ -305,6 +376,23 @@ public sealed class AzureAISearchVectorStore : IVectorStore
             clauses.Add($"{nameof(ChunkDocument.IsCurrent)} eq true");
         }
 
+        // Visible to the whole tenant, or restricted to a role this caller holds. Inside the query
+        // rather than over its results: post-filtering would spend the caller's top-K budget on
+        // chunks they may not read, and leak the existence of a restricted document through how
+        // many results came back.
+        var access = new List<string>
+        {
+            $"{nameof(ChunkDocument.Visibility)} eq {(int)DocumentVisibility.Tenant}"
+        };
+
+        foreach (var role in query.CallerRoles)
+        {
+            access.Add(
+                $"{nameof(ChunkDocument.AllowedRoles)}/any(r: r eq '{Escape(role)}')");
+        }
+
+        clauses.Add($"({string.Join(" or ", access)})");
+
         return string.Join(" and ", clauses);
     }
 
@@ -346,6 +434,10 @@ public sealed class AzureAISearchVectorStore : IVectorStore
 
         public bool IsCurrent { get; set; }
 
+        public int Visibility { get; set; }
+
+        public IReadOnlyList<string> AllowedRoles { get; set; } = [];
+
         public string? SourceUri { get; set; }
 
         public IReadOnlyList<float> ContentVector { get; set; } = [];
@@ -361,6 +453,8 @@ public sealed class AzureAISearchVectorStore : IVectorStore
             Sequence = chunk.Sequence,
             Content = chunk.Content,
             IsCurrent = chunk.IsCurrent,
+            Visibility = (int)chunk.Visibility,
+            AllowedRoles = chunk.AllowedRoles,
             SourceUri = chunk.SourceUri,
             ContentVector = embedding.ToArray()
         };
@@ -369,6 +463,8 @@ public sealed class AzureAISearchVectorStore : IVectorStore
         {
             Id = Id,
             TenantId = TenantId,
+            Visibility = (DocumentVisibility)Visibility,
+            AllowedRoles = AllowedRoles,
             DocumentId = Guid.TryParseExact(DocumentId, "N", out var parsed) ? parsed : Guid.Empty,
             DocumentName = DocumentName,
             DocumentVersion = DocumentVersion,

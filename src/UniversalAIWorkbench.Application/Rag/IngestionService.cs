@@ -4,9 +4,20 @@ using Microsoft.Extensions.Options;
 using UniversalAIWorkbench.Application.Configuration;
 using UniversalAIWorkbench.Domain.Common;
 
+using UniversalAIWorkbench.Domain.Entities;
+
 namespace UniversalAIWorkbench.Application.Rag;
 
 /// <param name="DocumentId">Existing document to add a version to; null creates a new document.</param>
+/// <param name="Visibility">
+/// Who inside the tenant may retrieve this. Defaults to the whole tenant, which is the behaviour
+/// that existed before restriction was possible - so an existing caller that does not set it gets
+/// exactly what it got before.
+/// </param>
+/// <param name="AllowedRoles">
+/// Roles that may read it when restricted. Empty with Restricted visibility means nobody, which is
+/// the safe reading of "restricted to nothing".
+/// </param>
 public sealed record IngestionRequest(
     string TenantId,
     string DocumentName,
@@ -14,7 +25,9 @@ public sealed record IngestionRequest(
     string Content,
     string UploadedBy,
     Guid? DocumentId = null,
-    string? SourceUri = null);
+    string? SourceUri = null,
+    DocumentVisibility Visibility = DocumentVisibility.Tenant,
+    IReadOnlyList<string>? AllowedRoles = null);
 
 public sealed record IngestionResult(
     Guid DocumentId, int Version, int ChunkCount, string Hash, bool AlreadyIndexed);
@@ -137,6 +150,12 @@ public sealed class IngestionService
                     Sequence = index,
                     Content = text,
                     IsCurrent = true,
+
+                    // Stamped on every chunk, because the access check runs inside the vector
+                    // query and a vector store cannot join back to the documents table.
+                    Visibility = request.Visibility,
+                    AllowedRoles = request.AllowedRoles ?? [],
+
                     SourceUri = request.SourceUri
                 })
                 .ToList();

@@ -38,9 +38,16 @@ public sealed class Retriever
         _logger = logger;
     }
 
+    /// <param name="callerRoles">
+    /// Used to filter restricted documents inside the vector query. Required rather than defaulted
+    /// to empty: defaulting would make a forgotten argument silently narrow a caller's results,
+    /// and a caller who cannot see a document they should is a bug reported as "search is broken"
+    /// rather than as a permissions mistake.
+    /// </param>
     public async Task<GroundingContext> RetrieveAsync(
         string tenantId,
         string question,
+        IReadOnlySet<string> callerRoles,
         CancellationToken cancellationToken,
         IReadOnlyCollection<Guid>? documentIds = null,
         bool currentVersionsOnly = true)
@@ -56,7 +63,8 @@ public sealed class Retriever
             CandidateCount = Math.Max(options.CandidateCount, options.TopK),
             ScoreThreshold = options.ScoreThreshold,
             CurrentVersionsOnly = currentVersionsOnly,
-            DocumentIds = documentIds
+            DocumentIds = documentIds,
+            CallerRoles = callerRoles
         };
 
         var embedding = await _embeddings

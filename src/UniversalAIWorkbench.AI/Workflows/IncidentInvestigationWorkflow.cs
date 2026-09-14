@@ -71,7 +71,8 @@ public sealed class IncidentInvestigationWorkflow : IWorkflow
         }
 
         var dataTask = GatherDataAsync(request, context, cancellationToken);
-        var knowledgeTask = _retriever.RetrieveAsync(request.Caller.TenantId, request.Input, cancellationToken);
+        var knowledgeTask = _retriever.RetrieveAsync(
+            request.Caller.TenantId, request.Input, request.Caller.Roles, cancellationToken);
 
         await Task.WhenAll(dataTask, knowledgeTask).ConfigureAwait(false);
 

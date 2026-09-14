@@ -153,6 +153,9 @@ public sealed class WorkbenchDbContext : DbContext
     {
         builder.Entity<Document>(entity =>
         {
+            entity.Property(document => document.Visibility).HasConversion<int>();
+            entity.Property(document => document.AllowedRoles).HasMaxLength(512);
+
             entity.Property(document => document.TenantId).HasMaxLength(64).IsRequired();
             entity.Property(document => document.Name).HasMaxLength(512).IsRequired();
             entity.Property(document => document.ContentType).HasMaxLength(128).IsRequired();

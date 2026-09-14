@@ -113,7 +113,8 @@ public static class KnowledgeEndpoints
                 .ToProblem(context);
         }
 
-        var grounding = await retriever.RetrieveAsync(caller.TenantId, request.Question, cancellationToken);
+        var grounding = await retriever.RetrieveAsync(
+            caller.TenantId, request.Question, caller.Roles, cancellationToken);
 
         return TypedResults.Ok(new
         {

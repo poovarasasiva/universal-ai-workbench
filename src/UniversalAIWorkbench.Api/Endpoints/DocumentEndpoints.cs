@@ -4,6 +4,7 @@ using UniversalAIWorkbench.Api.Infrastructure;
 using UniversalAIWorkbench.Application.Documents;
 using UniversalAIWorkbench.Application.Rag;
 using UniversalAIWorkbench.Domain.Common;
+using UniversalAIWorkbench.Domain.Entities;
 using UniversalAIWorkbench.Domain.Security;
 using UniversalAIWorkbench.Infrastructure.Documents;
 using UniversalAIWorkbench.Infrastructure.Persistence;
@@ -51,6 +52,11 @@ public static class DocumentEndpoints
             .WithSummary("Lists documents for the caller's tenant.")
             .RequireRateLimiting(RateLimiting.Api);
 
+        group.MapPut("/{id:guid}/access", SetAccessAsync)
+            .WithName("SetDocumentAccess")
+            .WithSummary("Changes who inside the tenant may read a document.")
+            .RequireRateLimiting(RateLimiting.Api);
+
         group.MapGet("/{id:guid}/versions", VersionsAsync)
             .WithName("ListDocumentVersions")
             .WithSummary("Returns the version history of a document.")
@@ -76,6 +82,11 @@ public static class DocumentEndpoints
                 + "Optical recognition is part of the cloud profile."
         });
 
+    /// <param name="restrictedTo">
+    /// Comma-separated roles that may read this document. Omit it and the document is readable by
+    /// the whole tenant, which is what every upload did before restriction existed - so an
+    /// existing client keeps working unchanged.
+    /// </param>
     private static async Task<IResult> UploadAsync(
         IFormFile file,
         HttpContext context,
@@ -85,11 +96,34 @@ public static class DocumentEndpoints
         IDocumentStore documents,
         TenantProvider tenantProvider,
         ILoggerFactory loggerFactory,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        [FromForm] string? restrictedTo = null)
     {
         var logger = loggerFactory.CreateLogger("DocumentUpload");
         var caller = CallerContextResolver.Resolve(context);
         tenantProvider.Assign(caller.TenantId);
+
+        var roles = Document.SplitRoles(restrictedTo).ToList();
+
+        // Restricted when roles were named, tenant-visible otherwise. Inferred from the argument
+        // rather than taken as a separate flag, so there is no way to send "restricted" with no
+        // roles by accident and no way to send roles that quietly do nothing.
+        var visibility = roles.Count > 0
+            ? DocumentVisibility.Restricted
+            : DocumentVisibility.Tenant;
+
+        // An uploader cannot restrict a document to a role they do not hold themselves. Otherwise
+        // any uploader could write a document into a role they have no part in - or lock one away
+        // from everybody including themselves, which is a support ticket rather than a feature.
+        var unheld = roles.Where(role => !caller.Roles.Contains(role)).ToList();
+
+        if (unheld.Count > 0)
+        {
+            return Error.Forbidden(
+                    "document.role_not_held",
+                    $"You cannot restrict a document to a role you do not hold: {string.Join(", ", unheld)}.")
+                .ToProblem(context);
+        }
 
         if (!caller.Has(Permissions.DocumentWrite))
         {
@@ -173,7 +207,9 @@ public static class DocumentEndpoints
                 parsed.Value.Text,
                 caller.UserId,
                 DocumentId: null,
-                SourceUri: null),
+                SourceUri: null,
+                Visibility: visibility,
+                AllowedRoles: roles),
             cancellationToken);
 
         if (!result.IsSuccess)
@@ -234,8 +270,18 @@ public static class DocumentEndpoints
                 .ToProblem(context);
         }
 
+        // The same rule the vector store enforces, applied to the metadata. Without it a caller
+        // could not retrieve a restricted document's content but could still see its name, its
+        // size and when it changed - which is often the part that matters.
+        //
+        // Matched on the delimiter-wrapped token so "Admin" cannot match "SuperAdmin".
+        var roleTokens = caller.Roles.Select(Document.RoleMatchToken).ToList();
+
         var documents = await db.Documents
             .AsNoTracking()
+            .Where(document => document.Visibility == DocumentVisibility.Tenant
+                || (document.AllowedRoles != null
+                    && roleTokens.Any(token => document.AllowedRoles.Contains(token))))
             .OrderByDescending(document => document.UpdatedAt)
             .Take(100)
             .Select(document => new
@@ -260,6 +306,91 @@ public static class DocumentEndpoints
     /// Superseded versions are listed rather than hidden. They are retained deliberately - a
     /// reader checking a citation needs to see that version 2 replaced version 1, and when.
     /// </summary>
+    /// <summary>
+    /// Changes who may read a document.
+    ///
+    /// Writes to both the database and the vector store, and the order matters. The vector store
+    /// is updated first when a document is being NARROWED, so there is no window in which the
+    /// database says restricted while retrieval still answers everybody. When widening, the
+    /// database goes first for the same reason in reverse - the window that exists is one where
+    /// the document is less visible than intended, which is the safe direction to be wrong in.
+    /// </summary>
+    private static async Task<IResult> SetAccessAsync(
+        Guid id,
+        [FromBody] DocumentAccessRequest request,
+        HttpContext context,
+        WorkbenchDbContext db,
+        IVectorStore vectorStore,
+        TenantProvider tenantProvider,
+        CancellationToken cancellationToken)
+    {
+        var caller = CallerContextResolver.Resolve(context);
+        tenantProvider.Assign(caller.TenantId);
+
+        if (!caller.Has(Permissions.DocumentWrite))
+        {
+            return Error.Forbidden("document.write_denied", "You may not change document access.")
+                .ToProblem(context);
+        }
+
+        var document = await db.Documents
+            .FirstOrDefaultAsync(record => record.Id == id, cancellationToken);
+
+        // Reported as absent rather than forbidden when the caller cannot already read it, so this
+        // route cannot be used to discover which restricted documents exist.
+        if (document is null
+            || (document.Visibility == DocumentVisibility.Restricted
+                && !document.AllowedRoleSet().Overlaps(caller.Roles)))
+        {
+            return Error.NotFound("document.not_found", "No such document.").ToProblem(context);
+        }
+
+        var roles = Document.SplitRoles(request.RestrictedTo).ToList();
+
+        var unheld = roles.Where(role => !caller.Roles.Contains(role)).ToList();
+
+        if (unheld.Count > 0)
+        {
+            return Error.Forbidden(
+                    "document.role_not_held",
+                    $"You cannot restrict a document to a role you do not hold: {string.Join(", ", unheld)}.")
+                .ToProblem(context);
+        }
+
+        var visibility = roles.Count > 0
+            ? DocumentVisibility.Restricted
+            : DocumentVisibility.Tenant;
+
+        var narrowing = visibility == DocumentVisibility.Restricted
+            && document.Visibility == DocumentVisibility.Tenant;
+
+        if (narrowing)
+        {
+            await vectorStore
+                .UpdateDocumentAccessAsync(caller.TenantId, id, visibility, roles, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        document.Visibility = visibility;
+        document.AllowedRoles = Document.JoinRoles(roles);
+
+        await db.SaveChangesAsync(cancellationToken);
+
+        if (!narrowing)
+        {
+            await vectorStore
+                .UpdateDocumentAccessAsync(caller.TenantId, id, visibility, roles, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        return TypedResults.Ok(new
+        {
+            id,
+            visibility = visibility.ToString(),
+            restrictedTo = roles
+        });
+    }
+
     private static async Task<IResult> VersionsAsync(
         Guid id,
         HttpContext context,
@@ -280,6 +411,16 @@ public static class DocumentEndpoints
             .AsNoTracking()
             .Include(record => record.Versions)
             .FirstOrDefaultAsync(record => record.Id == id, cancellationToken);
+
+        // A restricted document the caller may not read is reported as absent, not as forbidden.
+        // Saying "you may not see this document" confirms it exists, its id is real, and somebody
+        // thought it worth restricting - which is most of what an attacker wanted to know.
+        if (document is not null
+            && document.Visibility == DocumentVisibility.Restricted
+            && !document.AllowedRoleSet().Overlaps(caller.Roles))
+        {
+            document = null;
+        }
 
         if (document is null)
         {
@@ -313,3 +454,9 @@ public static class DocumentEndpoints
         });
     }
 }
+
+/// <param name="RestrictedTo">
+/// Comma-separated roles that may read the document. Empty or absent makes it readable by the
+/// whole tenant again.
+/// </param>
+public sealed record DocumentAccessRequest(string? RestrictedTo);

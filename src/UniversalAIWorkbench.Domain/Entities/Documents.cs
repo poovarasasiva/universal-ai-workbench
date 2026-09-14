@@ -17,7 +17,80 @@ public sealed class Document : TenantEntity
     /// <summary>Version number currently treated as current. Retrieval filters on this by default.</summary>
     public int CurrentVersion { get; set; }
 
+    /// <summary>
+    /// Who inside the tenant may retrieve this document.
+    ///
+    /// Tenant isolation answers "whose data is this". It does not answer "which of our own people
+    /// should see it", and until now nothing did: any caller holding knowledge.read could retrieve
+    /// every indexed document in their tenant. That is a defensible model for a shared handbook and
+    /// the wrong one the moment somebody uploads a salary review.
+    /// </summary>
+    public DocumentVisibility Visibility { get; set; } = DocumentVisibility.Tenant;
+
+    /// <summary>
+    /// Roles that may read this when <see cref="Visibility"/> is Restricted. Comma-separated.
+    ///
+    /// Roles rather than user ids, to match how the rest of the platform decides things: a person
+    /// who changes job changes role, and a document restricted to named individuals quietly becomes
+    /// unreadable by the people who now do that job - or readable by someone who no longer does.
+    ///
+    /// An empty list with Restricted visibility means nobody can retrieve it. That is deliberate:
+    /// the safe reading of "restricted to nothing" is nothing, not everything.
+    ///
+    /// Stored wrapped in delimiters - ",Admin,Analyst," - so a SQL containment test is exact. A
+    /// plain comma-separated list would make "Admin" match "SuperAdmin", which is a privilege
+    /// escalation hiding in a string comparison.
+    /// </summary>
+    public string? AllowedRoles { get; set; }
+
     public List<DocumentVersion> Versions { get; set; } = [];
+
+    /// <summary>The roles as a set, empty when unrestricted or unset.</summary>
+    public IReadOnlySet<string> AllowedRoleSet() => SplitRoles(AllowedRoles);
+
+    /// <summary>Splits the stored form. Tolerates an unwrapped legacy value.</summary>
+    public static IReadOnlySet<string> SplitRoles(string? stored) =>
+        string.IsNullOrWhiteSpace(stored)
+            ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            : stored
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The canonical stored form: delimiter-wrapped, or null when there are none.
+    ///
+    /// One function builds it and one builds the matching predicate, so the two cannot drift into
+    /// disagreeing about where the commas go - which would fail open.
+    /// </summary>
+    public static string? JoinRoles(IEnumerable<string>? roles)
+    {
+        var cleaned = (roles ?? [])
+            .Where(role => !string.IsNullOrWhiteSpace(role))
+            .Select(role => role.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        return cleaned.Count == 0 ? null : $",{string.Join(',', cleaned)},";
+    }
+
+    /// <summary>The fragment a stored value must contain for this role to match, exactly.</summary>
+    public static string RoleMatchToken(string role) => $",{role.Trim()},";
+}
+
+/// <summary>
+/// How widely a document is readable inside its tenant.
+///
+/// Two values, deliberately. A richer scheme - per-user grants, groups, inheritance - is a real
+/// feature with real design questions, and none of them were needed to fix the actual problem:
+/// that there was no way to upload something not everyone should read.
+/// </summary>
+public enum DocumentVisibility
+{
+    /// <summary>Anyone in the tenant holding knowledge.read. The default, and the old behaviour.</summary>
+    Tenant = 0,
+
+    /// <summary>Only callers holding one of the document's allowed roles.</summary>
+    Restricted = 1
 }
 
 public enum DocumentStatus

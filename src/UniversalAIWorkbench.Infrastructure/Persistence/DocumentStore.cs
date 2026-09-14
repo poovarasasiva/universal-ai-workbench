@@ -63,7 +63,9 @@ public sealed class DocumentStore : IDocumentStore
                 Name = request.DocumentName,
                 ContentType = request.ContentType,
                 UploadedBy = request.UploadedBy,
-                CurrentVersion = 0
+                CurrentVersion = 0,
+                Visibility = request.Visibility,
+                AllowedRoles = Document.JoinRoles(request.AllowedRoles)
             };
 
             _db.Documents.Add(document);

@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Qdrant.Client;
 using Qdrant.Client.Grpc;
 using UniversalAIWorkbench.Application.Rag;
+using UniversalAIWorkbench.Domain.Entities;
 
 namespace UniversalAIWorkbench.Infrastructure.Rag;
 
@@ -47,7 +48,13 @@ public sealed class QdrantVectorStore : IVectorStore
 
         // Payload indexes on the fields every query filters by. Without them Qdrant scans the
         // payload for each filtered search, which turns tenant isolation into a latency cost.
-        foreach (var field in new[] { PayloadKeys.TenantId, PayloadKeys.EmbeddingVersion })
+        // AllowedRoles is indexed as a keyword: Qdrant matches a keyword condition against any
+        // element of an array payload, which is exactly the "does this caller hold one of these
+        // roles" question.
+        foreach (var field in new[]
+                 {
+                     PayloadKeys.TenantId, PayloadKeys.EmbeddingVersion, PayloadKeys.AllowedRoles
+                 })
         {
             await _client.CreatePayloadIndexAsync(
                 CollectionName, field, PayloadSchemaType.Keyword,
@@ -56,6 +63,10 @@ public sealed class QdrantVectorStore : IVectorStore
 
         await _client.CreatePayloadIndexAsync(
             CollectionName, PayloadKeys.IsCurrent, PayloadSchemaType.Bool,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+
+        await _client.CreatePayloadIndexAsync(
+            CollectionName, PayloadKeys.Visibility, PayloadSchemaType.Integer,
             cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
@@ -95,6 +106,11 @@ public sealed class QdrantVectorStore : IVectorStore
             point.Payload[PayloadKeys.Sequence] = chunk.Sequence;
             point.Payload[PayloadKeys.Content] = chunk.Content;
             point.Payload[PayloadKeys.IsCurrent] = chunk.IsCurrent;
+            point.Payload[PayloadKeys.Visibility] = (int)chunk.Visibility;
+
+            // Written even when empty, so a restricted document with no roles has an array that
+            // matches nothing rather than a missing key that a future filter might read as absent.
+            point.Payload[PayloadKeys.AllowedRoles] = chunk.AllowedRoles.ToArray();
 
             if (chunk.SourceUri is not null)
             {
@@ -145,6 +161,31 @@ public sealed class QdrantVectorStore : IVectorStore
             .ConfigureAwait(false);
     }
 
+    public async Task UpdateDocumentAccessAsync(
+        string tenantId,
+        Guid documentId,
+        DocumentVisibility visibility,
+        IReadOnlyList<string> allowedRoles,
+        CancellationToken cancellationToken)
+    {
+        // Every version's chunks, not just the current one. A superseded version is still indexed
+        // until it is deleted, and leaving its old rules in place would let a narrowed document
+        // keep answering through its own history.
+        var filter = new Filter();
+        filter.Must.Add(Match(PayloadKeys.TenantId, tenantId));
+        filter.Must.Add(Match(PayloadKeys.DocumentId, documentId.ToString()));
+
+        var payload = new Dictionary<string, Value>
+        {
+            [PayloadKeys.Visibility] = (int)visibility,
+            [PayloadKeys.AllowedRoles] = allowedRoles.ToArray()
+        };
+
+        await _client.SetPayloadAsync(
+            CollectionName, payload, filter, cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     private static Filter BuildFilter(RetrievalQuery query)
     {
         var filter = new Filter();
@@ -176,7 +217,56 @@ public sealed class QdrantVectorStore : IVectorStore
             filter.Must.Add(new Condition { Filter = anyOf });
         }
 
+        filter.Must.Add(AccessCondition(query.CallerRoles));
+
         return filter;
+    }
+
+    /// <summary>
+    /// The access rule, as a server-side condition: visible to the whole tenant, OR restricted to
+    /// a role this caller holds.
+    ///
+    /// Inside the query rather than after it. Post-filtering would spend the caller's top-K budget
+    /// on chunks they may not read - degrading their own results - and would leak the existence of
+    /// a restricted document through how many results came back.
+    ///
+    /// A caller with no roles therefore matches only tenant-visible documents, which is the safe
+    /// reading and needs no special case.
+    /// </summary>
+    private static Condition AccessCondition(IReadOnlySet<string> callerRoles)
+    {
+        var anyOf = new Filter();
+
+        anyOf.Should.Add(new Condition
+        {
+            Field = new FieldCondition
+            {
+                Key = PayloadKeys.Visibility,
+                Match = new Match { Integer = (int)DocumentVisibility.Tenant }
+            }
+        });
+
+        // Chunks indexed before access control existed carry no visibility payload at all. Without
+        // this they would match neither branch and every previously indexed document would vanish
+        // from search on upgrade - a silent, total outage of the knowledge base.
+        //
+        // Treating a missing value as tenant-visible is the same answer the database migration
+        // gives existing rows, and it is not fail-open in any meaningful sense: those documents
+        // were readable by the whole tenant before, because nothing else was possible. Every chunk
+        // written since always carries the key.
+        anyOf.Should.Add(new Condition
+        {
+            IsEmpty = new IsEmptyCondition { Key = PayloadKeys.Visibility }
+        });
+
+        // Qdrant matches a keyword against an array payload if any element matches, so one
+        // condition per role is enough - no need to expand the document's roles here.
+        foreach (var role in callerRoles)
+        {
+            anyOf.Should.Add(Match(PayloadKeys.AllowedRoles, role));
+        }
+
+        return new Condition { Filter = anyOf };
     }
 
     private static Condition Match(string key, string value) => new()
@@ -199,6 +289,12 @@ public sealed class QdrantVectorStore : IVectorStore
             Sequence = (int)payload[PayloadKeys.Sequence].IntegerValue,
             Content = payload[PayloadKeys.Content].StringValue,
             IsCurrent = payload[PayloadKeys.IsCurrent].BoolValue,
+            Visibility = payload.TryGetValue(PayloadKeys.Visibility, out var visibility)
+                ? (DocumentVisibility)visibility.IntegerValue
+                : DocumentVisibility.Tenant,
+            AllowedRoles = payload.TryGetValue(PayloadKeys.AllowedRoles, out var roles)
+                ? roles.ListValue.Values.Select(value => value.StringValue).ToList()
+                : [],
             SourceUri = payload.TryGetValue(PayloadKeys.SourceUri, out var uri) ? uri.StringValue : null
         };
 
@@ -218,5 +314,7 @@ internal static class PayloadKeys
     public const string Sequence = "sequence";
     public const string Content = "content";
     public const string IsCurrent = "is_current";
+    public const string Visibility = "visibility";
+    public const string AllowedRoles = "allowed_roles";
     public const string SourceUri = "source_uri";
 }

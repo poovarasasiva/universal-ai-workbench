@@ -132,6 +132,54 @@ obeyed. The same path handles pasted text, so there is one place to get this rig
 | Ask a question | `knowledge.read` | User and above |
 | List documents | `document.read` | Support and above |
 | Upload | `document.write` | Analyst and above |
+| Change who may read a document | `document.write` | Analyst and above |
+
+## 🔒 Who may read a document
+
+Tenant isolation answers *"whose data is this"*. It does not answer *"which of our own people
+should see it"* — and until recently nothing did: any caller with `knowledge.read` could retrieve
+every indexed document in their tenant.
+
+| Visibility | Means |
+|---|---|
+| **Tenant** (default) | Anyone in the tenant holding `knowledge.read`. The original behaviour |
+| **Restricted** | Only callers holding one of the document's allowed roles |
+
+```bash
+# Restricted at upload
+curl -X POST .../api/documents -F "file=@salary-review.md" -F "restrictedTo=Admin"
+
+# Changed later
+curl -X PUT .../api/documents/{id}/access -d '{"restrictedTo":"Admin,Analyst"}'
+```
+
+:::danger The check runs inside the query, never over its results
+Post-filtering would spend the caller's top-K budget on chunks they may not read — **quietly
+degrading their own results** — and would leak the existence of a restricted document through how
+many results came back.
+
+Measured: with a document restricted to Admin, an Admin gets it among 5 citations and a Support
+user gets **5 citations that do not include it** — not 4.
+:::
+
+<details>
+<summary><strong>Three details that carry the weight</strong></summary>
+
+**Roles are stored delimiter-wrapped** (`,Admin,Analyst,`). A plain comma list matched by
+containment would let `Admin` match `SuperAdmin` — a privilege escalation hiding in a string
+comparison.
+
+**Restricted with no roles means nobody**, not everybody. The safe reading of "restricted to
+nothing" is nothing.
+
+**An uploader cannot restrict a document to a role they do not hold.** Otherwise anyone could write
+a document into a role they have no part in, or lock one away from everyone including themselves.
+
+**Metadata is filtered too.** Without it you could not read a restricted document's content but
+could still see its name and size — often the part that matters. A restricted document you may not
+read is reported as **absent, not forbidden**: saying "you may not see this" confirms it exists.
+
+</details>
 
 A Viewer does not get a search box that is certain to be refused. The page explains the boundary and
 says explicitly that **the answer may well exist**, and that a role which may read knowledge would

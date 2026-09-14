@@ -116,7 +116,7 @@ public sealed partial class GroundedAnswerService
         var stopwatch = Stopwatch.StartNew();
 
         var grounding = await _retriever
-            .RetrieveAsync(caller.TenantId, question, cancellationToken)
+            .RetrieveAsync(caller.TenantId, question, caller.Roles, cancellationToken)
             .ConfigureAwait(false);
 
         if (!grounding.HasEvidence)

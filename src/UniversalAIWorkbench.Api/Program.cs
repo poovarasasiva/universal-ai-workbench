@@ -201,7 +201,7 @@ builder.Services.AddProblemDetails();
 
 // Registered before the default handler so an exhausted token budget becomes 429 rather than 500.
 builder.Services.AddExceptionHandler<TokenQuotaExceptionHandler>();
-builder.Services.AddOpenApi();
+builder.Services.AddWorkbenchOpenApi();
 
 // ---- Health --------------------------------------------------------------
 // Readiness verifies only dependencies the application genuinely cannot serve without.
@@ -295,8 +295,22 @@ app.UseStatusCodePages();
 
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();
-    app.MapScalarApiReference();
+    // AllowAnonymous, and this was the bug rather than a nicety.
+    //
+    // The authorization fallback policy requires an authenticated caller for anything that does
+    // not opt out, which is the right default and also applied to these two. So opening the API
+    // reference in a browser - which has no bearer token - returned 401, and the documentation
+    // appeared to be missing rather than protected.
+    //
+    // Safe because this block only runs in Development. In any other environment the reference is
+    // not mapped at all.
+    app.MapOpenApi().AllowAnonymous();
+    app.MapScalarApiReference(options => options
+        .WithTitle("AI Workbench API")
+        // Pre-selects the auth scheme so the token box is visible without hunting for it.
+        .AddPreferredSecuritySchemes("bearer")
+        .WithTheme(ScalarTheme.BluePlanet))
+        .AllowAnonymous();
 }
 
 // Liveness answers "is the process running"; it must never touch a dependency.

@@ -55,7 +55,7 @@ does not exist, so it would differ from Admin in no observable way.
 | 17 | Capabilities is read-only below Admin | As Support, open Capabilities | Tiles with risk levels; no toggles, no role chips |
 | 18 | Support can upload | As Support, open Knowledge | Upload area is present (`document.write`) |
 | 19 | User cannot upload | As User, open Knowledge | Can ask questions; no upload area |
-| 20 | Permissions match the role | As each role, compare the sidebar count | Viewer 2 → User → Support → Analyst → Admin 13, each a superset |
+| 20 | Permissions match the role | As each role, compare the sidebar count | **2 → 4 → 6 → 10 → 13** (Viewer, User, Support, Analyst, Admin), each a superset of the last |
 
 ## Chat
 

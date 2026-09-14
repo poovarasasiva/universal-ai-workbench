@@ -4,106 +4,150 @@ title: Architecture
 sidebar_position: 3
 ---
 
-# Architecture
+# 🏗️ Architecture
 
-## The shape
+<div class="in-one-line">
+A <strong>modular monolith</strong>: one deployable application, strict internal boundaries. One
+process to run, and dependencies that only ever point inward.
+</div>
 
-A modular monolith in five projects, with dependencies pointing inward. Nothing in `Domain` knows
-that PostgreSQL, Angular or a language model exist.
+## Level 1 — understand it in 30 seconds
 
-```text
-┌──────────────────────────────────────────────────────────────┐
-│  Angular 22 frontend                                          │
-│  zoneless · standalone · signals · lazy routes                │
-└───────────────────────────┬──────────────────────────────────┘
-                            │  JSON over HTTP, bearer token
-┌───────────────────────────▼──────────────────────────────────┐
-│  UniversalAIWorkbench.Api                                     │
-│  minimal APIs · auth · rate limiting · ProblemDetails          │
-├───────────────────────────────────────────────────────────────┤
-│  .AI                    │  .Infrastructure                     │
-│  chat, agents,          │  EF Core, Qdrant, Redis,             │
-│  workflows, guardrails  │  document storage, HTTP clients      │
-├───────────────────────────────────────────────────────────────┤
-│  UniversalAIWorkbench.Application                             │
-│  capabilities · policy · activity · ports (interfaces)        │
-├───────────────────────────────────────────────────────────────┤
-│  UniversalAIWorkbench.Domain                                  │
-│  entities · Result/Error · permissions · risk levels          │
-└───────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TD
+    U["👤 User"] --> FE["🖥️ Frontend"]
+    FE --> API["⚙️ Backend / API"]
+    API --> ORCH["✨ AI Orchestration"]
+    ORCH --> AT["🤖 Agents + 🔧 Tools + 🧠 Models"]
+    AT --> DATA["🗄️ Data & External Services"]
 ```
 
-`Application` defines interfaces; `Infrastructure` implements them. That is what makes the Azure
-profile a configuration change rather than a rewrite — see [Deployment](./deployment.md).
+That is the whole request path. Everything below is detail about one of those boxes.
 
-## A request, end to end
+## The one rule
 
-Worth following once, because every security decision in the system is on this path.
+**Dependencies point inward. Always.**
 
-```text
-"Cancel order ORD-1005, the customer changed their mind."
-   │
-   ├─ 1. Authentication      JWT validated; roles expanded into permission claims
-   ├─ 2. Rate limiting       per tenant, by cost - model calls are not metered like reads
-   ├─ 3. Input guardrail     prompt-injection and length checks, before any model sees it
-   ├─ 4. Model               given only the capability schemas this caller may use
-   │                            ↓ asks for cancel_order(orderCode, reason)
-   ├─ 5. Permission          does the caller hold order.write?
-   ├─ 6. Tenant policy       has this tenant disabled or role-restricted the capability?
-   ├─ 7. Risk gate           HighRiskWrite - pause, create an approval, stop
-   │                            ↓ a person decides, bound to these exact arguments
-   ├─ 8. Execution           ordinary C#. Validated arguments. No model involvement
-   ├─ 9. Output guardrail    empty completions and leaked tool syntax never reach a user
-   └─ 10. Audit              append-only, enforced by a database trigger
+```mermaid
+flowchart LR
+    API["Api"] --> INF["Infrastructure"]
+    API --> AI["AI"]
+    INF --> APP["Application"]
+    AI --> APP
+    APP --> DOM["Domain"]
 ```
 
-Steps 5 to 7 are the reason this project exists. The model proposes; it does not decide.
+| Project | Knows about | Contains |
+|---|---|---|
+| **Domain** | nothing | Entities, enums, rules that are true regardless of technology |
+| **Application** | Domain | Capabilities, interfaces, orchestration policy |
+| **AI** | Application | Model clients, agents, RAG, prompt handling |
+| **Infrastructure** | Application | EF Core, Qdrant, Redis, HTTP clients |
+| **Api** | all of the above | Endpoints, auth, middleware, composition |
 
-## Why a modular monolith
+`Domain` references nothing. That is what makes the rule checkable rather than aspirational — and
+it is enforced by the compiler, not by review.
 
-An agentic request is a chain of small, latency-sensitive steps sharing one security context. Split
-across services, every step in that chain becomes a network hop that has to re-establish who is
-asking — which is both slower and more places to get authorization wrong.
+:::tip Why a monolith and not microservices
+One team, one database, one deployment. Microservices would add network calls, distributed
+transactions and eventual consistency to solve a scaling problem this does not have. The module
+boundaries are real, so splitting later is a refactor rather than a rewrite. See
+[ADR-001](https://github.com/poovarasasiva/universal-ai-workbench/blob/master/docs/architecture-decisions/ADR-001-modular-monolith.md).
+:::
 
-The boundaries here are project references, and they are enforced at compile time. If this ever
-needs to be several services, those boundaries are where it splits.
+## Level 2 — developer deep dive
 
-## Decisions worth knowing about
+<details>
+<summary><strong>What happens on one chat request, step by step</strong></summary>
 
-### The model never touches anything directly
+```mermaid
+sequenceDiagram
+    participant U as 👤 User
+    participant API as ⚙️ API
+    participant G as 🛡️ Guardrails
+    participant M as 🧠 Model
+    participant I as 🔒 Capability Invoker
+    participant DB as 🗄️ PostgreSQL
 
-There is no database connection, no file handle and no HTTP client reachable from a prompt. The
-model's only power is to *name* a capability and supply arguments, which are then validated against
-a JSON schema before any C# runs.
+    U->>API: POST /api/chat  (Bearer token)
+    API->>API: Authenticate, expand roles → permissions
+    API->>G: Check the input
+    G-->>API: ok
+    API->>M: Question + the capabilities this caller may use
+    M-->>API: "call get_order_status(ORD-1001)"
+    API->>I: Invoke by name
+    I->>I: Permission? Tenant policy? Risk?
+    I->>DB: Parameterised query, tenant filter applied
+    DB-->>I: Row
+    I-->>M: Result
+    M-->>API: Answer in words
+    API-->>U: Answer + what was called + correlation id
+```
 
-### Result, not exceptions, for expected failures
+The model never reaches `DB`. It produces a *name and arguments*; the invoker decides whether that
+becomes anything.
 
-"Order not found" and "you may not do that" are outcomes, not exceptions. They return
-`Result<T>` and become RFC 7807 ProblemDetails at the edge. Exceptions are reserved for genuine
-faults, which keeps stack traces meaningful.
+</details>
 
-### Tenant isolation is a query filter, not a convention
+<details>
+<summary><strong>The three gates every capability call passes</strong></summary>
 
-EF Core global query filters apply the tenant to every query. A developer who forgets a `WHERE`
-clause gets isolation anyway. See [Database](./database.md).
+| # | Gate | Question | Where |
+|---|---|---|---|
+| 1 | **Permission** | Does this caller hold it? | Claims on the token |
+| 2 | **Tenant policy** | Has an admin disabled or narrowed it? | Database, per tenant |
+| 3 | **Risk** | Is this dangerous enough to need a human? | Capability descriptor |
 
-### The audit trail is append-only in the database
+Each can only subtract. There is no path that adds permission, which means no combination of
+settings can widen access beyond the role.
 
-Not "we only ever insert". A PostgreSQL trigger rejects `UPDATE` and `DELETE`, which was verified
-by trying it as the table owner. See [Security](./security.md).
+</details>
 
-### Activity is streamed, evidence is stored
+<details>
+<summary><strong>Where state lives</strong></summary>
 
-While a turn runs, a bounded channel streams what is happening to the browser over SSE — and drops
-the oldest event if it fills, because a progress display must never block real work. The durable
-record is the audit trail, which never drops anything.
+| Store | Holds | Why there |
+|---|---|---|
+| **PostgreSQL** | Business data, workflow state, audit | Transactions, and workflow runs must survive a restart |
+| **Qdrant** | Document embeddings (768-dim) | Vector search is not a relational problem |
+| **Redis** | Cache, idempotency keys | Cheap to lose, expensive to recompute |
+| **Ollama** | The models themselves | Local, free, no data leaves the machine |
 
-## Where to go next
+A workflow's state is in PostgreSQL, not memory. That is why a run survives the API restarting
+mid-flight — and why closing the browser does not stop it.
 
-| You want to know… | Read |
-|---|---|
-| How the Angular app is organised | [Frontend](./frontend.md) |
-| How the API is organised | [Backend](./backend.md) |
-| How a capability is defined and gated | [Capabilities](./capabilities.md) |
-| How an agent decides what to call | [Agents and tools](./agents.md) |
-| What stops a prompt from doing damage | [Security](./security.md) |
+</details>
+
+<details>
+<summary><strong>Multi-tenancy</strong></summary>
+
+Tenant comes from a **claim on the validated token**, never a header or a query parameter, so it
+cannot be forged by the caller. It is applied as an EF Core global query filter:
+
+```csharp
+modelBuilder.Entity<Order>().HasQueryFilter(o => o.TenantId == _tenant.Current);
+```
+
+The filter is on the model, so it applies to every query against that entity — including ones
+written later by someone who has never read this page. A forgotten `WHERE` cannot leak data
+because no `WHERE` is being relied on.
+
+</details>
+
+## Trade-offs taken deliberately
+
+| Choice | Cost | Why anyway |
+|---|---|---|
+| Modular monolith | Scales as one unit | One team, and the boundaries stay real |
+| Local models by default | Slower, smaller than frontier models | Free, private, and provider-portable |
+| Capabilities not raw SQL | Every new action needs code | The model cannot invent a query |
+| Approval on high-risk | A person is in the path | The action is genuinely dangerous |
+
+## Next
+
+<div class="cards">
+<div class="card-tile"><div class="tile-title">🖥️ <a href="/frontend">Frontend</a></div><p>Angular 22, zoneless, signals.</p></div>
+<div class="card-tile"><div class="tile-title">⚙️ <a href="/backend">Backend</a></div><p>The layers, in code.</p></div>
+<div class="card-tile"><div class="tile-title">✨ <a href="/ai-platform">AI platform</a></div><p>Every AI capability in one map.</p></div>
+<div class="card-tile"><div class="tile-title">🗄️ <a href="/database">Database</a></div><p>Schema, filters, migrations.</p></div>
+</div>

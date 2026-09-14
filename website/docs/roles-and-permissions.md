@@ -1,44 +1,80 @@
 ---
 id: roles-and-permissions
-title: Roles and permissions
-sidebar_position: 9
+title: Roles & permissions
+sidebar_position: 12
 ---
 
-# Roles and permissions
+# 🔑 Roles & permissions
 
-Roles are coarse and assigned to people. Permissions are fine and checked by code. Nothing in the
-application tests a role directly.
+<div class="in-one-line">
+<strong>Roles</strong> are given to people. <strong>Permissions</strong> are checked by code.
+Nothing in the application tests a role directly.
+</div>
 
-## The roles
+## The model
 
-| Role | Holds | The question it answers |
-|---|---|---|
-| **Viewer** | `customer.read`, `order.read` | Can I look things up? |
-| **User** | + `workflow.execute`, `knowledge.read`, `chat.use` | Can I use the assistant? |
-| **Support** | + `incident.write`, `document.write` | Can I record and index things? |
-| **Analyst** | + `highrisk.request` | Can I *ask* for something dangerous? |
-| **Admin** | + `highrisk.execute`, `admin.manage` | Can I *permit* it, and govern the platform? |
+```mermaid
+flowchart LR
+    U["👤 User"] --> R["🏷️ Role<br/><small>on the token</small>"]
+    R --> P["🔑 Permissions<br/><small>expanded once, at validation</small>"]
+    P --> C["✅ Capability call"]
+```
 
-Each role is a superset of the one above it. That is a deliberate simplicity, not an accident: a
-lattice of overlapping roles is harder to reason about than a ladder, and nothing here has yet
-needed one.
+A role is expanded into permission claims **once**, when the token is validated. After that, every
+check in the system is a claim test — there is no role logic anywhere else.
+
+## The five roles
+
+| Role | Adds | Total | Answers |
+|---|---|---|---|
+| 👁️ **Viewer** | `customer.read`, `order.read` | **2** | Can I look things up? |
+| 👤 **User** | `workflow.execute`, `knowledge.read` | **4** | Can I use the assistant? |
+| 🛟 **Support** | `incident.read`, `document.read` | **6** | Can I see incidents and documents? |
+| 📊 **Analyst** | `incident.write`, `document.write`, `order.write`, `research.execute` | **10** | Can I *request* a change, and research? |
+| 🛡️ **Admin** | `customer.write`, `highrisk.execute`, `admin.manage` | **13** | Can I *permit* it, and govern the platform? |
+
+Each role is a superset of the one above it — a ladder, not a lattice. That is deliberate:
+overlapping roles are harder to reason about, and nothing here has needed one yet.
+
+:::warning Corrected
+Earlier versions of this page listed `chat.use` and `highrisk.request`. **Neither permission
+exists in the code.** The table above is generated from
+`IdentityOptions.RolePermissions` and matches it exactly; the permission-count ladder is
+2 → 4 → 6 → 10 → 13.
+:::
 
 ## The split that matters most
 
-`highrisk.request` and `highrisk.execute` are separate permissions, and the separation is the heart
-of the model.
+**An Analyst can request a cancellation. Only an Admin can let it happen.**
 
-An **Analyst** can start a run that cancels an order. It pauses. Only an **Admin** can let it
-proceed — and the reason is stated on the approvals screen itself:
+| Role | `order.write` | `highrisk.execute` | Result |
+|---|---|---|---|
+| Analyst | ✅ | ❌ | Starts the run; it pauses and waits |
+| Admin | ✅ | ✅ | Can approve it — theirs or anyone's |
 
 > Someone who could not perform an action should not be able to permit it.
 
-Collapse those two permissions into one and the approval gate becomes a way around the permission
-it exists to reinforce.
+Collapse those two permissions into one and the approval gate becomes a way *around* the
+permission it exists to reinforce.
 
-## How a permission is checked
+## All 13 permissions
 
-Roles are expanded into permission claims **once**, when the token is validated:
+| Permission | Grants |
+|---|---|
+| `customer.read` / `customer.write` | Read / change customers |
+| `order.read` / `order.write` | Read orders / request a change to one |
+| `incident.read` / `incident.write` | Read / record incidents |
+| `document.read` / `document.write` | Read / upload and index documents |
+| `knowledge.read` | Ask questions of the knowledge base |
+| `workflow.execute` | Start workflow runs |
+| `research.execute` | Web search and page fetch — **costs money per call** |
+| `highrisk.execute` | Approve a high-risk action |
+| `admin.manage` | Capability policy, audit, platform settings |
+
+<details>
+<summary><strong>How a check actually works, in code</strong></summary>
+
+Roles become claims once:
 
 ```csharp
 foreach (var role in identity.FindAll(ClaimTypes.Role).Select(c => c.Value))
@@ -50,25 +86,20 @@ foreach (var role in identity.FindAll(ClaimTypes.Role).Select(c => c.Value))
 }
 ```
 
-So an authorization check is a claim test with no role logic in it. Every permission is also an
-authorization policy, and an endpoint names the permission it needs rather than the roles that
-happen to have it — which means adding a role touches configuration, not endpoints.
+Every permission is also an authorization policy, so an endpoint names **the permission it needs**
+rather than the roles that happen to have it. Adding a role is then a configuration change, not an
+endpoint change.
 
 The fallback policy requires an authenticated caller, so **an endpoint is closed unless explicitly
 opened**. Defaulting to open and remembering to close each one is how something gets left open.
 
-## Three gates, not one
+</details>
 
-A permission is necessary and not sufficient. A capability call also clears:
+<details>
+<summary><strong>What the UI does with permissions</strong></summary>
 
-1. **Tenant policy** — an administrator may have disabled the capability, or narrowed it to
-   particular roles. This can only subtract; see [Authorization](./authorization.md).
-2. **Risk** — `HighRiskWrite` and `Critical` pause for a human regardless of who is asking.
-
-## What the UI does with them
-
-The frontend mirrors permission checks to avoid offering actions that would be refused. That
-mirroring is never load-bearing:
+The frontend mirrors the checks so it does not offer actions that would be refused. The mirroring
+is never load-bearing:
 
 ```ts
 /** True when the caller holds the permission. Mirrors the server check; never replaces it. */
@@ -79,23 +110,35 @@ has(permission: string): boolean {
 
 Deleting every client-side check would make the application ruder, not less secure.
 
-Where a role cannot do something, the interface says so rather than hiding it. A Viewer opening
-Knowledge is told that answering needs `knowledge.read`, that the role does not hold it, and — the
-part that matters — that **the answer may well exist**. "This does not exist" and "you may not see
-this" are different facts.
+Where a role cannot do something, the interface **says so** rather than hiding it. A Viewer opening
+Knowledge is told that answering needs `knowledge.read`, that their role lacks it, and — the part
+that matters — that **the answer may well exist**. "This does not exist" and "you may not see this"
+are different facts.
 
-## On changing the model
+</details>
 
-A simpler model has been considered: **Owner** (everything, including billing) and **Admin**
-(everything operational). It is not adopted, for a reason worth recording.
+<details>
+<summary><strong>Why there is no Owner role</strong></summary>
 
-The current five roles exist to demonstrate a working authorization model, and the Analyst/Admin
-split in particular is what makes human-in-the-loop meaningful rather than decorative. Reducing to
-two would remove the only place where "may request" and "may approve" differ — which is the most
-interesting property this platform has.
+A two-role model (Owner for everything including billing, Admin for everything operational) has
+been considered and not adopted.
 
-Billing is not implemented, so an Owner role would today differ from Admin in no observable way.
+The Analyst/Admin split is what makes human-in-the-loop meaningful rather than decorative.
+Reducing to two roles removes the only place where "may request" and "may approve" differ — the
+most interesting property this platform has.
+
+Billing is not implemented, so an Owner would today differ from Admin in **no observable way**.
 Adding a role whose distinction cannot be exercised is how a permission model becomes fiction.
 
-If billing arrives, Owner becomes worth adding. Until then the model stays as it is, and this
-paragraph explains why rather than leaving a future reader to wonder.
+</details>
+
+## Try it
+
+```bash
+curl -X POST http://localhost:5080/api/dev/token \
+  -H "Content-Type: application/json" \
+  -d '{"tenantId":"acme","userId":"alice","roles":["Analyst"]}'
+```
+
+The response lists the permissions granted — because a role name alone does not tell you what a
+token can do.

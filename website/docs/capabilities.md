@@ -1,13 +1,35 @@
 ---
 id: capabilities
 title: Capabilities
-sidebar_position: 10
+sidebar_position: 8
 ---
 
-# Capabilities
+# 🔧 Capabilities
 
-A capability is the only way anything happens. It is a C# class with a name, a description, a JSON
-schema, a required permission, and a risk level.
+<div class="in-one-line">
+A capability is <strong>the only way anything happens</strong>. A C# class with a name, a
+description, a JSON schema, a required permission, and a risk level.
+</div>
+
+## The nine capabilities
+
+| Capability | Risk | Permission | MCP |
+|---|---|---|---|
+| `get_order_status` | <span class="badge-pill badge-read">read</span> | `order.read` | ✅ |
+| `get_customer_orders` | <span class="badge-pill badge-read">read</span> | `order.read` | ✅ |
+| `search_orders` | <span class="badge-pill badge-read">read</span> | `order.read` | ✅ |
+| `get_customer` | <span class="badge-pill badge-read">read</span> | `customer.read` | ✅ |
+| `search_customers` | <span class="badge-pill badge-read">read</span> | `customer.read` | ✅ |
+| `search_incidents` | <span class="badge-pill badge-read">read</span> | `incident.read` | ✅ |
+| `web_search` | <span class="badge-pill badge-read">read</span> | `research.execute` | ❌ |
+| `fetch_page` | <span class="badge-pill badge-read">read</span> | `research.execute` | ❌ |
+| `cancel_order` | <span class="badge-pill badge-danger">high risk</span> | `order.write` | ❌ |
+
+:::note Why three are not on MCP
+An external MCP client is a **different trust context** from a signed-in user in the product.
+`cancel_order` changes data; `web_search` and `fetch_page` spend money and point this deployment's
+network position at destinations chosen from a model's reading.
+:::
 
 ## Defining one
 
@@ -29,42 +51,42 @@ public sealed class GetOrderStatusCapability : ICapability
 }
 ```
 
-Five things carry weight here:
-
-**The name** is what the model asks for, and what appears in the audit trail.
-
-**The description is a prompt.** It is the only thing telling the model when to reach for this and
-when not to — so saying what it is *not* for is as valuable as saying what it is for.
-
-**`RequiredPermission`** should be the narrowest that fits.
-
-**`Risk`** decides whether approval is needed. `HighRiskWrite` and `Critical` pause automatically;
-nobody has to remember to add a check.
-
-**`ExposeViaMcp`** is opt-in. `cancel_order` is deliberately not exposed: an external MCP client
-is a different trust context from a signed-in user in the product.
+| Field | Carries |
+|---|---|
+| **Name** | What the model asks for, and what appears in the audit trail |
+| **Description** | **This is a prompt.** The only thing telling the model when to reach for this — so saying what it is *not* for matters as much as what it is for |
+| **RequiredPermission** | The narrowest that fits |
+| **Risk** | Decides whether approval is needed. `HighRiskWrite`+ pauses automatically — nobody has to remember a check |
+| **ExposeViaMcp** | Opt-in, never default |
 
 ## Risk levels
 
 | Level | Meaning | Approval |
 |---|---|---|
 | `Read` | Reads data, changes nothing | No |
-| `LowRiskWrite` | Writes, but nothing costly to undo | No |
+| `LowRiskWrite` | Writes, nothing costly to undo | No |
 | `HighRiskWrite` | Hard to reverse | **Yes** |
 | `Critical` | Consequential and effectively irreversible | **Yes** |
 
-In the UI these are shown as a phrase, a colour and a four-segment severity bar — three redundant
-signals, so the scale survives colour-blind vision. `HighRiskWrite` in a table cell was a type name
-that had leaked into an interface: not a phrase anyone says, and four similar-length words give the
-eye nothing to compare in the one column where difference matters most.
+<details>
+<summary><strong>Why the UI shows risk three different ways</strong></summary>
 
-## Computed fields, and why they exist
+A phrase, a colour, and a four-segment severity bar — three redundant signals, so the scale
+survives colour-blind vision.
 
-A capability should return facts the caller needs, not raw material for arithmetic.
+`HighRiskWrite` in a table cell was a **type name that had leaked into an interface**: not a phrase
+anyone says, and four similar-length words give the eye nothing to compare in the one column where
+difference matters most.
+
+</details>
+
+## 🧮 Computed fields, and why they exist
+
+> A capability should return **facts the caller needs**, not raw material for arithmetic.
 
 `get_order_status` originally returned three ISO-8601 timestamps and left the subtraction to the
-model. Asked "how many days did this order take?", a 1.5B model produced a paragraph of correct
-facts with no number in it — twice, differently.
+model. Asked *"how many days did this order take?"*, a 1.5B model produced a paragraph of correct
+facts **with no number in it** — twice, differently.
 
 ```csharp
 /// Calendar days, not elapsed hours: the gap between the 21st and the 27th is six days whatever
@@ -75,42 +97,33 @@ public int? DaysFromOrderToDelivery =>
           - DateOnly.FromDateTime(PlacedAt.UtcDateTime).DayNumber;
 ```
 
-Three lessons generalise:
+| Lesson | |
+|---|---|
+| **Do the arithmetic in code** | A model that *has* the number will use it; one that must derive it may not |
+| **Normalise to UTC first** | Or the same instant in two time zones gives two answers |
+| **Same-day returns 0, not null** | Zero is an answer; null reads as unknown |
 
-- **Do the arithmetic in code.** A model that has the number will use it; a model that must derive
-  it may not.
-- **Normalise offsets to UTC first**, or the same instant in two time zones gives two answers.
-- **Same-day delivery returns 0, not null.** Zero is an answer; null reads as unknown.
+And the description **must name the computed fields** — a field the model does not know about is a
+field it cannot use.
 
-And the description must name the computed fields, because a field the model does not know about is
-a field it cannot use.
-
-## Administration
+## ⚙️ Administration
 
 The Capabilities screen shows every registered capability with what it needs and what the tenant
-has decided. Everything there can only take access away — see
+has decided. Everything there can only **take access away** — see
 [Authorization](./authorization.md).
 
-Changes save immediately rather than behind a Save button. A permission screen with unsaved state
-is one where somebody flips a switch, walks away, and believes a capability is off when it is still
+<details>
+<summary><strong>Two deliberate interface decisions</strong></summary>
+
+**Changes save immediately, not behind a Save button.** A permission screen with unsaved state is
+one where somebody flips a switch, walks away, and believes a capability is off when it is still
 on.
 
-Updates are optimistic but reverted from the server's response rather than assumed, because the
-server may reject what was asked for — and a screen claiming a capability is disabled while it
-still runs is the worst outcome available.
+**Updates are optimistic but reverted from the server's response**, never assumed. The server may
+reject what was asked for, and a screen claiming a capability is disabled while it still runs is
+the worst outcome available.
 
-## The business capabilities
-
-| Capability | Risk | Permission | MCP |
-|---|---|---|---|
-| `get_order_status` | Read | `order.read` | yes |
-| `search_orders` | Read | `order.read` | yes |
-| `get_customer` | Read | `customer.read` | yes |
-| `search_customers` | Read | `customer.read` | yes |
-| `search_incidents` | Read | `incident.read` | yes |
-| `create_incident` | LowRiskWrite | `incident.write` | yes |
-| `fetch_page` | Read | `research.read` | no |
-| `cancel_order` | **HighRiskWrite** | `order.write` | **no** |
+</details>
 
 `fetch_page` is the one that reaches the internet, and it is defended in three layers — see
 [Security](./security.md).

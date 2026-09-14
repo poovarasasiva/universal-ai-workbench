@@ -3,47 +3,50 @@ import type { SidebarsConfig } from '@docusaurus/plugin-content-docs';
 /**
  * The reading order.
  *
- * Grouped so a newcomer can go top to bottom and arrive somewhere useful, rather than alphabetical
- * or one flat list of twenty entries. The order follows how a request actually travels through the
- * system: what the product is, how it is put together, then each layer it passes through, then the
- * concerns that cut across all of them.
+ * Grouped so a newcomer can go top to bottom and arrive somewhere useful. The order follows how a
+ * request actually travels through the system: what the product is, its shape, the two halves that
+ * serve it, then the AI that makes it interesting, then the concerns that cut across all of them.
+ *
+ * Emoji are load-bearing here rather than decorative: the sidebar is the one place every reader
+ * sees on every page, and an icon per section makes it navigable at a glance instead of read
+ * word by word.
  */
 const sidebars: SidebarsConfig = {
   docs: [
     'intro',
     'getting-started',
+    'architecture',
     {
       type: 'category',
-      label: 'Architecture',
+      label: '🖥️ Application',
       collapsed: false,
-      items: ['architecture', 'frontend', 'backend', 'database'],
+      items: ['frontend', 'backend', 'database'],
     },
     {
       type: 'category',
-      label: 'Identity',
+      label: '✨ AI platform',
       collapsed: false,
-      items: ['authentication', 'authorization', 'roles-and-permissions'],
+      items: ['ai-platform', 'agents', 'capabilities', 'knowledge', 'workflows', 'approvals'],
     },
     {
       type: 'category',
-      label: 'The agentic parts',
+      label: '🔐 Security',
       collapsed: false,
-      items: ['agents', 'capabilities', 'knowledge', 'workflows', 'approvals'],
+      items: ['authentication', 'authorization', 'roles-and-permissions', 'security'],
     },
     {
       type: 'category',
-      label: 'Engineering',
+      label: '🧪 Testing',
       collapsed: false,
-      items: [
-        'api-reference',
-        'security',
-        'testing',
-        'test-scenarios',
-        'ci-cd',
-        'deployment',
-        'troubleshooting',
-      ],
+      items: ['testing', 'test-scenarios'],
     },
+    {
+      type: 'category',
+      label: '🚀 DevOps',
+      collapsed: false,
+      items: ['ci-cd', 'deployment', 'troubleshooting'],
+    },
+    'api-reference',
   ],
 };
 

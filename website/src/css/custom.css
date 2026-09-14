@@ -70,3 +70,88 @@
 .theme-admonition {
   font-size: 0.95rem;
 }
+
+/* ---------------------------------------------------------------------------------------------
+   Scanning aids.
+
+   These exist so a page can be understood by looking at it rather than read line by line. They
+   are written as plain CSS classes usable from Markdown, not React components, so a page stays
+   readable as source and nobody has to learn a component API to write documentation.
+   --------------------------------------------------------------------------------------------- */
+
+/* A grid of small cards. Use for "here are the N things", never for prose. */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.9rem;
+  margin: 1.25rem 0;
+}
+
+.card-tile {
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: 10px;
+  padding: 0.9rem 1rem;
+  background: var(--ifm-background-surface-color);
+}
+
+.card-tile .tile-title {
+  font-weight: 650;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.3rem;
+}
+
+.card-tile p {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--ifm-color-emphasis-700);
+  line-height: 1.5;
+}
+
+/* The one-line answer a page opens with. Scanned, not read. */
+.in-one-line {
+  border-left: 3px solid var(--ifm-color-primary);
+  background: var(--ifm-color-emphasis-100);
+  border-radius: 0 8px 8px 0;
+  padding: 0.75rem 1rem;
+  margin: 1rem 0 1.5rem;
+  font-size: 1.02rem;
+}
+
+.in-one-line strong { color: var(--ifm-color-primary); }
+
+/* Small status words used inline in tables: risk levels, verdicts, states. */
+.badge-pill {
+  display: inline-block;
+  padding: 0.1rem 0.5rem;
+  border-radius: 20px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.badge-read    { background: #e8f5ee; color: #1a7f4b; }
+.badge-write   { background: #fdf3e0; color: #8a6100; }
+.badge-danger  { background: #fce9e7; color: #b3261e; }
+
+[data-theme='dark'] .badge-read   { background: #13301f; color: #5fd08a; }
+[data-theme='dark'] .badge-write  { background: #322715; color: #e3b25f; }
+[data-theme='dark'] .badge-danger { background: #331917; color: #f6837b; }
+
+/* Mermaid diagrams should sit in the page, not float in whitespace. */
+.docusaurus-mermaid-container {
+  margin: 1.25rem 0;
+  text-align: center;
+}
+
+/* Collapsed detail. The deep dive lives here so the page above it stays short. */
+.markdown details {
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: 8px;
+  background: var(--ifm-background-surface-color);
+}
+
+.markdown details > summary {
+  font-weight: 600;
+}

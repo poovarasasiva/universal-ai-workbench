@@ -224,12 +224,12 @@
   </p>
   <div class="scroll">
     <table>
-      <tr><th>Role</th><th>Adds</th><th>Use it to see</th></tr>
-      <tr><td>Viewer</td><td><code>customer.read</code>, <code>order.read</code></td><td>Refusals that explain themselves</td></tr>
-      <tr><td>User</td><td>+ chat, knowledge, workflows</td><td>The ordinary path</td></tr>
-      <tr><td>Support</td><td>+ incidents, document upload</td><td>Indexing</td></tr>
-      <tr><td>Analyst</td><td>+ <code>highrisk.request</code></td><td>May <em>ask</em> for a cancellation</td></tr>
-      <tr><td>Admin</td><td>+ <code>highrisk.execute</code>, <code>admin.manage</code></td><td>May <em>approve</em> one</td></tr>
+      <tr><th>Role</th><th>Adds</th><th>Total</th><th>Use it to see</th></tr>
+      <tr><td>Viewer</td><td><code>customer.read</code>, <code>order.read</code></td><td>2</td><td>Refusals that explain themselves</td></tr>
+      <tr><td>User</td><td>+ <code>workflow.execute</code>, <code>knowledge.read</code></td><td>4</td><td>The ordinary path</td></tr>
+      <tr><td>Support</td><td>+ <code>incident.read</code>, <code>document.read</code></td><td>6</td><td>Reading incidents and documents</td></tr>
+      <tr><td>Analyst</td><td>+ <code>incident.write</code>, <code>document.write</code>, <code>order.write</code>, <code>research.execute</code></td><td>10</td><td>May <em>request</em> a cancellation</td></tr>
+      <tr><td>Admin</td><td>+ <code>customer.write</code>, <code>highrisk.execute</code>, <code>admin.manage</code></td><td>13</td><td>May <em>approve</em> one</td></tr>
     </table>
   </div>
 

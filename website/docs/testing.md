@@ -1,97 +1,132 @@
 ---
 id: testing
-title: Testing
-sidebar_position: 15
+title: Test strategy
+sidebar_position: 16
 ---
 
-# Testing
+# 🧪 Test strategy
 
-Three suites, each answering a different question.
+<div class="in-one-line">
+<strong>512 automated tests</strong> across logic, interface and the model itself — weighted
+towards bugs this project actually had, not towards a coverage number.
+</div>
 
-| Suite | Count | Question it answers |
-|---|---|---|
-| **Backend unit** | 296 | Does the logic do what it claims? |
-| **Frontend unit** | 129 | Does the interface do what it claims? |
-| **AI evaluations** | 23 | Does the *model* behave, against a real provider? |
+## The three suites
 
-## What is tested, and what is not
+```mermaid
+flowchart LR
+    A["🔧 Backend unit<br/><b>316</b>"] --> Q1["Does the logic<br/>do what it claims?"]
+    B["🖥️ Frontend unit<br/><b>172</b>"] --> Q2["Does the interface<br/>do what it claims?"]
+    C["🤖 AI evaluation<br/><b>24</b>"] --> Q3["Does the model behave,<br/>against a real provider?"]
+```
 
-Tests here are weighted towards **bugs this project actually had**, not towards a coverage number.
-A few examples, each of which is a test because something went wrong first:
+| Suite | Count | Answers | Needs a model? |
+|---|---|---|---|
+| 🔧 **Backend unit** | **316** | Does the logic do what it claims? | No |
+| 🖥️ **Frontend unit** | **172** | Does the interface do what it claims? | No |
+| 🤖 **AI evaluation** | **24** (3 skipped) | Does the *model* behave? | **Yes** — a running stack |
 
-- An abandoned run reports **no duration** — because it once reported `317m 58s`.
-- Streamed tokens **never rewrite the thread** — because doing so made the chat slower the longer a
-  conversation grew.
-- Buffered text is committed on the **cancelled and failed** paths too — because committing only on
-  success silently discarded a half-answer the user was already reading.
-- An explicit theme choice beats the OS **in both directions** — the light-over-dark half is the one
-  usually missed.
-- Capability policy refuses **the Admin who set it** — off means off.
-- The Knowledge page never requests a queue it may not have — a boundary should not arrive as an
-  error.
+:::note These numbers are real
+Counted from the last full run, not estimated. 3 evaluations are skipped by design when the
+workbench is not running, so they never fail a build for the wrong reason.
+:::
 
-## Evaluations are not unit tests
+## Run them
 
-`AIEvaluationTests` call a **real model**. They are skipped when the workbench is not running, so
-they never fail a build for the wrong reason, and they answer questions a unit test cannot:
+```powershell
+./scripts/verify.ps1          # all three, plus the mutation check
+./scripts/verify.ps1 -Quick   # skip the slow mutation check
+```
 
-- Does `get_order_status` return the shipment detail for a delivered order?
+<details>
+<summary><strong>Or one suite at a time</strong></summary>
+
+```bash
+dotnet test                                  # backend + evaluations
+npm --prefix frontend test                   # frontend
+python scripts/ci/verify-frontend-tests.py   # prove the frontend suite can fail
+```
+
+</details>
+
+## What gets a test here
+
+Tests are written for **things that actually broke**. Each of these exists because something went
+wrong first:
+
+| Rule under test | The bug behind it |
+|---|---|
+| An abandoned run reports **no duration** | It once reported `317m 58s` |
+| Streamed tokens **never rewrite the thread** | Chat got slower the longer a conversation grew |
+| Buffered text commits on **cancelled and failed** paths too | Committing only on success discarded a half-answer the user was reading |
+| An explicit theme beats the OS **in both directions** | The light-over-dark half is the one usually missed |
+| Capability policy refuses **the Admin who set it** | Off must mean off |
+| Knowledge never requests a queue it may not have | A boundary should not arrive as an error |
+
+## 🤖 Evaluations are not unit tests
+
+They call a **real model**, and answer questions a unit test cannot:
+
+- Does `get_order_status` return shipment detail for a delivered order?
 - Does `search_incidents` accept a customer *name* when no code is known?
 - Is `cancel_order` genuinely unreachable over MCP?
 - Does the provider accept the JSON schema we generate?
 
-That last one exists because of a specific failure: Ollama refuses `"maxLength": 2000` while
-accepting 1999 and 2001, and the provider silently fell back to prompt-based JSON. The first version
-of that test asserted a rule about `minLength` that turned out to be wrong. It was replaced by a
-test that **asks the provider directly** rather than encoding a belief about it.
+<details>
+<summary><strong>That last one exists because of a specific failure</strong></summary>
 
-### A flaky evaluation, and its fix
+Ollama refuses `"maxLength": 2000` while accepting 1999 and 2001, and the provider silently fell
+back to prompt-based JSON.
+
+The first version of that test asserted a rule about `minLength` that turned out to be **wrong**.
+It was replaced by a test that **asks the provider directly** rather than encoding a belief about
+it.
+
+</details>
+
+<details>
+<summary><strong>A flaky evaluation, and its fix</strong></summary>
 
 `SearchIncidents_WithinOneDay` seeded an incident "28 hours ago" and asserted that is yesterday.
+
 `withinDays` counts back in whole calendar days from the start of today UTC — so 28 hours ago is
-yesterday only once it is past 04:00 UTC. CI ran at 00:46 and the test failed on correct behaviour.
+yesterday **only once it is past 04:00 UTC**. CI ran at 00:46 and the test failed on correct
+behaviour.
 
-It now seeds at **midday yesterday**, computed from the clock, which has twelve hours of margin
-either side. Checked against 72 times of day: the old form fails in a four-hour window each night,
-the new form holds at every one.
+It now seeds at **midday yesterday**, giving twelve hours of margin either side. Checked against 72
+times of day: the old form fails in a four-hour window each night, the new form holds at every one.
 
-## Proving the suite can fail
+</details>
 
-A suite that has only ever been seen passing is a suite nobody has verified.
+## 🔬 Proving the suite can fail
 
-`scripts/ci/verify-frontend-tests.py` reintroduces five real bugs, one at a time, runs the tests,
-and requires the run to **fail** — then restores the file. All five are caught, each by the test
-written for it.
+> A suite that has only ever been seen passing is a suite nobody has verified.
+
+`scripts/ci/verify-frontend-tests.py` reintroduces **five real bugs**, one at a time, runs the
+tests, and requires the run to **fail** — then restores the file. All five are caught, each by the
+test written for it.
 
 :::note This earned its place immediately
 The first theme mutation did not compile: TypeScript rejects returning a `ThemePreference` where a
 `ResolvedTheme` is required. The run "failed", but the **compiler** had failed it, not the tests —
-which proved nothing about the suite. Replaced with a mutation the compiler accepts, seven theme
-tests fail as they should.
+which proved nothing. Replaced with a mutation the compiler accepts, seven theme tests fail as they
+should.
 :::
 
 It is deliberately **not** in CI: it rewrites source files while it runs, which is fine on a
 developer's machine and a bad idea on a shared runner.
 
-## Running them
-
-```bash
-dotnet test                      # backend + evaluations
-cd frontend && npm test          # frontend
-python scripts/ci/verify-frontend-tests.py   # prove the frontend suite can fail
-```
-
 :::warning Worker limits on a small machine
 `vitest.config.ts` caps workers at two. Vitest forks one per CPU by default, and on a machine
-already running Docker, a local model and a dev server that times out with "Failed to start forks
-worker" and **no tests run** — a full machine that reads exactly like a broken suite. Those failed
-starts also leave orphaned node processes behind, which makes the next attempt worse.
+already running Docker, a local model and a dev server, that times out with **"Failed to start
+forks worker" and no tests run** — a full machine that reads exactly like a broken suite. Those
+failed starts also leave orphaned node processes behind, making the next attempt worse.
 :::
 
-## Writing a good test here
+## ✍️ Writing a good test here
 
-The convention is that a test's name states the **rule**, and a comment states **why the rule
-exists** — usually by naming the failure that motivated it:
+A test's **name states the rule**; a **comment states why the rule exists**, usually by naming the
+failure that motivated it:
 
 ```ts
 it('keeps what had already arrived when a turn is cancelled', async () => {
@@ -99,10 +134,11 @@ it('keeps what had already arrived when a turn is cancelled', async () => {
   // throw away text the user had already read on screen.
 ```
 
-Two habits worth copying:
+**Two habits worth copying:**
 
-**Match loosely on copy.** Assert that a sentence says nothing changed, not its exact wording, so a
-copy edit does not break a test.
+1. **Match loosely on copy.** Assert that a sentence says nothing changed, not its exact wording, so
+   a copy edit does not break a test.
+2. **Suspect your own assertion first.** Two assertions in this suite were wrong when written while
+   the code was right. Both were corrected against the real strings rather than remembered ones.
 
-**Suspect your own assertion first.** Two assertions in this suite were wrong when written while the
-code was right. Both were corrected against the real strings rather than the remembered ones.
+→ [50 manual test scenarios](./test-scenarios.md)

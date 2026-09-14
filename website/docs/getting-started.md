@@ -5,96 +5,103 @@ sidebar_label: Running it locally
 sidebar_position: 2
 ---
 
-# Running it locally
+# 🚀 Running it locally
 
-Everything runs on your machine and costs nothing. No API key, no cloud account.
+<div class="in-one-line">
+Everything runs on your machine and costs <strong>nothing</strong>. No API key, no cloud account.
+One command.
+</div>
 
-## What you need
+## 1. Prerequisites
 
-| Requirement | Why |
-|---|---|
-| **.NET 10 SDK** | The API and all four class libraries |
-| **Node 20+** | The Angular frontend |
-| **Docker Desktop** | PostgreSQL, Qdrant, Redis, Ollama, SearxNG |
-| **~8 GB RAM** | See the note below — this matters more than it looks |
+| | Need | Why |
+|---|---|---|
+| 🔷 | **.NET 10 SDK** | The API and four class libraries |
+| 🟩 | **Node 20+** | The Angular frontend |
+| 🐳 | **Docker Desktop** | PostgreSQL, Qdrant, Redis, Ollama |
+| 🧠 | **~8 GB RAM** | Read the warning below — this matters more than it looks |
 
 :::warning Memory is the real constraint
-Ollama holds about **1.7 GB** with a model loaded, and the four other containers add roughly
-700 MB more. On an 8 GB machine also running a browser and an IDE you will be close to the edge.
+Ollama holds about **1.7 GB** with a model loaded; the other containers add ~700 MB. On an 8 GB
+machine also running a browser and an IDE, you are close to the edge.
 
-When memory runs out the symptoms are confusing rather than obvious: Chrome discards a tab and its
-lazy-loaded chunks fail with `Failed to fetch dynamically imported module`, containers get killed,
-and test workers time out reporting "Failed to start forks worker" as though the suite were broken.
-If you see any of those, check free memory before debugging the application.
+When memory runs out the symptoms **do not say "out of memory"**: Chrome discards a tab and lazy
+chunks fail with `Failed to fetch dynamically imported module`, containers get killed, and test
+workers time out as `Failed to start forks worker` — which reads as a broken test suite.
+
+**Check free memory before debugging the application.**
 :::
 
-## Start it
+## 2. Run
 
-```bash
-# 1. Infrastructure. First run pulls images and the model - allow several minutes.
-docker compose up -d
-
-# 2. The API. Applies migrations and seeds demo data on first start.
-dotnet run --project src/UniversalAIWorkbench.Api
-
-# 3. The frontend, in another terminal.
-cd frontend
-npm install
-npm start
+```powershell
+./scripts/start.ps1
 ```
 
-Then open **http://localhost:4200**.
+Containers, API and frontend, in that order, each waited on until it actually answers. First run
+also pulls the model — several GB, once. Afterwards use `-SkipModelPull`.
 
-Sign in with tenant `acme`, user `alice`, role **Admin** to see everything. The roles are real — see
-[Authorization](./authorization.md) — so signing in as `Viewer` genuinely removes access rather
-than hiding buttons.
-
-## Check it is working
+<details>
+<summary><strong>Prefer to run the three parts yourself?</strong></summary>
 
 ```bash
-# The API is up and its dependencies are reachable.
-curl http://localhost:5080/health
-
-# One command that exercises the whole stack.
-pwsh scripts/demo.ps1 -Demo All
+docker compose up -d                                    # 1. infrastructure
+dotnet run --project src/UniversalAIWorkbench.Api       # 2. API (migrates + seeds on first run)
+cd frontend && npm install && npm start                 # 3. frontend, another terminal
 ```
 
-## First impressions, and what is normal
+</details>
 
-**The first answer is slow.** The model loads on the first call after a restart — around 200
-seconds on CPU. Afterwards a warm answer takes roughly 40 seconds on a machine without a GPU. That
-is hardware, not the platform: `AI:TimeoutSeconds` is set to 300 in Development for exactly this
-reason.
+## 3. Verify
 
-**The model is small.** `qwen2.5:1.5b` is chosen to fit a laptop, not to be clever. It follows tool
-schemas well, which is what this platform needs from it; it is not a good general conversationalist,
-and that is an acceptable trade for running free.
-
-## Things worth trying
-
-These demonstrate the parts that are actually interesting:
-
-1. **Ask "What is the status of order ORD-1001?"** in Chat, then expand the capability trail beneath
-   the answer. The answer came from a tool call, not from the model's memory — and the trail proves
-   it.
-2. **Sign in as `acme`, then again as `contoso`**, and run the same knowledge search. The second
-   tenant sees none of the first one's documents. That isolation is enforced by a database query
-   filter, not by a `WHERE` clause someone has to remember.
-3. **Start the "Cancel an order" workflow as Analyst.** It fails with a clear reason: the role may
-   *request* a high-risk action but not execute one.
-4. **Run it again as Admin.** Now it pauses, and appears in Approvals showing the exact arguments
-   that will run.
-5. **Turn a capability off in Capabilities, then use it in Chat.** It is refused — including for the
-   Admin who just turned it off. Off means off.
-
-## Common problems
-
-| Symptom | Cause |
+| | URL |
 |---|---|
-| `/health` returns 503 | A container is not up yet. `docker compose ps` — Ollama takes longest |
-| First chat times out | The model is still loading. Watch with `docker logs -f universal-ai-workbench-ollama-1` |
-| "Too many requests" in Knowledge | You are sharing the AI concurrency budget with a running chat. Document *reads* no longer do this; model calls still queue |
-| Frontend builds but pages do not load | The dev server rebuilt under an open tab. Reload once |
+| 🖥️ Application | `http://localhost:4200` |
+| 📋 **Runbook** — live status, start/stop buttons | `http://localhost:4200/runbook.html` |
+| 🔌 API reference | `http://localhost:5080/scalar/v1` |
+| ❤️ Readiness (names each dependency) | `http://localhost:5080/health/ready` |
+
+```powershell
+./scripts/runbook.ps1        # opens the runbook with working controls
+./scripts/demo.ps1 -Demo All # exercises the whole stack from the terminal
+```
+
+Sign in with tenant `acme`, user `alice`, role **Admin**. The roles are real — signing in as
+`Viewer` genuinely removes access rather than hiding buttons.
+
+## 4. What is normal, and what is not
+
+| Observation | Normal? |
+|---|---|
+| First answer takes ~200s | ✅ The model is loading. Warm answers ~40s on CPU |
+| `/health/ready` returns 503 at startup | ✅ Ollama is not up yet. That is what readiness is *for* |
+| The model is not a good conversationalist | ✅ `qwen2.5:1.5b` is chosen to fit a laptop and follow tool schemas |
+| Containers disappear | ❌ Out of memory |
+
+## 5. Five things worth trying
+
+These are the parts that are actually interesting.
+
+1. **Ask "What is the status of order ORD-1001?"** — then expand the capability trail. The answer
+   came from a tool call, and the trail proves it.
+2. **Ask "list the orders which are not yet delivered"** — you get ORD-1002 and ORD-1003 only. The
+   filter ran in SQL, not in the model's head.
+3. **Sign in as `acme`, then `contoso`**, same knowledge search. The second tenant sees none of the
+   first one's documents.
+4. **Start "Cancel an order" as Analyst** → refused: the role may *request* a high-risk action, not
+   execute one. **Run it again as Admin** → it pauses in Approvals showing the exact arguments.
+5. **Turn a capability off in Capabilities, then use it in Chat** → refused, including for the Admin
+   who just turned it off. Off means off.
+
+## Quick fixes
+
+| Problem | Fix |
+|---|---|
+| `/health/ready` 503 | `docker compose ps` — Ollama takes longest |
+| First chat times out | Model still loading: `docker logs -f universal-ai-workbench-ollama-1` |
+| "Too many requests" | You are sharing the AI concurrency budget with a running chat |
+| Build fails with MSB3021 | The running API holds its own DLLs. `./scripts/restart-api.ps1` |
+| Page fails to load after an edit | Dev server rebuilt under the tab. Reload once |
 | Containers vanish | Out of memory — see the warning above |
 
-More in [Troubleshooting](./troubleshooting.md).
+→ [Full troubleshooting](./troubleshooting.md)

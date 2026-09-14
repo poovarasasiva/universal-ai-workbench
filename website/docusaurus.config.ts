@@ -36,10 +36,16 @@ const config: Config = {
   onBrokenLinks: 'throw',
 
   markdown: {
+    mermaid: true,
     hooks: {
       onBrokenMarkdownLinks: 'warn',
     },
   },
+
+  // Diagrams are written as text in the page that uses them, so a diagram cannot drift from its
+  // prose the way an exported image does - and updating one is an edit, not a round trip through
+  // a drawing tool.
+  themes: ['@docusaurus/theme-mermaid'],
 
   i18n: {
     defaultLocale: 'en',
@@ -119,6 +125,10 @@ const config: Config = {
         },
       ],
       copyright: `AI Workbench. Documentation built with Docusaurus.`,
+    },
+
+    mermaid: {
+      theme: { light: 'neutral', dark: 'dark' },
     },
 
     prism: {

@@ -1,61 +1,54 @@
 ---
 id: authorization
 title: Authorization
-sidebar_position: 8
+sidebar_position: 11
 ---
 
-# Authorization
+# 🔑 Authorization
 
-This is the page to read if you only read one. Everything the platform does on a user's behalf
-passes through here.
+<div class="in-one-line">
+<strong>Read this page if you read only one.</strong> Everything the platform does on a user's
+behalf passes through the three gates below.
+</div>
 
-## Three independent gates
+## The three gates
 
-A capability call must clear all three. They are independent on purpose — each answers a different
-question, and no single mistake opens all of them.
+Every capability call must clear all three. They are independent on purpose — each answers a
+different question, so no single mistake opens all of them.
 
-```text
-        the model asks for cancel_order(orderCode: "ORD-1005", …)
-                             │
-   ┌─────────────────────────▼─────────────────────────┐
-   │ 1. PERMISSION                                      │
-   │    Does this caller hold order.write?              │
-   │    From their role, expanded at the token boundary │
-   └─────────────────────────┬─────────────────────────┘
-                             │ yes
-   ┌─────────────────────────▼─────────────────────────┐
-   │ 2. TENANT POLICY                                   │
-   │    Has this tenant disabled it, or narrowed it     │
-   │    to particular roles?                            │
-   │    Can only SUBTRACT. Never grants anything.       │
-   └─────────────────────────┬─────────────────────────┘
-                             │ still yes
-   ┌─────────────────────────▼─────────────────────────┐
-   │ 3. RISK                                            │
-   │    HighRiskWrite or Critical → pause, create an    │
-   │    approval bound to these exact arguments         │
-   └─────────────────────────┬─────────────────────────┘
-                             │ approved by a person
-                     deterministic C# runs
+```mermaid
+flowchart TD
+    M["🧠 Model asks for<br/><code>cancel_order(ORD-1005)</code>"]
+    M --> G1{"1️⃣ Permission<br/><small>Does this caller hold order.write?</small>"}
+    G1 -->|no| D1["❌ 403 + reason code"]
+    G1 -->|yes| G2{"2️⃣ Tenant policy<br/><small>Disabled? Narrowed to roles?</small>"}
+    G2 -->|blocked| D2["❌ Refused"]
+    G2 -->|allowed| G3{"3️⃣ Risk<br/><small>HighRiskWrite or Critical?</small>"}
+    G3 -->|yes| H["⏸️ Pause — approval bound<br/>to these exact arguments"]
+    G3 -->|no| X["✅ Deterministic C# runs"]
+    H -->|👤 approved| X
 ```
 
-## Roles and permissions
+| Gate | Question | Source | Can it grant? |
+|---|---|---|---|
+| 1️⃣ **Permission** | Does the caller hold it? | Token claims | — |
+| 2️⃣ **Tenant policy** | Has an admin restricted it? | Database, per tenant | **Never. Subtract only** |
+| 3️⃣ **Risk** | Is it dangerous? | Capability descriptor | — |
 
-Roles are coarse and assigned to people. Permissions are fine and checked by code. The mapping
-lives in configuration, in one place:
+## Roles
 
-| Role | Permissions |
-|---|---|
-| **Viewer** | `customer.read`, `order.read` |
-| **User** | + `workflow.execute`, `knowledge.read` |
-| **Support** | + `incident.write`, `document.write` |
-| **Analyst** | + `highrisk.request` — may *request* a dangerous action |
-| **Admin** | + `highrisk.execute`, `admin.manage` — may *approve* one |
+The full table lives on [Roles & permissions](./roles-and-permissions.md). The part that matters
+here:
 
-The split between `highrisk.request` and `highrisk.execute` is the heart of the model. An Analyst
-can ask for an order to be cancelled; the run pauses. Only an Admin can let it proceed.
+**An Analyst holds `order.write` — they can *request* a cancellation. Only an Admin holds
+`highrisk.execute` — they can *permit* it.**
 
-Endpoints declare the permission they need, and every permission is an authorization policy:
+> Someone who could not perform an action should not be able to permit it.
+
+## Level 2 — developer deep dive
+
+<details>
+<summary><strong>Every permission is a policy, and endpoints are closed by default</strong></summary>
 
 ```csharp
 foreach (var permission in AllPermissions())
@@ -71,44 +64,61 @@ authorization.FallbackPolicy = new AuthorizationPolicyBuilder()
     .Build();
 ```
 
-The fallback policy matters more than it looks: an endpoint is **closed unless explicitly opened**.
+The fallback policy matters more than it looks: **an endpoint is closed unless explicitly opened**.
 Defaulting to open and remembering to close each one is how something gets left open.
 
-## Capability policy can only subtract
+</details>
 
-A tenant administrator can turn a capability off, or narrow it to particular roles. They cannot
-grant anything.
+<details>
+<summary><strong>Why capability policy can only subtract</strong></summary>
 
 > **A policy can only take access away. It can never grant it.**
 
-Without that rule, `admin.manage` would silently become a master key to every other permission in
-the system, and the role-to-permission mapping underneath would be decoration.
+Without that rule `admin.manage` would silently become a master key to every other permission, and
+the role mapping underneath would be decoration.
 
-Ticking "Viewer" on a capability does **not** give Viewers access. It adds a condition on top of the
-permission they must already hold. The screen says so in those words, because an administrator
-looking at role chips will otherwise reasonably assume the opposite — and each row ends with the
-plain consequence:
+Ticking "Viewer" on a capability does **not** give Viewers access — it adds a condition *on top of*
+the permission they must already hold. The screen says so in those words, because an administrator
+looking at role chips will otherwise reasonably assume the opposite. Each row ends with the plain
+consequence:
 
 > Only Admin — and only if they already hold `order.write`.
 
-### It fails closed
+</details>
 
-If the policy store cannot be read, the capability is refused with `capability.policy_unavailable`.
+<details>
+<summary><strong>It fails closed, and off means off</strong></summary>
+
+**If the policy store cannot be read, the capability is refused** with
+`capability.policy_unavailable`.
 
 The uncomfortable choice, and the right one: if a store failure meant "allow", an administrator
 would disable a capability, the database would hiccup, and the thing they disabled would start
-running again. A capability briefly unavailable is an outage. One briefly un-disabled is a breach
-of an explicit instruction.
+running again.
 
-### Off means off
+| | |
+|---|---|
+| A capability briefly unavailable | an outage |
+| A capability briefly un-disabled | a breach of an explicit instruction |
 
-A disabled capability is refused **including for the Admin who disabled it**. A switch that the
+And a disabled capability is refused **including for the Admin who disabled it**. A switch the
 person who flipped it can still walk through is not a control.
 
-## Where enforcement happens
+</details>
 
-Every check is server-side. The frontend mirrors some of them to avoid offering actions that would
-be refused, and that mirroring is never load-bearing:
+<details>
+<summary><strong>What the UI does with a refusal</strong></summary>
+
+A refusal is not a failure, and dressing it as one is its own bug.
+
+Knowledge for a caller without `knowledge.read` does not show a search box that is certain to be
+refused. It explains the boundary, and says explicitly that **the answer may well exist** and a
+role that may read knowledge would see it.
+
+**"This does not exist"** and **"you may not see this"** are different answers. A system that
+conflates them teaches its users to distrust it.
+
+The client-side mirroring is never load-bearing:
 
 ```ts
 /** True when the caller holds the permission. Mirrors the server check; never replaces it. */
@@ -119,27 +129,12 @@ has(permission: string): boolean {
 
 Deleting every client-side check would make the application ruder, not less secure.
 
-### What the UI does with a refusal
+</details>
 
-A refusal is not a failure, and dressing it as one is its own bug. Knowledge for a caller without
-`knowledge.read` does not show a search box that is certain to be refused — it explains the
-boundary, and says explicitly that the answer may well exist and a role that may read knowledge
-would see it.
+<details>
+<summary><strong>Auditing — refusals as carefully as successes</strong></summary>
 
-That is the distinction that matters: **"this does not exist"** and **"you may not see this"** are
-different answers, and a system that conflates them teaches its users to distrust it.
-
-## Tenant isolation
-
-A separate axis from permissions. Permissions decide *what* you may do; the tenant decides *whose
-data* you may do it to.
-
-Enforced by EF Core global query filters, so it applies to every query rather than every query
-somebody remembered. See [Database](./database.md).
-
-## Auditing
-
-Every capability call is written to an append-only table — allowed and refused alike:
+Every capability call goes to an append-only table, allowed and refused alike:
 
 | Field | Why |
 |---|---|
@@ -148,19 +143,29 @@ Every capability call is written to an append-only table — allowed and refused
 | `Tool`, `Resource` | What, and on what |
 | `Risk` | How dangerous it was considered |
 | `Result` | `succeeded`, `denied`, `failed`, `approval_required` |
-| `ReasonCode` | *Why* it was refused, which is the field that makes the trail useful |
+| `ReasonCode` | **Why** it was refused — the field that makes the trail useful |
 
-Refusals are audited as carefully as successes. A trail that only records what worked cannot answer
-"did anyone try?".
+A trail that only records what worked cannot answer *"did anyone try?"*.
 
 Changes to capability policy are audited in the same table, because deciding what the platform may
 do belongs beside the record of what it did.
 
-## Things to check when adding a capability
+</details>
+
+## 🧭 Tenant isolation is a separate axis
+
+| | Decides |
+|---|---|
+| **Permissions** | *What* you may do |
+| **Tenant** | *Whose data* you may do it to |
+
+Enforced by EF Core global query filters — every query, rather than every query somebody
+remembered. See [Database](./database.md).
+
+## ✅ Checklist: adding a capability
 
 1. Does it declare the **narrowest** permission that fits?
 2. Is its `RiskLevel` honest? `HighRiskWrite` and above require approval automatically.
-3. Should it be reachable over MCP? `ExposeViaMcp` is opt-in, and `cancel_order` is deliberately
-   not exposed.
-4. Does its description tell the model when *not* to use it, as well as when to?
+3. Should it be reachable over MCP? `ExposeViaMcp` is opt-in — `cancel_order` deliberately is not.
+4. Does its description tell the model when **not** to use it, as well as when to?
 5. Is there a contract test asserting it is refused for a role that should not have it?

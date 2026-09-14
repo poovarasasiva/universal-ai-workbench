@@ -1,74 +1,79 @@
 ---
 id: deployment
 title: Deployment
-sidebar_position: 17
+sidebar_position: 19
 ---
 
-# Deployment
+# 🚀 Deployment
 
-## The honest starting point
+:::warning The honest starting point
+This application has **no deployed environment yet**. What exists is the part that must be right
+first: a production `Dockerfile` running as a non-root user with a liveness healthcheck, built and
+smoke-tested on every CI run, and a configuration model with no secrets in source.
 
-This application currently has **no deployed environment**. What exists is the part that must be
-right first: a production `Dockerfile` running as a non-root user with a liveness healthcheck,
-built and smoke-tested on every CI run, and a configuration model with no secrets in source.
+What follows is **the decision**, not a description of something already running.
+:::
 
-What follows is the decision, not a description of something already running.
+## The flow, when it exists
 
-## The constraint nobody mentions
+```mermaid
+flowchart LR
+    C["Code"] --> CI["CI"] --> B["Build"] --> T["Test"]
+    T --> IM["🐳 Container"] --> R["Registry"] --> D["Deploy"] --> H["❤️ Health check"]
+```
 
-The requirement is that deployment stays free. For the frontend and the API that is achievable. For
-**the model it is not**, and that is the first thing to settle.
+## 🔴 Decide this first: the model
 
-Ollama needs gigabytes of RAM with a model loaded — 1.7 GB for a 1.5B model on this machine. No free
-tier will host that. So a deployed instance must call a hosted model, and the realistic free options
-are a provider's free tier rather than Azure OpenAI, which bills per token.
+The requirement is that deployment stays free. For the frontend and API that is achievable. **For
+the model it is not.**
 
-That is a genuine fork in the road:
+Ollama needs gigabytes of RAM with a model loaded — 1.7 GB for a 1.5B model here. No free tier
+hosts that. A deployed instance must call a hosted model.
 
 | Choice | Consequence |
 |---|---|
-| Hosted model free tier (Groq, Google AI Studio, OpenRouter) | Free, rate-limited, and the model differs from local |
-| Azure OpenAI | Costs money, and is the profile the code already supports |
-| Deploy without chat | Free and pointless |
+| **Hosted free tier** (Groq, Google AI Studio, OpenRouter) | Free, rate-limited, and the model differs from local |
+| **Azure OpenAI** | Costs money, and is the profile the code already supports |
+| **Deploy without chat** | Free and pointless |
 
-The application is already provider-agnostic through `IChatClient`, so this is configuration — but
-it is a decision to make deliberately, not one to discover after choosing a host.
+The application is provider-agnostic through `IChatClient`, so this is **configuration** — but it is
+a decision to make deliberately, not to discover after choosing a host.
 
 ## Hosting the API
 
-The shape of the decision matters more than today's exact free-tier numbers, which change. Verify
-current limits before committing.
+<details>
+<summary><strong>The options, and what actually separates them</strong></summary>
+
+Free-tier numbers change; verify before committing. The *shape* of the decision does not.
 
 | Option | Cold start | Notes |
 |---|---|---|
-| **Render free** | Slow — spins down after inactivity, tens of seconds to wake | Simplest possible setup, native Docker, good CI integration. The cold start is the complaint |
-| **Google Cloud Run** | Fast — seconds, scale-to-zero | Container-native, generous free request allowance, straightforward from a `Dockerfile`. The strongest replacement for Render |
-| **Azure Container Apps** | Fast, scale-to-zero | Free monthly vCPU/memory grant. Natural fit if the rest goes Azure, and keeps the Azure profile coherent |
-| **Fly.io** | Fast — machines suspend and resume | Allowances have tightened; check what is currently free |
-| **Oracle Cloud Always Free** | **None** — an always-on VM | Genuinely eliminates cold start, and genuinely adds server administration |
+| **Render free** | 🐢 Slow — spins down, tens of seconds to wake | Simplest setup, native Docker. The cold start is the complaint |
+| **Google Cloud Run** | ⚡ Seconds, scale-to-zero | Container-native, generous free requests. Strongest Render replacement |
+| **Azure Container Apps** | ⚡ Seconds, scale-to-zero | Free monthly vCPU/memory grant. Coherent if the rest goes Azure |
+| **Fly.io** | ⚡ Machines suspend and resume | Allowances have tightened — check what is currently free |
+| **Oracle Cloud Always Free** | ✅ None — always-on VM | Eliminates cold start, adds server administration |
+
+</details>
 
 ### Recommendation
 
-**Move the API to Google Cloud Run or Azure Container Apps.** Both take the existing `Dockerfile`
-unchanged, both scale to zero so they stay free, and both wake in seconds rather than tens of
-seconds — which is the actual complaint about Render.
+**Google Cloud Run or Azure Container Apps.** Both take the existing `Dockerfile` unchanged, both
+scale to zero so they stay free, and both wake in seconds rather than tens of seconds — the actual
+complaint about Render.
 
-Prefer **Azure Container Apps** if the deployment is going to use Azure OpenAI and Blob Storage
-anyway, since one provider means one identity model and one bill.
-
-**Keep Render** if simplicity outweighs the cold start. It is not wrong — it is slow to wake, and
-that is a real but narrow problem.
-
-**Do not** take the Oracle VM unless you want to run a server. An always-on VM removes the cold
-start and hands back patching, monitoring and a machine to secure.
+| If | Then |
+|---|---|
+| Using Azure OpenAI and Blob Storage anyway | **Azure Container Apps** — one identity model, one bill |
+| Simplicity outweighs cold start | **Keep Render.** Not wrong, just slow to wake |
+| You want to run a server | Oracle VM — and you now own patching, monitoring and securing it |
 
 ## Hosting the frontend
 
-Netlify is the right answer and worth keeping. Static output, atomic deploys, instant rollback,
-free for this size. The one thing to get right is a rewrite so deep links work:
+**Netlify.** Static output, atomic deploys, instant rollback, free at this size. One thing must be
+right — a rewrite, so deep links work:
 
 ```toml
-# netlify.toml
 [[redirects]]
   from = "/*"
   to = "/index.html"
@@ -79,33 +84,27 @@ Without it, refreshing on `/workflows/abc` returns 404 — the router never gets
 
 :::tip This is where stale chunks bite
 Every screen is a lazy chunk with a content hash. After a deploy, a browser holding the previous
-`index.html` asks for chunk filenames that no longer exist and fails with "Failed to fetch
-dynamically imported module".
+`index.html` asks for chunk filenames that no longer exist and fails with *"Failed to fetch
+dynamically imported module"*.
 
-The application already handles this: a failed lazy navigation triggers one reload straight to the
-destination, recorded per tab so a genuinely broken build surfaces instead of looping. A retry
+The application already handles this: a failed lazy navigation triggers **one** reload straight to
+the destination, recorded per tab so a genuinely broken build surfaces instead of looping. A retry
 cannot work — it requests the same dead URL.
 :::
 
 ## Data
 
-Free managed tiers exist for everything this needs:
-
-| Store | Free option |
+| Store | Free managed option |
 |---|---|
 | PostgreSQL | Neon, Supabase |
 | Qdrant | Qdrant Cloud free cluster |
 | Redis | Upstash |
 
-Nothing in the application assumes a local database. Connection strings come from configuration and
-arrive as environment variables. A managed PostgreSQL needs the connection string and
-`SSL Mode=Require`, which most providers enforce anyway.
-
-`docker-compose.yml` exists to make the *local* case one command — it is not the deployment model.
+Nothing assumes a local database. Connection strings come from configuration.
 
 ## Configuration and secrets
 
-Environment variables, using the double-underscore convention that maps onto configuration sections:
+Environment variables, double-underscore mapping onto configuration sections:
 
 ```bash
 ConnectionStrings__Postgres=Host=...;Database=...;SSL Mode=Require
@@ -115,21 +114,21 @@ Identity__Audience=api://<application-id>
 AI__Provider=AzureOpenAI
 ```
 
-Two rules, both enforced rather than documented:
+Two rules, **enforced rather than documented**:
 
-**`Identity:Mode=LocalDevelopment` outside Development throws at startup.** A deployment accepting
-locally-signed tokens is the worst failure available, so it cannot start.
+1. `Identity:Mode=LocalDevelopment` outside Development **throws at startup**. A deployment
+   accepting locally-signed tokens is the worst failure available, so it cannot start.
+2. **Options are validated on start.** A missing or malformed setting fails immediately and loudly,
+   not on the first request that needs it.
 
-**Options are validated on start.** A missing or malformed setting fails immediately and loudly,
-not on the first request that needs it.
+## ✅ Before a first deployment
 
-## Before a first deployment
-
-1. Decide the model provider — the fork at the top of this page.
-2. Replace the development token issuer with a real one. See
-   [Authentication](./authentication.md), including the `sessionStorage`/XSS caveat.
-3. Provision the managed data stores and set connection strings.
-4. Add a deploy job to the existing workflow, after tests and the container smoke test.
-5. Run the migrations as an explicit step rather than at startup.
-6. Confirm `/health/ready` reports every dependency the deployment actually uses — a check
-   registered unconditionally once made `/health` throw under the Azure profile.
+1. **Decide the model provider** — the fork at the top of this page
+2. **Replace the development token issuer** with a real one — see
+   [Authentication](./authentication.md), including the `sessionStorage`/XSS caveat
+3. **Provision the managed data stores** and set connection strings
+4. **Add a deploy job** to the existing workflow, after tests and the container smoke test
+5. **Run migrations as an explicit step**, not at startup — a rolling deploy must not have two
+   versions racing to alter one schema
+6. **Confirm `/health/ready`** reports every dependency this deployment actually uses — a check
+   registered unconditionally once made `/health` throw under the Azure profile

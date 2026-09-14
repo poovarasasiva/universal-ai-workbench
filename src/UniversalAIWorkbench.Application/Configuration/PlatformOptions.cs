@@ -131,6 +131,34 @@ public sealed class RagOptions
 }
 
 /// <summary>
+/// Execution tracing: what each step was given and what it returned.
+///
+/// Off by default, and that default is the important part. A trace holds arguments and results,
+/// which is exactly what the audit trail deliberately refuses to store - so switching this on is a
+/// decision to keep customer data in a second place, and it should be made deliberately rather
+/// than inherited.
+/// </summary>
+public sealed class TraceOptions
+{
+    public const string SectionName = "Trace";
+
+    public bool Enabled { get; set; }
+
+    /// <summary>
+    /// How long a trace row lives. Stamped on each row when written, so shortening this later does
+    /// not retroactively extend rows already stored, and lengthening it does not resurrect the
+    /// retention promise made when the data was collected.
+    /// </summary>
+    [Range(1, 365)] public int RetentionDays { get; set; } = 7;
+
+    /// <summary>
+    /// Cap on a stored input or output. A tool that returns a large document should leave a trace
+    /// saying so, not a copy of the document.
+    /// </summary>
+    [Range(256, 1_000_000)] public int MaxPayloadCharacters { get; set; } = 8_000;
+}
+
+/// <summary>
 /// Server-side chat threads.
 ///
 /// History is bounded in characters rather than tokens because the platform has no tokenizer, and

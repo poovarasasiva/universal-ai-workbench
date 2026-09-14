@@ -34,6 +34,7 @@ public sealed class WorkbenchDbContext : DbContext
     public DbSet<CapabilityPolicyRecord> CapabilityPolicies => Set<CapabilityPolicyRecord>();
     public DbSet<Conversation> Conversations => Set<Conversation>();
     public DbSet<ConversationMessage> ConversationMessages => Set<ConversationMessage>();
+    public DbSet<ExecutionTraceEntry> ExecutionTraces => Set<ExecutionTraceEntry>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -46,6 +47,7 @@ public sealed class WorkbenchDbContext : DbContext
         ConfigureQuotas(builder);
         ConfigureCapabilityPolicies(builder);
         ConfigureConversations(builder);
+        ConfigureTraces(builder);
 
         base.OnModelCreating(builder);
     }
@@ -335,6 +337,33 @@ public sealed class WorkbenchDbContext : DbContext
             // filter has no way to know who is asking.
             entity.HasQueryFilter(message => _tenantProvider.TenantId == null
                 || message.Conversation!.TenantId == _tenantProvider.TenantId);
+        });
+    }
+
+    private void ConfigureTraces(ModelBuilder builder)
+    {
+        builder.Entity<ExecutionTraceEntry>(entity =>
+        {
+            entity.HasKey(trace => trace.Id);
+
+            entity.Property(trace => trace.TenantId).HasMaxLength(64).IsRequired();
+            entity.Property(trace => trace.CorrelationId).HasMaxLength(64).IsRequired();
+            entity.Property(trace => trace.Name).HasMaxLength(256).IsRequired();
+            entity.Property(trace => trace.Status).HasMaxLength(32).IsRequired();
+            entity.Property(trace => trace.ReasonCode).HasMaxLength(128);
+            entity.Property(trace => trace.Kind).HasConversion<int>();
+
+            // The one read path: every step of one request, in order.
+            entity.HasIndex(trace => new { trace.CorrelationId, trace.Sequence });
+
+            // The retention sweep deletes by expiry, and does so across tenants.
+            entity.HasIndex(trace => trace.ExpiresAt);
+
+            // Not a TenantEntity - it has no optimistic concurrency token and is never updated -
+            // but it still carries a tenant, so it still gets the filter. A trace holds arguments
+            // and results, which makes it the last table that should be readable across tenants.
+            entity.HasQueryFilter(trace => _tenantProvider.TenantId == null
+                || trace.TenantId == _tenantProvider.TenantId);
         });
     }
 

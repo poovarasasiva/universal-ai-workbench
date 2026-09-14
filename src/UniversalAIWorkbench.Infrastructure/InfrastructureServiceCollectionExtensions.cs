@@ -6,6 +6,7 @@ using UniversalAIWorkbench.Application.Audit;
 using UniversalAIWorkbench.Application.Documents;
 using UniversalAIWorkbench.Application.Capabilities;
 using UniversalAIWorkbench.Application.Chat;
+using UniversalAIWorkbench.Application.Tracing;
 using UniversalAIWorkbench.Application.Capabilities.Business;
 using UniversalAIWorkbench.Application.Configuration;
 using UniversalAIWorkbench.Application.Quotas;
@@ -162,6 +163,11 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddMemoryCache();
         services.AddScoped<ICapabilityPolicyStore, CapabilityPolicyStore>();
         services.AddScoped<IConversationStore, ConversationStore>();
+
+        // The real sink is registered either way and decides per call, rather than the container
+        // choosing once at startup: tracing is an IOptionsMonitor setting, and a registration
+        // fixed at boot would ignore a change to it.
+        services.AddScoped<IExecutionTraceSink, ExecutionTraceSink>();
 
         // Scoped alongside its store: it holds no state of its own, but the store it wraps owns a
         // DbContext factory and belongs to the request.

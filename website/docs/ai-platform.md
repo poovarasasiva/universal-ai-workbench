@@ -62,6 +62,7 @@ flowchart TD
 | 🧩 **Context budgeting** | ✅ | Retrieved context packed to a character budget, truncated at a boundary |
 | 🔁 **Model fallback** | ✅ | Opt-in; a streamed answer falls back only before its first token |
 | 💬 **Conversation memory** | ✅ | Threads stored per user, replayed with a bounded, contiguous history |
+| 🔍 **Execution trace** | ✅ | Opt-in. Records what each capability was given and returned, and expires |
 
 ### Not implemented yet
 

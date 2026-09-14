@@ -65,6 +65,9 @@ builder.Services.AddOptions<QuotaOptions>()
 builder.Services.AddOptions<ConversationOptions>()
     .Bind(builder.Configuration.GetSection(ConversationOptions.SectionName))
     .ValidateDataAnnotations().ValidateOnStart();
+builder.Services.AddOptions<TraceOptions>()
+    .Bind(builder.Configuration.GetSection(TraceOptions.SectionName))
+    .ValidateDataAnnotations().ValidateOnStart();
 builder.Services.AddOptions<ResearchOptions>()
     .Bind(builder.Configuration.GetSection(ResearchOptions.SectionName))
     .ValidateDataAnnotations().ValidateOnStart();
@@ -97,6 +100,10 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<BackgroundWorkflow
 // Closes out runs abandoned by a restart. Only ones past their own timeout, so a second instance
 // cannot mark a first instance's live runs as failed when it boots.
 builder.Services.AddHostedService<StaleWorkflowReconciler>();
+
+// Runs whether or not tracing is on, so that switching it off clears what was already collected
+// rather than leaving it until somebody switches it back on.
+builder.Services.AddHostedService<TraceRetentionService>();
 
 // ---- Infrastructure ------------------------------------------------------
 builder.Services.AddWorkbenchInfrastructure(builder.Configuration);
@@ -346,6 +353,7 @@ app.MapKnowledgeEndpoints();
 app.MapWorkflowEndpoints();
 app.MapApprovalEndpoints();
 app.MapAuditEndpoints();
+app.MapTraceEndpoints();
 app.MapDocumentEndpoints();
 app.MapCapabilityPolicyEndpoints();
 

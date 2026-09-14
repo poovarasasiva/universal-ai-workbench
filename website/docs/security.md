@@ -111,6 +111,31 @@ from an API "just this once".
 </details>
 
 <details>
+<summary><strong>Traces are not the audit trail, and must not be merged with it</strong></summary>
+
+Two records, two different trades, deliberately kept apart.
+
+| | Audit | Trace |
+|---|---|---|
+| Holds payloads | **No** | **Yes** — arguments and results |
+| Lifetime | Permanent | Expires (default 7 days) |
+| Can be deleted | No — a trigger refuses | Yes, and a sweep does so hourly |
+| Default | Always on | **Off** |
+| To read | `admin.manage` | `admin.manage` |
+
+The audit answers *"did this happen, and was it allowed"*. The trace answers *"what was it given,
+and what came back"* — which cannot be answered without storing the arguments. So enabling tracing
+is a decision to keep customer data in a second place, bounded by a retention clock that something
+actually enforces.
+
+Every row carries its own `ExpiresAt`, stamped when written. Shortening the setting later does not
+retroactively extend rows already stored, and lengthening it does not resurrect the promise made
+when the data was collected. Expired rows stop being returned the moment they lapse, not at the
+next sweep.
+
+</details>
+
+<details>
 <summary><strong>Audit immutability — by trigger, not convention</strong></summary>
 
 ```sql

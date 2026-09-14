@@ -46,6 +46,7 @@ public sealed class CapabilityInvoker
     private readonly CapabilityAuthorizer _authorizer;
     private readonly IApprovalGate _approvalGate;
     private readonly IAuditSink _audit;
+    private readonly Tracing.IExecutionTraceSink _trace;
     private readonly IOptionsMonitor<WorkflowOptions> _limits;
     private readonly CapabilityPolicyEvaluator _policy;
     private readonly Activity.ActivityRecorder _activity;
@@ -56,6 +57,7 @@ public sealed class CapabilityInvoker
         CapabilityAuthorizer authorizer,
         IApprovalGate approvalGate,
         IAuditSink audit,
+        Tracing.IExecutionTraceSink trace,
         IOptionsMonitor<WorkflowOptions> limits,
         CapabilityPolicyEvaluator policy,
         Activity.ActivityRecorder activity,
@@ -65,6 +67,7 @@ public sealed class CapabilityInvoker
         _authorizer = authorizer;
         _approvalGate = approvalGate;
         _audit = audit;
+        _trace = trace;
         _limits = limits;
         _policy = policy;
         _activity = activity;
@@ -102,6 +105,9 @@ public sealed class CapabilityInvoker
                 descriptor.Name, authorization.Error!.Code);
 
             await AuditAsync(caller, descriptor, context, "denied", authorization.Error!.Code, cancellationToken);
+            await TraceAsync(caller, descriptor, context, arguments, "denied",
+                authorization.Error!.Code, 0, null, cancellationToken);
+
             return Result<CapabilityInvocation>.Failure(authorization.Error!);
         }
 
@@ -119,6 +125,9 @@ public sealed class CapabilityInvoker
                 descriptor.Name, allowed.Error!.Code);
 
             await AuditAsync(caller, descriptor, context, "denied", allowed.Error!.Code, cancellationToken);
+            await TraceAsync(caller, descriptor, context, arguments, "denied", allowed.Error!.Code,
+                0, null, cancellationToken);
+
             return Result<CapabilityInvocation>.Failure(allowed.Error!);
         }
 
@@ -148,6 +157,11 @@ public sealed class CapabilityInvoker
                     descriptor.Name, "waiting for human approval");
 
                 await AuditAsync(caller, descriptor, context, "approval_required", null, cancellationToken);
+
+                // Traced with its arguments because those are precisely what the approver is being
+                // asked about, and what the approval is hash-bound to.
+                await TraceAsync(caller, descriptor, context, arguments, "approval_required", null,
+                    0, null, cancellationToken);
 
                 return Result<CapabilityInvocation>.Success(new CapabilityInvocation(
                     Output: null,
@@ -189,6 +203,9 @@ public sealed class CapabilityInvoker
                     descriptor.Name, result.Error!.Code, stopwatch.ElapsedMilliseconds);
 
                 await AuditAsync(caller, descriptor, context, "failed", result.Error!.Code, cancellationToken);
+                await TraceAsync(caller, descriptor, context, arguments, "failed", result.Error!.Code,
+                    stopwatch.ElapsedMilliseconds, result.Error!.Message, cancellationToken);
+
                 return Result<CapabilityInvocation>.Failure(result.Error!);
             }
 
@@ -208,6 +225,8 @@ public sealed class CapabilityInvoker
                 descriptor.Name, output.Summary, stopwatch.ElapsedMilliseconds);
 
             await AuditAsync(caller, descriptor, context, "succeeded", null, cancellationToken);
+            await TraceAsync(caller, descriptor, context, arguments, "succeeded", null,
+                stopwatch.ElapsedMilliseconds, output.Summary, cancellationToken);
 
             return Result<CapabilityInvocation>.Success(
                 new CapabilityInvocation(output, Approval: null, stopwatch.ElapsedMilliseconds, truncated));
@@ -221,6 +240,8 @@ public sealed class CapabilityInvoker
                 descriptor.Name, "timed out", stopwatch.ElapsedMilliseconds);
 
             await AuditAsync(caller, descriptor, context, "timed_out", null, cancellationToken);
+            await TraceAsync(caller, descriptor, context, arguments, "timed_out", null,
+                stopwatch.ElapsedMilliseconds, null, cancellationToken);
 
             return Result<CapabilityInvocation>.Failure(Error.Timeout(
                 $"{descriptor.Name}.timeout",
@@ -306,6 +327,44 @@ public sealed class CapabilityInvoker
         };
 
         return (output with { Data = truncated }, true);
+    }
+
+    /// <summary>
+    /// Records what this call was given and what it returned.
+    ///
+    /// Separate from the audit deliberately. The audit is permanent and payload-free; this holds
+    /// the arguments, is off unless enabled, and expires. Serialisation is skipped entirely when
+    /// tracing is off, so the cost of the feature when unused is one boolean.
+    /// </summary>
+    private Task TraceAsync(
+        CallerContext caller,
+        CapabilityDescriptor descriptor,
+        CapabilityInvocationContext context,
+        JsonElement arguments,
+        string status,
+        string? reasonCode,
+        long durationMs,
+        string? output,
+        CancellationToken cancellationToken)
+    {
+        if (!_trace.Enabled)
+        {
+            return Task.CompletedTask;
+        }
+
+        return _trace.WriteAsync(new Tracing.TraceStep
+        {
+            CorrelationId = caller.CorrelationId,
+            TenantId = caller.TenantId,
+            WorkflowExecutionId = context.WorkflowExecutionId,
+            Kind = Domain.Entities.TraceKind.Capability,
+            Name = descriptor.Name,
+            Input = arguments.ValueKind == JsonValueKind.Undefined ? null : arguments.GetRawText(),
+            Output = output,
+            Status = status,
+            ReasonCode = reasonCode,
+            DurationMs = durationMs
+        }, cancellationToken);
     }
 
     private Task AuditAsync(

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using UniversalAIWorkbench.Application.Approvals;
 using UniversalAIWorkbench.Application.Audit;
 using UniversalAIWorkbench.Application.Capabilities;
+using UniversalAIWorkbench.Application.Tracing;
 using UniversalAIWorkbench.Application.Configuration;
 using UniversalAIWorkbench.Domain.Common;
 using UniversalAIWorkbench.Domain.Security;
@@ -222,6 +223,83 @@ public class CapabilityInvokerTests
         capability.Executed.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task TracesTheArguments_AndTheResult_WhenTracingIsOn()
+    {
+        // The whole point of a trace, and the thing the audit trail deliberately will not do.
+        // Without the arguments, "why did the agent do that?" has no answer.
+        var trace = new RecordingTraceSink(enabled: true);
+        var capability = new StubCapability(RiskLevel.Read, Permissions.OrderRead);
+        var invoker = Create(capability, new RecordingAuditSink(), trace: trace);
+
+        await invoker.InvokeAsync(
+            capability.Descriptor.Name,
+            JsonSerializer.Deserialize<JsonElement>(Json("ORD-1001")),
+            Caller,
+            new CapabilityInvocationContext(),
+            CancellationToken.None);
+
+        var step = trace.Steps.Should().ContainSingle().Subject;
+        step.Status.Should().Be("succeeded");
+        step.Name.Should().Be(capability.Descriptor.Name);
+        step.Input.Should().Contain("ORD-1001");
+        step.CorrelationId.Should().Be(Caller.CorrelationId);
+        step.TenantId.Should().Be(Caller.TenantId);
+    }
+
+    [Fact]
+    public async Task TracesARefusal_WithItsReasonCode()
+    {
+        // A refused call is more interesting than a successful one: it says something tried to do
+        // a thing it was not allowed to, and what it was trying to do it with.
+        var trace = new RecordingTraceSink(enabled: true);
+        var capability = new StubCapability(RiskLevel.Read, Permissions.AdminManage);
+        var invoker = Create(capability, new RecordingAuditSink(), trace: trace);
+
+        await invoker.InvokeAsync(
+            capability.Descriptor.Name,
+            JsonSerializer.Deserialize<JsonElement>(Json("ORD-1001")),
+            Caller,
+            new CapabilityInvocationContext(),
+            CancellationToken.None);
+
+        var step = trace.Steps.Should().ContainSingle().Subject;
+        step.Status.Should().Be("denied");
+        step.ReasonCode.Should().NotBeNullOrEmpty();
+        step.Input.Should().Contain("ORD-1001");
+    }
+
+    [Fact]
+    public async Task WritesNoTrace_WhenTracingIsOff()
+    {
+        // Off is the default. The cost of the feature when unused should be one boolean, not a
+        // serialised payload thrown away.
+        var trace = new RecordingTraceSink(enabled: false);
+        var capability = new StubCapability(RiskLevel.Read, Permissions.OrderRead);
+        var invoker = Create(capability, new RecordingAuditSink(), trace: trace);
+
+        await invoker.InvokeAsync(
+            capability.Descriptor.Name, Arguments(), Caller,
+            new CapabilityInvocationContext(), CancellationToken.None);
+
+        trace.Steps.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task StillAudits_WhenTracingIsOff()
+    {
+        // The two are independent on purpose. Tracing is a switch; auditing is not.
+        var audit = new RecordingAuditSink();
+        var capability = new StubCapability(RiskLevel.Read, Permissions.OrderRead);
+        var invoker = Create(capability, audit, trace: new RecordingTraceSink(enabled: false));
+
+        await invoker.InvokeAsync(
+            capability.Descriptor.Name, Arguments(), Caller,
+            new CapabilityInvocationContext(), CancellationToken.None);
+
+        audit.Entries.Should().ContainSingle(entry => entry.Result == "succeeded");
+    }
+
     private static string Json(string orderCode) => "{\"orderCode\":\"" + orderCode + "\"}";
 
     private static JsonElement Arguments() => JsonSerializer.Deserialize<JsonElement>("{}");
@@ -230,11 +308,14 @@ public class CapabilityInvokerTests
         ICapability capability,
         IAuditSink audit,
         int maxToolResultBytes = 32_768,
-        IApprovalGate? gate = null) =>
+        IApprovalGate? gate = null,
+        IExecutionTraceSink? trace = null) =>
         new(new CapabilityRegistry([capability]),
             new CapabilityAuthorizer(new StaticOptionsMonitor<SecurityOptions>(new SecurityOptions())),
             gate ?? new FakeApprovalGate(),
             audit,
+            // Tracing off unless a test asks for it, which is the production default too.
+            trace ?? new DisabledTraceSink(),
             new StaticOptionsMonitor<WorkflowOptions>(new WorkflowOptions { MaxToolResultBytes = maxToolResultBytes }),
             // An empty policy store: unconfigured means unrestricted, so these tests exercise the
             // static authorization path without policy interfering. Policy has its own tests.
@@ -293,6 +374,25 @@ internal sealed class RecordingAuditSink : IAuditSink
         Entries.Add(entry);
         return Task.CompletedTask;
     }
+}
+
+internal sealed class RecordingTraceSink : IExecutionTraceSink
+{
+    public RecordingTraceSink(bool enabled) => Enabled = enabled;
+
+    public bool Enabled { get; }
+
+    public List<TraceStep> Steps { get; } = [];
+
+    public Task WriteAsync(TraceStep step, CancellationToken cancellationToken)
+    {
+        Steps.Add(step);
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<UniversalAIWorkbench.Domain.Entities.ExecutionTraceEntry>> ReadAsync(
+        string correlationId, string tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<UniversalAIWorkbench.Domain.Entities.ExecutionTraceEntry>>([]);
 }
 
 internal sealed class StubCapability : ICapability

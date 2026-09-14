@@ -12,7 +12,7 @@ decisions.</strong>
 </div>
 
 <div class="takeaways">
-<div class="takeaways-title">Read this if you only have 2 minutes</div>
+<div class="takeaways-title">Key takeaways</div>
 <ol>
 <li><b>Models are provider-independent.</b> Ollama, Azure OpenAI or OpenAI is a configuration value, not a code path.</li>
 <li><b>Agents request controlled capabilities</b> — nine of them — rather than executing arbitrary code.</li>

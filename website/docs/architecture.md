@@ -13,7 +13,7 @@ inward.
 </div>
 
 <div class="takeaways">
-<div class="takeaways-title">Read this if you only have 2 minutes</div>
+<div class="takeaways-title">Key takeaways</div>
 <ol>
 <li><b>It is a modular monolith</b> — one process to run, five projects with enforced boundaries.</li>
 <li><b>Dependencies point inward.</b> Domain references nothing, so the rule is checked by the compiler rather than by review.</li>

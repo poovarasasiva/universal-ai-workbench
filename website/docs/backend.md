@@ -20,7 +20,7 @@ of HTTP, databases and external infrastructure.
 </div>
 
 <div class="takeaways">
-<div class="takeaways-title">Read this if you only have 2 minutes</div>
+<div class="takeaways-title">Key takeaways</div>
 <ol>
 <li><b>Five projects, dependencies pointing inward.</b> Domain references nothing.</li>
 <li><b>Endpoints name the permission they need</b>, and anything not explicitly opened is closed.</li>

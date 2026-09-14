@@ -12,7 +12,7 @@ Nothing in the queue has happened yet.
 </div>
 
 <div class="takeaways">
-<div class="takeaways-title">Read this if you only have 2 minutes</div>
+<div class="takeaways-title">Key takeaways</div>
 <ol>
 <li><b>Nothing has changed</b> while an item sits in the queue.</li>
 <li>The approver sees the <b>exact arguments</b> that will execute — never a summary.</li>

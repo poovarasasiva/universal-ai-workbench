@@ -12,7 +12,7 @@ what was indexed, with citations you can check.
 </div>
 
 <div class="takeaways">
-<div class="takeaways-title">Read this if you only have 2 minutes</div>
+<div class="takeaways-title">Key takeaways</div>
 <ol>
 <li><b>Answers come from your documents</b>, not the model's memory.</li>
 <li><b>If nothing relevant is found, the model is never called</b> — the platform says so instead of guessing.</li>

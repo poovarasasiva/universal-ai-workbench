@@ -12,7 +12,7 @@ towards bugs this project actually had, not towards a coverage number.
 </div>
 
 <div class="takeaways">
-<div class="takeaways-title">Read this if you only have 2 minutes</div>
+<div class="takeaways-title">Key takeaways</div>
 <ol>
 <li><b>512 automated tests</b> across logic, interface and the model itself.</li>
 <li><b>Tests are written for bugs that actually happened</b>, not for a coverage number.</li>

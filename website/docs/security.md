@@ -12,7 +12,7 @@ Two threat models apply at once: the <strong>ordinary web application</strong> o
 </div>
 
 <div class="takeaways">
-<div class="takeaways-title">Read this if you only have 2 minutes</div>
+<div class="takeaways-title">Key takeaways</div>
 <ol>
 <li><b>Two threat models apply</b> — the ordinary web one, and the agentic one.</li>
 <li><b>Instructions guide; enforcement controls.</b> The model's compliance is never the security boundary.</li>

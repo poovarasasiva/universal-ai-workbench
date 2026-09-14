@@ -12,7 +12,7 @@ development and production is configuration — never the code.
 </div>
 
 <div class="takeaways">
-<div class="takeaways-title">Read this if you only have 2 minutes</div>
+<div class="takeaways-title">Key takeaways</div>
 <ol>
 <li><b>JWT bearer tokens</b>, validated on every request.</li>
 <li><b>One code path everywhere</b> — a bug in authorization shows up on a laptop, not after a deployment.</li>

@@ -12,7 +12,7 @@ behalf passes through the three gates below.
 </div>
 
 <div class="takeaways">
-<div class="takeaways-title">Read this if you only have 2 minutes</div>
+<div class="takeaways-title">Key takeaways</div>
 <ol>
 <li><b>Three independent gates</b> — permission, tenant policy, risk — and a call must clear all three.</li>
 <li><b>Each gate can only subtract.</b> Nothing in the system grants access beyond the role.</li>

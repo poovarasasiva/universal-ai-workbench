@@ -12,7 +12,7 @@ caller</strong>. Built on Microsoft.Extensions.AI and the Agent Framework.
 </div>
 
 <div class="takeaways">
-<div class="takeaways-title">Read this if you only have 2 minutes</div>
+<div class="takeaways-title">Key takeaways</div>
 <ol>
 <li><b>The model is an untrusted component.</b> It can ask; it cannot act.</li>
 <li><b>Tools are bound per request</b> to one caller — a Viewer's model never sees an Admin's capabilities.</li>

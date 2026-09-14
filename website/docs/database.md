@@ -12,7 +12,7 @@ relational database is not the best tool for.
 </div>
 
 <div class="takeaways">
-<div class="takeaways-title">Read this if you only have 2 minutes</div>
+<div class="takeaways-title">Key takeaways</div>
 <ol>
 <li><b>PostgreSQL holds everything that matters</b> — business data, workflow state, approvals, audit.</li>
 <li><b>Tenant filtering is applied at the data-access boundary</b>, on every query, automatically.</li>

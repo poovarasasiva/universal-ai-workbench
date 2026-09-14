@@ -12,7 +12,7 @@ description, a JSON schema, a required permission, and a risk level.
 </div>
 
 <div class="takeaways">
-<div class="takeaways-title">Read this if you only have 2 minutes</div>
+<div class="takeaways-title">Key takeaways</div>
 <ol>
 <li><b>A capability is the only way anything happens.</b> There is no other path from model to data.</li>
 <li><b>Nine exist today</b>, eight read-only and one that changes data.</li>

@@ -12,7 +12,7 @@ Nothing in the application tests a role directly.
 </div>
 
 <div class="takeaways">
-<div class="takeaways-title">Read this if you only have 2 minutes</div>
+<div class="takeaways-title">Key takeaways</div>
 <ol>
 <li><b>Roles are given to people; permissions are checked by code.</b> Nothing tests a role directly.</li>
 <li><b>Five roles, 13 permissions</b>, each role a superset of the one above.</li>

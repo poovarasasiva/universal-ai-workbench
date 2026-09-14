@@ -12,7 +12,7 @@ their state, so a long run continues from where it was.
 </div>
 
 <div class="takeaways">
-<div class="takeaways-title">Read this if you only have 2 minutes</div>
+<div class="takeaways-title">Key takeaways</div>
 <ol>
 <li><b>A run is asynchronous.</b> Starting one returns an id immediately; the work continues without the browser.</li>
 <li><b>State lives in the database</b>, so a run survives a restart and resumes at its current step.</li>

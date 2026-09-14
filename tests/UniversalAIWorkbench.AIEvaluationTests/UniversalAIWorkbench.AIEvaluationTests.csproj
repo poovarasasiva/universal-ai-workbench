@@ -18,5 +18,6 @@
     <!-- Datasets live outside the project so they read as data, not code, and can be edited by
          someone who is not a C# developer. -->
     <None Include="..\evals\*.jsonl" CopyToOutputDirectory="PreserveNewest" LinkBase="evals" />
+    <None Include="..\evals\baseline.json" CopyToOutputDirectory="PreserveNewest" LinkBase="evals" />
   </ItemGroup>
 </Project>

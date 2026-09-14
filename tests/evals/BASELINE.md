@@ -1,5 +1,10 @@
 # Evaluation baseline
 
+> **The numbers are now in [`baseline.json`](./baseline.json), which the tests read.** This page
+> explains them; that file enforces them. Change the file, not this page, when re-baselining - and
+> the tests will refuse a bar the system has not actually cleared.
+
+
 A score is meaningless without knowing what produced it. Re-baseline deliberately whenever any
 row in the first table changes — and record *why*, so a future reader can tell an intended
 improvement from a silent regression.

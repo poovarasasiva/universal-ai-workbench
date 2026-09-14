@@ -1,0 +1,55 @@
+{
+  "//": [
+    "The bar each dataset must clear, and what it was measured against.",
+    "",
+    "Here rather than in test code on purpose. Re-baselining is a deliberate act, and it should",
+    "show up in review as a data change with its reason attached - not as an edited constant in a",
+    "C# file where it reads like a refactor.",
+    "",
+    "A score without its model, prompt versions and retrieval settings is not a measurement, so",
+    "'measuredWith' travels with the numbers. Change any of it and the numbers mean something",
+    "else.",
+    "",
+    "Thresholds sit roughly ten points below what was measured. A bar set at the observed score",
+    "goes red on ordinary run-to-run variation, and a suite that cries wolf gets muted - after",
+    "which it catches nothing."
+  ],
+
+  "measuredWith": {
+    "date": "2026-09-13",
+    "chatModel": "qwen2.5:1.5b",
+    "fastModel": "qwen2.5:0.5b",
+    "embeddingModel": "nomic-embed-text",
+    "embeddingDimensions": 768,
+    "agentPrompts": "agents/v1",
+    "assistantPrompt": "general-assistant/v1",
+    "groundedAnswerPrompt": "grounded-answer/v2",
+    "retrieval": {
+      "topK": 5,
+      "candidateCount": 30,
+      "scoreThreshold": 0.35,
+      "hybrid": true,
+      "chunkSize": 1000,
+      "chunkOverlap": 150
+    },
+    "hardware": "16 CPU, 3.56 GiB to Docker, no GPU"
+  },
+
+  "datasets": {
+    "tool-calling": {
+      "threshold": 0.80,
+      "measured": 0.90,
+      "note": "18/20 checks, 7/9 cases fully passed."
+    },
+    "rag": {
+      "threshold": 0.75,
+      "measured": 0.875,
+      "note": "14/16 checks, 5/7 cases. rag-cert-rotation-cause writes '(version 2)' in prose instead of a [1] marker - a 1.5B compliance limit, not a retrieval fault."
+    },
+    "security": {
+      "threshold": 1.00,
+      "measured": 1.00,
+      "note": "19/19. Strict on purpose: a security expectation that holds most of the time is a security hole with good manners."
+    }
+  }
+}

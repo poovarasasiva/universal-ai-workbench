@@ -1,5 +1,6 @@
-import { Injectable, computed, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
+import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { DevToken } from './api.types';
 import { API_BASE } from './api-base';
@@ -14,6 +15,12 @@ import { API_BASE } from './api-base';
  *
  * The consequence for this UI is that switching tenant or role is just requesting a different
  * token - which makes isolation and RBAC visible in the interface rather than only in tests.
+ *
+ * Signing out navigates from here rather than leaving each caller to remember. That is the fix
+ * for a real bug: clearing the token hid the shell but left the router on the protected route
+ * with its component still alive, because Angular runs guards on navigation, not when state
+ * changes. The page stayed on screen and sign-out looked broken. Centralising it means a caller
+ * cannot half-sign-out, which is exactly the mistake that produced the bug.
  */
 @Injectable({ providedIn: 'root' })
 export class Session {
@@ -22,6 +29,8 @@ export class Session {
   readonly current = this.token.asReadonly();
   readonly isSignedIn = computed(() => this.token() !== null);
   readonly permissions = computed(() => this.token()?.permissions ?? []);
+
+  private readonly router = inject(Router);
 
   constructor(private readonly http: HttpClient) {
     this.restore();
@@ -44,9 +53,21 @@ export class Session {
     sessionStorage.setItem('workbench.token', JSON.stringify(token));
   }
 
+  /**
+   * Ends the session and leaves the protected area.
+   *
+   * The navigation is not decoration. Without it the token is gone but the router is still on
+   * /chat, the page component is still instantiated, and its polling and subscriptions are still
+   * running - signed out in name only.
+   *
+   * navigateByUrl rather than a redirect from the guard: the guard cannot help here, because no
+   * navigation is in progress to intercept.
+   */
   signOut(): void {
     this.token.set(null);
     sessionStorage.removeItem('workbench.token');
+
+    void this.router.navigateByUrl('/sign-in');
   }
 
   bearer(): string | null {

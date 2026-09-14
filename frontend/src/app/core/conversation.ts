@@ -1,7 +1,8 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { WorkbenchApi } from './workbench.api';
 import { ActivityItem, ChatStream } from './chat-stream';
+import { Session } from './session';
 import { AuditEntry, ChatResult, ChatTurn, ProblemDetails } from './api.types';
 
 /** A message in the thread, plus what the platform recorded about producing it. */
@@ -37,6 +38,7 @@ export interface Message {
 export class Conversation {
   private readonly api = inject(WorkbenchApi);
   private readonly stream = inject(ChatStream);
+  private readonly session = inject(Session);
   private nextId = 1;
   private abort?: AbortController;
 
@@ -52,6 +54,34 @@ export class Conversation {
 
   private buffer = '';
   private frame?: number;
+
+  /** Whose conversation this is, as tenant/user. Null when nobody is signed in. */
+  private owner: string | null = null;
+
+  constructor() {
+    // Adopt whoever is signed in right now, so the effect's first run is a no-op.
+    //
+    // Without this the first run always sees owner=null against a real identity and discards -
+    // harmless at application start, where the thread is empty, but only by luck. Reading the
+    // identity here makes "the thread belongs to this user" true from construction rather than
+    // from whenever change detection first happens to run.
+    this.owner = identityOf(this.session.current());
+
+    // The thread belongs to whoever was signed in, and this service is root-provided so it
+    // outlives every page. Without this, signing out and back in as a different tenant showed the
+    // previous tenant's questions and answers still in the transcript - a leak in the interface,
+    // even though the server never sent a byte of it to the new session.
+    //
+    // Keyed on identity rather than on isSignedIn, so switching user or tenant clears it too.
+    effect(() => {
+      const key = identityOf(this.session.current());
+
+      if (key !== this.owner) {
+        this.owner = key;
+        this.discard();
+      }
+    });
+  }
 
   /** Seconds since the request started, so a slow local model shows progress rather than nothing. */
   readonly elapsed = signal(0);
@@ -79,6 +109,24 @@ export class Conversation {
 
   reset(): void {
     this.messages.set([]);
+  }
+
+  /**
+   * Throws the conversation away, including anything in flight.
+   *
+   * Distinct from reset(), which is the user asking for a new chat. This is the thread ceasing to
+   * belong to anyone - so the request in progress is aborted rather than left streaming a previous
+   * user's answer into a cleared screen.
+   */
+  private discard(): void {
+    this.abort?.abort();
+    this.abort = undefined;
+
+    this.buffer = '';
+    this.streaming.set(null);
+    this.streamingText.set('');
+    this.messages.set([]);
+    this.stopTimer();
   }
 
   async send(text: string): Promise<void> {
@@ -326,4 +374,9 @@ export function toProblem(error: unknown): ProblemDetails {
 /** Picks the model name out of the streamed events, since the stream carries no summary. */
 function modelFrom(items: ActivityItem[]): string {
   return items.find((item) => item.kind === 'model')?.label ?? 'unknown';
+}
+
+/** Identity as a comparable key. Null when signed out. */
+function identityOf(current: { tenantId: string; userId: string } | null): string | null {
+  return current ? `${current.tenantId}/${current.userId}` : null;
 }

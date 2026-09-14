@@ -3,6 +3,7 @@ import {
   Component,
   DestroyRef,
   computed,
+  effect,
   inject,
   input,
   signal,
@@ -367,15 +368,44 @@ export class WorkflowDetailPage {
   private stopped = false;
 
   constructor() {
-    void this.poll();
+    /*
+     * Polling starts from an effect, not from the constructor.
+     *
+     * A required input has no value during construction - reading it there throws NG0950, which
+     * is exactly what happened: the first poll threw, the catch reported "Request failed", and
+     * the retry five seconds later succeeded and showed the run. The visible symptom was a run
+     * that appeared to fail and then quietly start working.
+     *
+     * An effect also fixes something ngOnInit could not. Angular reuses this component when only
+     * the route parameter changes, so navigating from one run to another ran ngOnInit once and
+     * kept polling the first id forever. The effect re-runs when the id changes and restarts
+     * against the new one.
+     */
+    effect(() => {
+      const id = this.id();
+
+      // Abandon whatever the previous id was still waiting on.
+      this.cancelTimer();
+      this.stopped = false;
+
+      this.run.set(null);
+      this.tools.set([]);
+      this.problem.set(null);
+
+      void this.poll(id);
+    });
 
     inject(DestroyRef).onDestroy(() => {
       this.stopped = true;
-
-      if (this.timer) {
-        clearTimeout(this.timer);
-      }
+      this.cancelTimer();
     });
+  }
+
+  private cancelTimer(): void {
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
   }
 
   protected stepTone(status: string): BadgeTone {
@@ -427,18 +457,28 @@ export class WorkflowDetailPage {
     }
   }
 
-  private async poll(): Promise<void> {
-    if (this.stopped) {
+  /**
+   * @param id the run this poll belongs to. Passed rather than read from the signal so a timer
+   * scheduled before a navigation cannot write another run's state into this page.
+   */
+  private async poll(id: string): Promise<void> {
+    if (this.stopped || id !== this.id()) {
       return;
     }
 
     try {
-      const run = await firstValueFrom(this.api.workflow(this.id()));
+      const run = await firstValueFrom(this.api.workflow(id));
+
+      // The id may have changed while this request was in flight.
+      if (id !== this.id()) {
+        return;
+      }
+
       this.run.set(run);
       this.problem.set(null);
 
       if (isActive(run.status) && run.status !== 'WaitingForApproval') {
-        this.timer = setTimeout(() => void this.poll(), LIVE_POLL_MS);
+        this.timer = setTimeout(() => void this.poll(id), LIVE_POLL_MS);
         return;
       }
 
@@ -450,8 +490,8 @@ export class WorkflowDetailPage {
 
       // Keep polling through a transient failure - the run is still going, and giving up here
       // would strand the page on an error while the work completes behind it.
-      if (!this.stopped) {
-        this.timer = setTimeout(() => void this.poll(), RETRY_POLL_MS);
+      if (!this.stopped && id === this.id()) {
+        this.timer = setTimeout(() => void this.poll(id), RETRY_POLL_MS);
       }
     }
   }

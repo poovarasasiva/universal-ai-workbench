@@ -6,40 +6,49 @@
  * build's per-component budget, which was the build telling us the same thing.
  */
 
+/*
+ * Fills the content column exactly, and scrolls only inside the transcript.
+ *
+ * It used to compute its own height from the viewport and carry a min-height, which meant that on
+ * a short window the page overflowed and the browser added a second scrollbar behind the one in
+ * the thread. Now the column owns the height (see .content in styles.css) and this simply takes
+ * all of it, so there is one scrollbar and the composer stays on screen.
+ */
 .chat {
   display: flex;
   flex-direction: column;
-  /* Fills the viewport below the bar, so the composer sits at the bottom of the screen rather
-     than at the bottom of the conversation. */
-  height: calc(100vh - var(--topbar-height) - var(--s6) - var(--s10));
-  min-height: 520px;
+  height: 100%;
+  min-height: 0;
 }
 
+/* Compact, because every pixel here is taken from the transcript. */
 .chat-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--s4);
-  margin-bottom: var(--s4);
+  padding-bottom: var(--s3);
+  margin-bottom: var(--s3);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .chat-head h1 {
-  margin-bottom: var(--s1);
-}
-
-.lede {
   margin: 0;
-  color: var(--text-subtle);
-  font-size: 13px;
+  font-size: 20px;
 }
 
 /* ---- Thread ---- */
 
 .thread {
   flex: 1;
+  /* Without this a flex child refuses to shrink below its content, so the transcript pushes the
+     composer off the bottom instead of scrolling. The single most common cause of a chat layout
+     that "almost works". */
+  min-height: 0;
   overflow-y: auto;
   padding-right: var(--s3);
   scroll-behavior: smooth;
+  overscroll-behavior: contain;
 }
 
 /* A quiet scrollbar. The default on Windows is a wide grey slab that dominates a narrow column. */

@@ -48,10 +48,7 @@ import { stageFor } from './chat-stage';
   template: `
     <div class="chat">
       <header class="chat-head">
-        <div>
-          <h1>Chat</h1>
-          <p class="lede">Answers come from capabilities the assistant is permitted to call.</p>
-        </div>
+        <h1>Chat</h1>
 
         @if (!conversation.isEmpty()) {
           <button
@@ -71,8 +68,8 @@ import { stageFor } from './chat-stage';
             <app-brand-mark [size]="40" />
             <h2>How can I help?</h2>
             <p class="dim">
-              Ask about an order, a customer or an incident. The assistant looks the answer up
-              rather than recalling it.
+              Ask about an order, a customer or an incident. Answers come from capabilities the
+              assistant is permitted to call &mdash; it looks them up rather than recalling them.
             </p>
 
             <div class="suggestions">

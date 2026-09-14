@@ -53,16 +53,28 @@ const ROLES = [
         </p>
 
         <form [formGroup]="form" (ngSubmit)="submit()">
-          <div class="pair">
-            <div class="field">
-              <label for="tenant">Tenant</label>
-              <input id="tenant" formControlName="tenant" autocomplete="off" spellcheck="false" />
-            </div>
+          <div class="field">
+            <label for="tenant">Tenant</label>
+            <input
+              id="tenant"
+              formControlName="tenant"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="acme"
+            />
+            <p class="assist">The organisation whose data you will see.</p>
+          </div>
 
-            <div class="field">
-              <label for="user">User</label>
-              <input id="user" formControlName="user" autocomplete="off" spellcheck="false" />
-            </div>
+          <div class="field">
+            <label for="user">User</label>
+            <input
+              id="user"
+              formControlName="user"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="alice"
+            />
+            <p class="assist">Who the audit trail will record as the actor.</p>
           </div>
 
           <div class="field">
@@ -181,16 +193,18 @@ const ROLES = [
         line-height: 1.5;
       }
 
-      .pair {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: var(--s3);
-      }
-
-      @media (max-width: 420px) {
-        .pair {
-          grid-template-columns: 1fr;
-        }
+      /*
+       * One field per row.
+       *
+       * Two short inputs side by side saves a little height and costs more than it saves: the eye
+       * has to decide whether they are one thing or two, and each gets half the width for no
+       * reason. Tenant and user are separate decisions and read better stacked, with room for a
+       * line saying what each one actually affects.
+       */
+      .assist {
+        margin: var(--s1) 0 0;
+        color: var(--text-subtlest);
+        font-size: 11.5px;
       }
 
       /* ---- Role picker ---- */

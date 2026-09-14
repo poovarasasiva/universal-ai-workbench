@@ -269,9 +269,18 @@
   box-sizing: border-box;
 }
 
+/*
+ * The application owns the viewport; the page does not scroll.
+ *
+ * This is what makes it an application layout rather than a document. The bar and the navigation
+ * are fixed, and exactly one region scrolls: the content column. Letting the body scroll as well
+ * produced two scrollbars on the chat screen - the page and the transcript - which is the usual
+ * way a web app announces that it was laid out as a document.
+ */
 html,
 body {
   height: 100%;
+  overflow: hidden;
 }
 
 body {
@@ -373,8 +382,17 @@ a:hover {
    Layout: fixed top bar, fixed sidebar, scrolling content column
    ========================================================================== */
 
+/*
+ * Exactly the viewport, with the fixed bar's height reserved as padding.
+ *
+ * Padding here rather than a margin on the content column, because a top margin on the first
+ * child collapses out through this element and lands on the body - which added the bar's height
+ * back onto the page, 48px of overflow that body's hidden overflow then clipped rather than
+ * scrolled. Silent truncation is worse than a scrollbar; padding does not collapse.
+ */
 .shell {
-  min-height: 100vh;
+  height: 100%;
+  padding-top: var(--topbar-height);
 }
 
 .topbar {
@@ -407,9 +425,24 @@ a:hover {
   overflow-y: auto;
 }
 
+/*
+ * The one scrolling region.
+ *
+ * Sized to the space below the bar and scrolled itself, rather than relying on the body. Screens
+ * that want to fill it - chat - can then use height: 100% and put their own scroll inside,
+ * without a second scrollbar appearing on the page behind them.
+ */
 .content {
-  padding: calc(var(--topbar-height) + var(--s6)) var(--s8) var(--s10);
+  height: 100%;
   margin-left: var(--nav-width);
+  padding: var(--s6) var(--s8) var(--s8);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* The readable column, without capping the scroll region itself - a max-width on the scroller
+   would leave the scrollbar floating in the middle of the screen. */
+.content > * {
   max-width: 1280px;
 }
 
@@ -420,7 +453,7 @@ a:hover {
 
   .content {
     margin-left: 0;
-    padding: calc(var(--topbar-height) + var(--s4)) var(--s4) var(--s8);
+    padding: var(--s4) var(--s4) var(--s6);
   }
 }
 

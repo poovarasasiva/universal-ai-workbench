@@ -511,15 +511,42 @@ evaluation tests passed before the first and after the last.
       kept
 - [x] Initial bundle **349kB to 317kB**, despite adding a theme system and an icon library
 
+## Frontend tests  `[x]`
+
+- [x] 93 tests over 10 files on Angular 22's Vitest runner under jsdom, wired into CI beside the
+      production build so they run on every push rather than when somebody remembers
+- [x] Weighted towards **the bugs this project actually had**, not towards a coverage number
+- [x] Run list: an abandoned run reports no duration, because it once reported 317m 58s. Including
+      the case that matters - an abandoned run and a genuinely slow one side by side in one list
+- [x] Conversation: tokens accumulate in their own signal and **never rewrite the thread**; a burst
+      inside one frame produces one update; buffered text is committed on the **cancelled and
+      failed** paths too, because committing only on success discards a half-answer already on screen
+- [x] Theme: an explicit choice beats the OS in **both** directions. The light-over-dark half is the
+      one usually missed, and it is the one that turns an app dark against an explicit request
+- [x] Capabilities: the sentence saying a role restriction **narrows access rather than granting it**
+      - a security property expressed as prose, so it is tested as carefully as the requests
+- [x] Icons build real SVG elements in the SVG namespace, which is what removed the sanitizer bypass
+- [x] Guards remember the interrupted destination, so signing in resumes it
+
+### Proving the suite can fail  `[x]`
+- [x] `scripts/ci/verify-frontend-tests.py` reintroduces five real bugs one at a time and requires
+      the suite to fail. **All five caught, each by the test written for it**
+- [x] A suite only ever seen passing is a suite nobody has verified
+- [x] It earned its place immediately. The first theme mutation **did not compile** - TypeScript
+      rejects returning a `ThemePreference` where a `ResolvedTheme` is required. The run "failed",
+      but the compiler had failed it, not the tests, which proved nothing about the suite. Replaced
+      with a mutation the compiler accepts: seven theme tests fail, as they should
+- [x] Deliberately not in CI: it rewrites source files while it runs, which is fine on a developer's
+      machine and a bad idea on a shared runner
+- [x] Two of my own assertions were wrong when first written, and the code was right. Both were
+      corrected against the real strings rather than the remembered ones
+
 ## Known gaps
 - The Azure profile is wired and its registration is tested, but no call has ever reached Azure.
   Only the Ollama path is runtime-verified end to end. See docs/azure.md.
 - No deployment stage, because there is no target.
 - The Workflow section has a launcher, a run list and a run detail view. Its detailed requirements
   have still not been given, so it is polished rather than complete.
-- The frontend has no automated tests. Every UI claim in this file was verified by driving the real
-  browser - which is evidence, but not a regression net. A change could break a screen and nothing
-  would fail.
 - Reconciliation closes an abandoned run but cannot say when it stopped, only when that was
   noticed. The duration is suppressed rather than estimated. Recording a heartbeat per run would
   make it knowable; nothing needs it yet.

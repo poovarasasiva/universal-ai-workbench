@@ -22,7 +22,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Identity',
       collapsed: false,
-      items: ['authentication', 'authorization'],
+      items: ['authentication', 'authorization', 'roles-and-permissions'],
     },
     {
       type: 'category',
@@ -34,7 +34,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Engineering',
       collapsed: false,
-      items: ['security', 'testing', 'ci-cd', 'deployment', 'troubleshooting'],
+      items: ['api-reference', 'security', 'testing', 'ci-cd', 'deployment', 'troubleshooting'],
     },
   ],
 };

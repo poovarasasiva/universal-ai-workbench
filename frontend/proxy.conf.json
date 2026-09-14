@@ -1,4 +1,14 @@
 {
+  "//": [
+    "Paths the dev server forwards to the API, so the browser talks to one origin and there is no",
+    "CORS in development.",
+    "",
+    "A path missing from this list does not 404 - the dev server falls through to index.html and",
+    "serves the Angular application with status 200. That is how the API reference link appeared to",
+    "work while actually loading the SPA at /scalar/v1, which the router then redirected away.",
+    "Silently wrong is worse than missing, so anything the browser may request from the API belongs",
+    "here."
+  ],
   "/api": {
     "target": "http://localhost:5080",
     "secure": false,
@@ -10,6 +20,16 @@
     "changeOrigin": true
   },
   "/mcp": {
+    "target": "http://localhost:5080",
+    "secure": false,
+    "changeOrigin": true
+  },
+  "/scalar": {
+    "target": "http://localhost:5080",
+    "secure": false,
+    "changeOrigin": true
+  },
+  "/openapi": {
     "target": "http://localhost:5080",
     "secure": false,
     "changeOrigin": true

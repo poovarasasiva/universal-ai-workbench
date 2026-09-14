@@ -23,4 +23,10 @@
 export const environment = {
   production: true,
   apiBase: '',
+
+  /**
+   * The deployed documentation site. Set this to the Netlify address once the docs site is
+   * created - see website/netlify.toml for the one field that needs setting there.
+   */
+  docsUrl: 'https://ai-workbench-docs.netlify.app',
 } as const;

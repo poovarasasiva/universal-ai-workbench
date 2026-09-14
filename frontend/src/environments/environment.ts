@@ -13,6 +13,16 @@ export const environment = {
    * the API.
    */
   apiBase: '',
+
+  /**
+   * Where the documentation site is served.
+   *
+   * Locally that is the Docusaurus dev server, started with `npm run docs` from the repository
+   * root. The link is always shown: a broken link that says where the documentation should be is
+   * more useful than no link, because it tells a newcomer the documentation exists and how it is
+   * run.
+   */
+  docsUrl: 'http://localhost:3000',
 } as const;
 
 export type Environment = typeof environment;

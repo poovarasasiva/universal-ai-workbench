@@ -8,6 +8,7 @@ import { IconComponent } from './core/ui/icon';
 import { BrandMarkComponent } from './layout/brand';
 import { ThemeToggleComponent } from './layout/theme-toggle';
 import { NAVIGATION } from './layout/navigation';
+import { environment } from '../environments/environment';
 
 /**
  * Application shell: a fixed product bar, a fixed left navigation, and a scrolling content column.
@@ -74,6 +75,28 @@ import { NAVIGATION } from './layout/navigation';
           }
 
           <div class="nav-foot">
+            <!--
+              Help, above the session card and always visible.
+
+              Answering "where is the documentation?" should take one click from anywhere in the
+              application, which means the link cannot live on a page somebody has to find first.
+              The API reference is beside it because the two answer different questions: one is
+              how the system works, the other is how to call it.
+            -->
+            <div class="help">
+              <a [href]="docsUrl" target="_blank" rel="noopener">
+                <app-icon name="knowledge" [size]="14" />
+                <span>Documentation</span>
+                <app-icon name="chevronRight" [size]="13" class="go" />
+              </a>
+
+              <a [href]="apiReferenceUrl" target="_blank" rel="noopener">
+                <app-icon name="capability" [size]="14" />
+                <span>API reference</span>
+                <app-icon name="chevronRight" [size]="13" class="go" />
+              </a>
+            </div>
+
             <div class="session-card">
               <div class="session-head">
                 <app-icon name="guardrail" [size]="13" />
@@ -194,6 +217,49 @@ import { NAVIGATION } from './layout/navigation';
         }
       }
 
+      /* ---- Help links ---- */
+
+      .help {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        margin-bottom: var(--s3);
+      }
+
+      .help a {
+        display: flex;
+        align-items: center;
+        gap: var(--s3);
+        padding: var(--s2) var(--s3);
+        border-radius: var(--radius);
+        color: var(--text-subtle);
+        font-size: 13px;
+        font-weight: 500;
+        text-decoration: none;
+        transition:
+          background-color var(--fast) var(--ease),
+          color var(--fast) var(--ease);
+      }
+
+      .help a:hover {
+        background: var(--surface-hover);
+        color: var(--text);
+        text-decoration: none;
+      }
+
+      .help .go {
+        margin-left: auto;
+        opacity: 0;
+        transition:
+          opacity var(--fast) var(--ease),
+          transform var(--fast) var(--ease);
+      }
+
+      .help a:hover .go {
+        opacity: 1;
+        transform: translateX(2px);
+      }
+
       /* ---- Sidebar footer ---- */
 
       .session-card {
@@ -220,6 +286,18 @@ import { NAVIGATION } from './layout/navigation';
 export class App {
   protected readonly session = inject(Session);
   protected readonly navigation = NAVIGATION;
+
+  /** The documentation site. Configured per environment - see src/environments. */
+  protected readonly docsUrl = environment.docsUrl;
+
+  /**
+   * The interactive API reference, served by the API itself in Development.
+   *
+   * Built from apiBase rather than hardcoded, so it is correct both behind the dev proxy - where
+   * apiBase is empty and this resolves against the current origin - and in a deployment where the
+   * API is on another host.
+   */
+  protected readonly apiReferenceUrl = `${environment.apiBase}/scalar/v1`;
 
   constructor() {
     // Every screen is lazy-loaded, so a redeploy - or the dev server rebuilding under an open tab

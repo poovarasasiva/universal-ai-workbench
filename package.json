@@ -1,0 +1,8 @@
+{
+  "name": "ai-workbench",
+  "private": true,
+  "scripts": {
+    "docs": "npm --prefix website start",
+    "docs:build": "npm --prefix website run build"
+  }
+}

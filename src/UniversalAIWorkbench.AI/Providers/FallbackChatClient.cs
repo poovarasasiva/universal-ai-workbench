@@ -23,6 +23,7 @@ public sealed class FallbackChatClient : DelegatingChatClient
     private readonly IChatClient _fallback;
     private readonly string _primaryModelId;
     private readonly string _fallbackModelId;
+    private readonly bool _allowForHighRisk;
     private readonly ILogger _logger;
 
     public FallbackChatClient(
@@ -30,12 +31,14 @@ public sealed class FallbackChatClient : DelegatingChatClient
         IChatClient fallback,
         string primaryModelId,
         string fallbackModelId,
-        ILogger logger)
+        ILogger logger,
+        bool allowForHighRisk = false)
         : base(primary)
     {
         _fallback = fallback;
         _primaryModelId = primaryModelId;
         _fallbackModelId = fallbackModelId;
+        _allowForHighRisk = allowForHighRisk;
         _logger = logger;
     }
 
@@ -67,6 +70,93 @@ public sealed class FallbackChatClient : DelegatingChatClient
     }
 
     /// <summary>
+    /// Streaming falls back only while nothing has been emitted yet.
+    ///
+    /// Once a token has reached the caller the answer has begun, and restarting on another model
+    /// would splice two different answers into one stream. Failing at that point is the honest
+    /// outcome: the caller has already seen where it stopped.
+    /// </summary>
+    public override async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+        IEnumerable<ChatMessage> messages,
+        ChatOptions? options = null,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        var emitted = false;
+        Exception? failure = null;
+
+        // Obtaining the stream is inside the guarded region too: a client may throw synchronously
+        // from this call rather than from the first MoveNextAsync, and both are the same failure
+        // as far as the caller is concerned.
+        IAsyncEnumerator<ChatResponseUpdate>? enumerator = null;
+
+        try
+        {
+            enumerator = base.GetStreamingResponseAsync(messages, options, cancellationToken)
+                .GetAsyncEnumerator(cancellationToken);
+        }
+        catch (Exception ex) when (ShouldFallBack(ex, options, cancellationToken))
+        {
+            failure = ex;
+        }
+
+        if (enumerator is not null)
+        {
+            try
+            {
+                while (true)
+                {
+                    ChatResponseUpdate? update = null;
+
+                    // C# does not allow yielding from a catch, so the failure is captured here and
+                    // acted on after the loop.
+                    try
+                    {
+                        if (await enumerator.MoveNextAsync().ConfigureAwait(false))
+                        {
+                            update = enumerator.Current;
+                        }
+                    }
+                    catch (Exception ex) when (!emitted && ShouldFallBack(ex, options, cancellationToken))
+                    {
+                        failure = ex;
+                    }
+
+                    if (failure is not null || update is null)
+                    {
+                        break;
+                    }
+
+                    emitted = true;
+                    yield return update;
+                }
+            }
+            finally
+            {
+                await enumerator.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+
+        if (failure is null)
+        {
+            yield break;
+        }
+
+        _logger.LogWarning(
+            failure,
+            "Primary model {Primary} unavailable before the first token; streaming from {Fallback}.",
+            _primaryModelId, _fallbackModelId);
+
+        await foreach (var fallbackUpdate in _fallback
+            .GetStreamingResponseAsync(messages, WithFallbackModel(options), cancellationToken)
+            .ConfigureAwait(false))
+        {
+            fallbackUpdate.AdditionalProperties ??= [];
+            fallbackUpdate.AdditionalProperties[DegradedKey] = true;
+            yield return fallbackUpdate;
+        }
+    }
+
+    /// <summary>
     /// Decides whether falling back is appropriate for this failure and this call.
     ///
     /// Cancellation is never a fallback case: the caller asked to stop, and retrying on another
@@ -80,7 +170,8 @@ public sealed class FallbackChatClient : DelegatingChatClient
             return false;
         }
 
-        if (options?.AdditionalProperties?.TryGetValue(HighRiskKey, out var highRisk) == true
+        if (!_allowForHighRisk
+            && options?.AdditionalProperties?.TryGetValue(HighRiskKey, out var highRisk) == true
             && highRisk is true)
         {
             _logger.LogWarning(

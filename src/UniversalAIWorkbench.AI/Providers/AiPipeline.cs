@@ -1,6 +1,8 @@
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using UniversalAIWorkbench.AI.Middleware;
+using UniversalAIWorkbench.Application.Configuration;
 
 namespace UniversalAIWorkbench.AI.Providers;
 
@@ -19,6 +21,12 @@ internal static class AiPipeline
         var loggerFactory = services.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>();
         var tokenUsage = services.GetRequiredService<TokenUsageTracker>();
 
+        // The deployment-wide agent-turn ceiling. One "turn" is one model round trip inside a
+        // tool-calling conversation, which is exactly what this bounds. Applied here rather than
+        // per workflow because the client is cached per model: a workflow may still tighten its
+        // own step and tool budgets, which the engine owns.
+        var maxAgentTurns = services.GetRequiredService<IOptions<WorkflowOptions>>().Value.MaxAgentTurns;
+
         return new ChatClientBuilder(inner)
             .UseLogging(loggerFactory)
             .UseOpenTelemetry(loggerFactory, ActivitySourceName)
@@ -33,7 +41,8 @@ internal static class AiPipeline
                 services.GetRequiredService<IServiceScopeFactory>(),
                 services.GetRequiredService<Microsoft.Extensions.Logging.ILogger<TokenQuotaChatClient>>()))
             // Function invocation is added last so tool calls flow through the layers above.
-            .UseFunctionInvocation(loggerFactory)
+            .UseFunctionInvocation(loggerFactory, client =>
+                client.MaximumIterationsPerRequest = maxAgentTurns)
             .Build(services);
     }
 }

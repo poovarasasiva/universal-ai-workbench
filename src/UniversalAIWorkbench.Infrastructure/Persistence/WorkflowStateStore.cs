@@ -112,12 +112,17 @@ public sealed class WorkflowStateStore : IWorkflowStateStore
         }, cancellationToken);
 
     public Task MarkCompletedAsync(
-        Guid executionId, string result, int stepCount, CancellationToken cancellationToken) =>
+        Guid executionId,
+        string result,
+        int stepCount,
+        int toolCallCount,
+        CancellationToken cancellationToken) =>
         UpdateAsync(executionId, execution =>
         {
             execution.Status = WorkflowStatus.Completed;
             execution.Result = result;
             execution.StepCount = stepCount;
+            execution.ToolCallCount = toolCallCount;
             execution.CompletedAt = DateTimeOffset.UtcNow;
         }, cancellationToken);
 

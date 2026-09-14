@@ -15,7 +15,13 @@ public sealed record ChatRequest
     [Required]
     public required string Message { get; init; }
 
-    /// <summary>Prior turns. Bounded and compacted by the application before reaching the model.</summary>
+    /// <summary>
+    /// Prior turns, supplied by the caller and replayed to the model verbatim.
+    ///
+    /// Not compacted or summarised: the only bound is the input guardrail, which rejects the
+    /// request once message plus history exceeds Security:MaxPromptCharacters rather than trimming
+    /// it. Server-side conversation state is not implemented.
+    /// </summary>
     public IReadOnlyList<ChatTurn> History { get; init; } = [];
 
     /// <summary>Optional override of the default model role, e.g. "Fast" for cheap classification.</summary>

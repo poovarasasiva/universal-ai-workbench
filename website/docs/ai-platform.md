@@ -50,7 +50,7 @@ flowchart TD
 | 🔧 **Tool / function calling** | ✅ | Nine capabilities the model may request by name |
 | 📋 **Structured output** | ✅ | Schema-constrained JSON, validated before use |
 | 🤖 **Agents** | ✅ | Multi-step runs with planning and durable state |
-| 📚 **RAG** | ✅ | Chunk → embed → search → answer with citations |
+| 📚 **RAG** | ✅ | Chunk → embed → **hybrid search + RRF fusion** → threshold → answer with citations |
 | 🔢 **Embeddings** | ✅ | 768-dimension vectors in Qdrant |
 | 🧩 **MCP** | ✅ | The same capabilities, same gates, for external clients |
 | 🔄 **Workflows** | ✅ | Long-running, resumable, survive a restart |
@@ -59,6 +59,8 @@ flowchart TD
 | 🚧 **Input guardrails** | ✅ | Length and content checks before any model call |
 | 📊 **AI evaluation** | ✅ | 24 automated evals over real model calls |
 | 🔀 **Model routing** | ✅ | Small model for extraction, larger for answers |
+| 🧩 **Context budgeting** | ✅ | Retrieved context packed to a character budget, truncated at a boundary |
+| 🔁 **Model fallback** | ✅ | Opt-in; a streamed answer falls back only before its first token |
 
 ### Not implemented yet
 
@@ -66,7 +68,7 @@ Stated explicitly, so nobody wonders whether it was forgotten.
 
 | Feature | Current behaviour | Why not yet |
 |---|---|---|
-| 🎯 **Re-ranking** | Single-stage vector search only | Retrieval quality has not been the limiting factor; adding a second stage is measurable work with no measured need |
+| 🎯 **Cross-encoder re-ranking** | **Hybrid retrieval with reciprocal-rank fusion is implemented** — a second-stage neural re-ranker is not | A cross-encoder is another model to hold in memory, which the laptop budget cannot afford. Fusion covers the case it exists for |
 | 🧠 **Long-term agent memory** | History is retained **per conversation** | Persistent cross-conversation memory is not currently required, and it carries real privacy and tenancy questions |
 | 🖼️ **Multimodal** | Text only | No current use case; scanned documents fail explicitly rather than silently |
 

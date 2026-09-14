@@ -18,6 +18,17 @@ Five agents exist, and deliberately not more: Orchestrator, Research, Data, Anal
 
 There is **no ResponseAgent**. Composing prose from an already-structured analysis is deterministic formatting. A model call there could only add claims the analysis does not contain — which is precisely what the validation step just finished checking for.
 
+## Status update, 2026-09-14
+
+Two of the five never made it past the factory. `CreateOrchestratorAgent` and
+`CreateResearchAgent`, and the Orchestrator prompt with them, were declared and never called by any
+workflow: `deep-research` plans with structured output rather than an orchestrating agent, and
+evidence gathering is done by the Data agent. They have been removed.
+
+Three are wired and run: **Data** (tools, loops), **Analysis** and **Validation** (model calls with
+structured output). The reasoning above holds for those three; the paragraph claiming five was
+describing an intent rather than the code.
+
 ## Alternatives rejected
 
 - **Agent Framework for everything, including simple chat.** Adds a turn loop and session machinery to a one-shot completion. On a local model each unnecessary round trip costs tens of seconds.

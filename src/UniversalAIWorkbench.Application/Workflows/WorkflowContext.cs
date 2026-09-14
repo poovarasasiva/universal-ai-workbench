@@ -33,6 +33,7 @@ internal sealed class WorkflowContext : IWorkflowContext
     private readonly IWorkflowStateStore _stateStore;
     private readonly Guid _executionId;
     private readonly int _maxSteps;
+    private readonly int _maxToolCalls;
     private readonly ILogger _logger;
 
     private Guid? _currentStepId;
@@ -42,12 +43,14 @@ internal sealed class WorkflowContext : IWorkflowContext
         IWorkflowStateStore stateStore,
         Guid executionId,
         int maxSteps,
+        int maxToolCalls,
         ILogger logger)
     {
         _toolSet = toolSet;
         _stateStore = stateStore;
         _executionId = executionId;
         _maxSteps = maxSteps;
+        _maxToolCalls = maxToolCalls;
         _logger = logger;
     }
 
@@ -56,6 +59,12 @@ internal sealed class WorkflowContext : IWorkflowContext
     public int RemainingToolCalls => _toolSet.Remaining();
 
     public int StepCount { get; private set; }
+
+    /// <summary>
+    /// Tool calls consumed so far, derived from the budget rather than counted separately - one
+    /// counter cannot disagree with the budget it is supposed to describe.
+    /// </summary>
+    public int ToolCallCount => _maxToolCalls - _toolSet.Remaining();
 
     public async Task<bool> BeginStepAsync(string actor, string name, CancellationToken cancellationToken)
     {
@@ -103,7 +112,12 @@ public interface IWorkflowStateStore
 
     Task MarkRunningAsync(Guid executionId, CancellationToken cancellationToken);
 
-    Task MarkCompletedAsync(Guid executionId, string result, int stepCount, CancellationToken cancellationToken);
+    Task MarkCompletedAsync(
+        Guid executionId,
+        string result,
+        int stepCount,
+        int toolCallCount,
+        CancellationToken cancellationToken);
 
     /// <param name="reason">
     /// Why it stopped. Defaults to Fault, which is what most failures are; a timeout passes

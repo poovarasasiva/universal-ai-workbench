@@ -121,8 +121,12 @@ public sealed class RagOptions
     [Range(0.0, 1.0)] public double ScoreThreshold { get; set; } = 0.35;
     [Range(128, 8192)] public int ChunkSize { get; set; } = 1000;
     [Range(0, 2048)] public int ChunkOverlap { get; set; } = 150;
+    /// <summary>
+    /// Fuses a lexical ranking with the dense ranking (reciprocal-rank fusion) before the
+    /// threshold is applied. There was also a RerankingEnabled flag here, read by no code and so
+    /// removed: fusion is the only re-ranking this platform performs, and this flag governs it.
+    /// </summary>
     public bool HybridSearchEnabled { get; set; } = true;
-    public bool RerankingEnabled { get; set; } = true;
     [Range(256, 200_000)] public int MaxContextCharacters { get; set; } = 12_000;
 }
 
@@ -133,14 +137,13 @@ public sealed class FeatureOptions
 {
     public const string SectionName = "Features";
 
+    // Only flags that something actually reads belong here. Six others once sat alongside these -
+    // DeepResearch, DocumentIntelligence, Memory, HumanInTheLoop, Evaluation and Multimodal - and
+    // every one of them was read by no code. A toggle that changes nothing is worse than a missing
+    // toggle: an operator turning off HumanInTheLoop would reasonably believe approvals had
+    // stopped. Approval behaviour is controlled by Security:RequireApprovalFor*, which is real.
     public bool Rag { get; set; } = true;
     public bool Mcp { get; set; } = true;
-    public bool DeepResearch { get; set; }
-    public bool DocumentIntelligence { get; set; }
-    public bool Memory { get; set; } = true;
-    public bool HumanInTheLoop { get; set; } = true;
-    public bool Evaluation { get; set; }
-    public bool Multimodal { get; set; }
 }
 
 /// <summary>
@@ -245,8 +248,11 @@ public sealed class FallbackOptions
     public string? FallbackRole { get; set; }
 
     /// <summary>
-    /// When true, a high-risk operation fails rather than silently running on a weaker model.
-    /// Degrading the model behind an irreversible action is not a safe default.
+    /// Whether a high-risk operation may fall back to a weaker model.
+    ///
+    /// False by default, which means a high-risk call fails loudly rather than quietly running on
+    /// a model the operator did not choose for it. Degrading the model behind an irreversible
+    /// action is not a safe default.
     /// </summary>
     public bool AllowForHighRisk { get; set; }
 }

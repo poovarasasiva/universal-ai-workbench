@@ -105,6 +105,7 @@ public sealed class WorkflowEngine
             _stateStore,
             executionId,
             limits.MaxSteps,
+            limits.MaxToolCalls,
             _logger);
 
         var stopwatch = Stopwatch.StartNew();
@@ -153,7 +154,12 @@ public sealed class WorkflowEngine
             }
 
             await _stateStore
-                .MarkCompletedAsync(executionId, result.Value.Answer, context.StepCount, cancellationToken)
+                .MarkCompletedAsync(
+                    executionId,
+                    result.Value.Answer,
+                    context.StepCount,
+                    context.ToolCallCount,
+                    cancellationToken)
                 .ConfigureAwait(false);
 
             _logger.LogInformation(

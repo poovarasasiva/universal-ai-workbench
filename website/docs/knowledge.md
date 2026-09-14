@@ -40,9 +40,14 @@ what was indexed, with citations you can check.
 | **Threshold** | Discard anything not relevant enough. **If nothing survives, stop here** |
 | **Generate** | Answer using only the retrieved passages, with citations |
 
-:::note Re-ranking is not implemented
-A second-stage re-ranker would sit between **Search** and **Generate**. This platform uses
-single-stage vector search only — see [AI platform](./ai-platform.md) for why.
+:::note What "Search" actually does
+Dense vector search returns candidates, a lexical score is computed over **those same
+candidates**, and the two rankings are combined by **reciprocal-rank fusion** before the threshold
+is applied. Dense vectors are strong on paraphrase and weak on exact identifiers — an order number
+is precisely the token a person quotes verbatim and an embedding blurs.
+
+A **cross-encoder re-ranker** is a separate thing and is not implemented: it is another model to
+hold in memory, which the laptop budget cannot afford.
 :::
 
 ## Example

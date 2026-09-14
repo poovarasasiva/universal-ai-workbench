@@ -27,13 +27,25 @@ public interface IModelRouter
 internal sealed class ModelRouter : IModelRouter, IAsyncDisposable
 {
     private readonly ConcurrentDictionary<string, IChatClient> _clients = new(StringComparer.Ordinal);
+
+    // Composed clients are cached separately from raw ones. Building the composition inside the
+    // raw cache's factory would re-enter the same ConcurrentDictionary for the fallback model,
+    // which is the documented way to deadlock GetOrAdd.
+    private readonly ConcurrentDictionary<string, IChatClient> _composed = new(StringComparer.Ordinal);
+
     private readonly AiOptions _options;
+    private readonly IOptionsMonitor<FallbackOptions> _fallback;
     private readonly IServiceProvider _services;
     private readonly ILogger<ModelRouter> _logger;
 
-    public ModelRouter(IOptions<AiOptions> options, IServiceProvider services, ILogger<ModelRouter> logger)
+    public ModelRouter(
+        IOptions<AiOptions> options,
+        IOptionsMonitor<FallbackOptions> fallback,
+        IServiceProvider services,
+        ILogger<ModelRouter> logger)
     {
         _options = options.Value;
+        _fallback = fallback;
         _services = services;
         _logger = logger;
     }
@@ -50,15 +62,59 @@ internal sealed class ModelRouter : IModelRouter, IAsyncDisposable
     {
         var modelId = ResolveModelId(role);
 
-        return _clients.GetOrAdd(modelId, static (id, state) =>
-        {
-            state._logger.LogInformation(
-                "Creating chat client for provider {Provider} model {ModelId}", state._options.Provider, id);
-
-            var inner = ChatClientFactory.CreateInner(state._options, id, state._services);
-            return AiPipeline.Build(inner, state._services);
-        }, this);
+        return ResolveFallbackModelId(modelId) is { } fallbackModelId
+            ? _composed.GetOrAdd(
+                $"{modelId}|{fallbackModelId}",
+                key => new FallbackChatClient(
+                    Raw(modelId),
+                    Raw(fallbackModelId),
+                    modelId,
+                    fallbackModelId,
+                    _logger,
+                    _fallback.CurrentValue.AllowForHighRisk))
+            : Raw(modelId);
     }
+
+    /// <summary>
+    /// The fallback model for a primary, or null when this call should not have one.
+    ///
+    /// Returns null when fallback is disabled, unconfigured, names a role that does not exist, or
+    /// resolves to the model we are already using - falling back to the model that just failed
+    /// would only double the latency of the failure.
+    /// </summary>
+    private string? ResolveFallbackModelId(string primaryModelId)
+    {
+        var options = _fallback.CurrentValue;
+
+        if (!options.Enabled || string.IsNullOrWhiteSpace(options.FallbackRole))
+        {
+            return null;
+        }
+
+        if (!Enum.TryParse<ModelRole>(options.FallbackRole, ignoreCase: true, out var fallbackRole))
+        {
+            _logger.LogWarning(
+                "Fallback:FallbackRole '{Role}' is not a known model role; fallback is inactive.",
+                options.FallbackRole);
+
+            return null;
+        }
+
+        var fallbackModelId = ResolveModelId(fallbackRole);
+
+        return string.Equals(fallbackModelId, primaryModelId, StringComparison.Ordinal)
+            ? null
+            : fallbackModelId;
+    }
+
+    private IChatClient Raw(string modelId) => _clients.GetOrAdd(modelId, static (id, state) =>
+    {
+        state._logger.LogInformation(
+            "Creating chat client for provider {Provider} model {ModelId}", state._options.Provider, id);
+
+        var inner = ChatClientFactory.CreateInner(state._options, id, state._services);
+        return AiPipeline.Build(inner, state._services);
+    }, this);
 
     public async ValueTask DisposeAsync()
     {
@@ -75,6 +131,9 @@ internal sealed class ModelRouter : IModelRouter, IAsyncDisposable
             }
         }
 
+        // Composed wrappers delegate to the clients just disposed, so they are dropped rather than
+        // disposed again.
+        _composed.Clear();
         _clients.Clear();
     }
 }

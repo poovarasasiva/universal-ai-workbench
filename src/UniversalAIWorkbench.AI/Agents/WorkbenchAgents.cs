@@ -33,15 +33,6 @@ public sealed class WorkbenchAgents
         _loggerFactory = loggerFactory;
     }
 
-    /// <summary>
-    /// Gathers evidence from the knowledge base and, when enabled, external sources.
-    /// Runs on the chat model: summarising retrieved passages does not need the strongest model.
-    /// </summary>
-    public AIAgent CreateResearchAgent(IList<AITool> tools) =>
-        Create("ResearchAgent",
-            "Finds and summarises supporting evidence from documents and knowledge sources.",
-            AgentPrompts.Research, ModelRole.Chat, tools);
-
     /// <summary>Queries approved business data through capability tools only.</summary>
     public AIAgent CreateDataAgent(IList<AITool> tools) =>
         Create("DataAgent",
@@ -65,15 +56,6 @@ public sealed class WorkbenchAgents
     /// did not support - turning the reviewer into a second author.
     /// </summary>
     public IChatClient ValidationClient() => _router.GetClient(ModelRole.Reasoning);
-
-    /// <summary>
-    /// Plans and delegates. It never executes capabilities itself - planning and doing are kept
-    /// separate so that the thing choosing an action is not also the thing performing it.
-    /// </summary>
-    public AIAgent CreateOrchestratorAgent(IList<AITool> tools) =>
-        Create("OrchestratorAgent",
-            "Understands the request, plans the work and delegates to specialist agents.",
-            AgentPrompts.Orchestrator, ModelRole.Chat, tools);
 
     private AIAgent Create(
         string name, string description, string instructions, ModelRole role, IList<AITool>? tools) =>

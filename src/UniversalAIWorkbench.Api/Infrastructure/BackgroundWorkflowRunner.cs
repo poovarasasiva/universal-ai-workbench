@@ -48,6 +48,11 @@ public sealed class BackgroundWorkflowRunner : BackgroundService, IBackgroundWor
         _logger = logger;
         _maxConcurrency = options.Value.MaxParallelOperations;
 
+        // FullMode governs WriteAsync, which this class never calls - Enqueue uses TryWrite and
+        // fails fast instead. That is deliberate: Enqueue runs on the request thread, and blocking
+        // an HTTP request until a local model frees a worker would turn saturation into a pile of
+        // hung connections. Refusing is the honest answer. The mode is set anyway so that a future
+        // WriteAsync caller inherits back-pressure rather than silent dropping.
         _queue = Channel.CreateBounded<WorkflowJob>(new BoundedChannelOptions(capacity: 100)
         {
             FullMode = BoundedChannelFullMode.Wait,

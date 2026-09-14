@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
@@ -11,13 +12,73 @@ using UniversalAIWorkbench.Domain.Security;
 
 namespace UniversalAIWorkbench.AI.Rag;
 
+/// <summary>
+/// How well an answer is tied to the knowledge base.
+///
+/// Three states, because a boolean collapsed two situations that need opposite reactions from a
+/// reader - and did so on a real question. Asked "what is SOLID?", with a 297,000-character
+/// handbook on exactly that indexed, retrieval returned five good passages, the model answered
+/// from them in the document's own words, and the UI said "no supporting evidence" because the
+/// model had not written "[1]". That is the same message shown when the knowledge base genuinely
+/// contains nothing, which is a very different fact.
+/// </summary>
+/// <remarks>
+/// Serialised as a name rather than a number. The converter is on the type instead of configured
+/// globally, because a global change would alter every other enum on the wire at once - and the
+/// client already reads several of those as the numbers they currently are.
+/// </remarks>
+[JsonConverter(typeof(JsonStringEnumConverter<Grounding>))]
+public enum Grounding
+{
+    /// <summary>
+    /// Nothing cleared the relevance threshold, so no model was asked. There is no answer to
+    /// trust, and the response says so.
+    /// </summary>
+    NoEvidence = 0,
+
+    /// <summary>
+    /// Evidence was retrieved and supplied, and the answer did not mark which passage supports
+    /// which claim.
+    ///
+    /// The answer is very likely drawn from those passages - it was all the model was given - but
+    /// no individual sentence can be checked against a source. The consulted passages are returned
+    /// so a reader can verify for themselves, clearly labelled as consulted rather than cited.
+    /// </summary>
+    Uncited = 1,
+
+    /// <summary>The answer cites sources that were actually supplied. Checkable claim by claim.</summary>
+    Cited = 2,
+}
+
 public sealed record GroundedAnswer
 {
     public required string Answer { get; init; }
+
+    /// <summary>Sources the answer cited. Empty unless <see cref="Grounding"/> is Cited.</summary>
     public required IReadOnlyList<Citation> Citations { get; init; }
+
+    /// <summary>
+    /// Passages that were retrieved and given to the model but not cited by it.
+    ///
+    /// Populated only for Uncited. Returning them is the difference between "we found nothing" and
+    /// "we found this and cannot tell you which sentence used it" - and the second is a far more
+    /// useful thing to be told.
+    /// </summary>
+    public IReadOnlyList<Citation> Consulted { get; init; } = [];
+
     public required string CorrelationId { get; init; }
     public required long DurationMs { get; init; }
-    public required bool Grounded { get; init; }
+
+    public required Grounding Grounding { get; init; }
+
+    /// <summary>
+    /// True only when the answer cites supplied sources.
+    ///
+    /// Kept deliberately strict: an uncited answer is not grounded in the sense a reader means by
+    /// the word, even though evidence existed. Grounding carries the fuller picture.
+    /// </summary>
+    public bool Grounded => Grounding == Grounding.Cited;
+
     public IReadOnlyList<string> Warnings { get; init; } = [];
 }
 
@@ -72,7 +133,7 @@ public sealed partial class GroundedAnswerService
                 Citations = [],
                 CorrelationId = caller.CorrelationId,
                 DurationMs = stopwatch.ElapsedMilliseconds,
-                Grounded = false
+                Grounding = Grounding.NoEvidence
             });
         }
 
@@ -104,9 +165,15 @@ public sealed partial class GroundedAnswerService
             // Only sources the answer actually cites are returned. Listing every retrieved chunk
             // would imply the answer rests on evidence it never used.
             Citations = cited,
+
+            // Only when the model cited nothing. Where it did cite, the uncited remainder is
+            // retrieved-but-unused, and listing that would imply the answer rests on evidence it
+            // never touched.
+            Consulted = cited.Count == 0 ? grounding.Citations : [],
+
             CorrelationId = caller.CorrelationId,
             DurationMs = stopwatch.ElapsedMilliseconds,
-            Grounded = cited.Count > 0,
+            Grounding = cited.Count > 0 ? Grounding.Cited : Grounding.Uncited,
             Warnings = warnings
         });
     }
@@ -154,7 +221,11 @@ public sealed partial class GroundedAnswerService
 
         if (referenced.Count == 0)
         {
-            warnings.Add("The answer did not cite any of the retrieved sources.");
+            // Wording matters here. The old text read as "there was no evidence", which is what
+            // the UI then told the user - while five relevant passages sat in the response object.
+            warnings.Add(
+                "The answer did not mark which source supports which claim. The passages it was "
+                + "given are listed below so you can check it yourself.");
         }
 
         var cited = available

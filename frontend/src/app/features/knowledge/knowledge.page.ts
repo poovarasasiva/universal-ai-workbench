@@ -91,15 +91,69 @@ import { IconComponent } from '../../core/ui/icon';
       <div class="card">
         <div class="card-head">
           <strong>Answer</strong>
-          <span class="badge" [class.ok]="grounded.grounded" [class.warn]="!grounded.grounded">
-            {{ grounded.grounded ? 'grounded' : 'no supporting evidence' }}
-          </span>
+
+          @switch (grounded.grounding) {
+            @case ('Cited') {
+              <span class="badge ok">
+                <app-icon name="succeeded" [size]="11" />
+                cited
+              </span>
+            }
+            @case ('Uncited') {
+              <span class="badge warn">
+                <app-icon name="warning" [size]="11" />
+                uncited
+              </span>
+            }
+            @default {
+              <span class="badge">
+                <app-icon name="info" [size]="11" />
+                no matching document
+              </span>
+            }
+          }
         </div>
+
+        <!--
+          The line that says where this answer came from.
+
+          Three states, because two of them used to read identically. "No supporting evidence" was
+          shown both when the knowledge base held nothing and when it held exactly the right
+          passages and the model simply did not mark them - and those are opposite facts about
+          whether to trust what follows.
+        -->
+        @switch (grounded.grounding) {
+          @case ('Uncited') {
+            <div class="provenance uncited">
+              <app-icon name="warning" [size]="15" />
+              <div>
+                <strong>This answer does not say which passage supports which claim.</strong>
+                <p>
+                  The passages below were retrieved and given to the model. Check the answer against
+                  them before relying on it &mdash; no individual sentence can be traced to a
+                  source, and the answer may be declining to use them.
+                </p>
+              </div>
+            </div>
+          }
+          @case ('NoEvidence') {
+            <div class="provenance none">
+              <app-icon name="info" [size]="15" />
+              <div>
+                <strong>Nothing in your documents matched this question.</strong>
+                <p>
+                  No model was asked, so the text below is not an answer from your knowledge base.
+                  Try rephrasing, or add the document that covers it.
+                </p>
+              </div>
+            </div>
+          }
+        }
 
         <div class="answer">{{ grounded.answer }}</div>
 
         @for (warning of grounded.warnings; track warning) {
-          <div class="notice">{{ warning }}</div>
+          <div class="notice warn">{{ warning }}</div>
         }
 
         @if (grounded.citations.length > 0) {
@@ -110,13 +164,30 @@ import { IconComponent } from '../../core/ui/icon';
                 <span class="name">[{{ citation.index }}] {{ citation.documentName }}</span>
                 <span class="dim"> &middot; version {{ citation.documentVersion }}</span>
               </div>
-              <div class="dim" style="margin-top:0.2rem">{{ citation.excerpt }}</div>
+              <div class="dim excerpt">{{ citation.excerpt }}</div>
             </div>
           }
-        } @else if (grounded.grounded) {
-          <div class="notice">
-            The answer cited no source, so nothing in it can be checked against a document.
-          </div>
+        }
+
+        <!--
+          Shown for Uncited. Returning these is the difference between "we found nothing" and "we
+          found this and cannot tell you which sentence used it" - and the second is far more
+          useful, because the reader can check it.
+        -->
+        @if (grounded.consulted.length > 0) {
+          <h2>Passages consulted</h2>
+          <p class="dim consulted-note">
+            Given to the model, but not cited by it. They are what the answer was written from.
+          </p>
+          @for (citation of grounded.consulted; track citation.index) {
+            <div class="citation consulted">
+              <div>
+                <span class="name">{{ citation.documentName }}</span>
+                <span class="dim"> &middot; version {{ citation.documentVersion }}</span>
+              </div>
+              <div class="dim excerpt">{{ citation.excerpt }}</div>
+            </div>
+          }
         }
 
         <div class="meta">
@@ -226,6 +297,45 @@ import { IconComponent } from '../../core/ui/icon';
   `,
   styles: [
     `
+      .provenance {
+        display: flex;
+        gap: var(--s3);
+        align-items: flex-start;
+        padding: var(--s3);
+        margin-bottom: var(--s4);
+        border-radius: var(--radius);
+        font-size: 13px;
+      }
+
+      .provenance.uncited {
+        background: var(--warning-surface);
+        color: var(--warning-text);
+      }
+
+      .provenance.none {
+        background: var(--surface-sunken);
+        color: var(--text-subtle);
+      }
+
+      .provenance p {
+        margin: var(--s1) 0 0;
+        max-width: 66ch;
+      }
+
+      .excerpt {
+        margin-top: var(--s1);
+      }
+
+      .consulted-note {
+        margin: 0 0 var(--s2);
+        font-size: 12px;
+      }
+
+      /* Visually distinct from a citation, because it is a weaker claim. */
+      .citation.consulted {
+        border-left-style: dashed;
+      }
+
       .denied {
         display: flex;
         gap: var(--s3);

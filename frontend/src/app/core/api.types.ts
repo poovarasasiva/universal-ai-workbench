@@ -50,12 +50,30 @@ export interface Citation {
   excerpt: string;
 }
 
+/**
+ * How well an answer is tied to the knowledge base.
+ *
+ * Three states, because two of them used to be one. "No supporting evidence" was shown both when
+ * the knowledge base contained nothing and when it contained exactly the right passages but the
+ * model forgot to write "[1]" - which are opposite facts about whether the answer can be trusted.
+ */
+export type Grounding =
+  /** Nothing cleared the relevance threshold. No model was asked. */
+  | 'NoEvidence'
+  /** Evidence was retrieved and used, but the answer did not say which passage supports what. */
+  | 'Uncited'
+  /** The answer cites sources that were actually supplied. Checkable claim by claim. */
+  | 'Cited';
+
 export interface GroundedAnswer {
   answer: string;
   citations: Citation[];
+  /** Passages given to the model but not cited by it. Populated only when grounding is Uncited. */
+  consulted: Citation[];
   correlationId: string;
   durationMs: number;
-  /** False when nothing cleared the relevance threshold, which is a valid answer in itself. */
+  grounding: Grounding;
+  /** True only for Cited. Kept because "grounded" means cited to a reader. */
   grounded: boolean;
   warnings: string[];
 }

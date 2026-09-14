@@ -188,6 +188,7 @@ Then:
 
 | Command | What it does |
 |---|---|
+| `./scripts/runbook.ps1` | **Opens the runbook with working start/stop buttons** |
 | `./scripts/start.ps1` | Everything: containers, API, frontend |
 | `./scripts/stop.ps1` | Stops it all; `-Clean` also discards the data |
 | `./scripts/verify.ps1` | Every check CI runs: build, both test suites, mutation check |
@@ -196,6 +197,30 @@ Then:
 `verify.ps1` runs every stage even when an earlier one fails, and summarises all of them at the
 end. Stopping at the first failure hides how much else is broken, which turns one fix into several
 round trips.
+
+### The runbook
+
+```powershell
+./scripts/runbook.ps1
+```
+
+Opens `localhost:4200/runbook.html`: live status for every service, a play and pause button on
+each, and every command with a copy button.
+
+The buttons work through a small local control server, because a web page cannot run a command on
+your machine and should not be able to. It is built on the same principle as the rest of the
+platform - the caller names a capability, the server decides whether it is allowed, and
+deterministic code decides how it happens:
+
+- it binds to `127.0.0.1`, so nothing off this machine can reach it;
+- it accepts an action **name** from a fixed list and never a command, argument or path from the
+  request, so there is no input that could become one;
+- it refuses any request whose `Origin` is not the dev server, so no other page in your browser
+  can drive it.
+
+Without it the page still shows status and commands to copy; only the buttons are off, and it says
+so. Actions are fired and not waited on: the page establishes what actually happened by polling
+the services themselves, which is the one source of truth worth having.
 
 ### Your first request
 

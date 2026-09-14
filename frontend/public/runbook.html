@@ -67,6 +67,20 @@
   .up { border-color: color-mix(in srgb, var(--ok) 35%, var(--line)); }
   .down { border-color: color-mix(in srgb, var(--bad) 35%, var(--line)); }
 
+  .card .controls { display: flex; gap: 6px; margin-top: 10px; }
+  .card .controls button {
+    flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    padding: 5px 8px; font-size: 12.5px;
+  }
+  .card .controls button:disabled { opacity: 0.4; cursor: not-allowed; border-color: var(--line); color: var(--muted); }
+  .card .controls .play:not(:disabled):hover { border-color: var(--ok); color: var(--ok); }
+  .card .controls .pause:not(:disabled):hover { border-color: var(--bad); color: var(--bad); }
+  .card .controls button.busy { opacity: 0.55; cursor: progress; }
+
+  .allbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .allbar button { padding: 8px 14px; }
+  .allbar .primary:not(:disabled):hover { border-color: var(--ok); color: var(--ok); }
+
   .pill { font-size: 12px; padding: 2px 8px; border-radius: 20px; margin-left: auto; }
   .up .pill { background: var(--ok-bg); color: var(--ok); }
   .down .pill { background: var(--bad-bg); color: var(--bad); }
@@ -123,6 +137,20 @@
   </div>
 
   <h2>Status</h2>
+
+  <div id="controlNote" class="note hidden">
+    <strong>Buttons are off.</strong> The page cannot run a command on its own, and should not be
+    able to. Start the small local control server and they light up:
+    <code>./scripts/runbook.ps1</code>
+  </div>
+
+  <div class="allbar">
+    <button class="primary" data-action="start-all">▶ Start everything</button>
+    <button data-action="stop-all">⏸ Stop everything</button>
+    <button data-action="verify">Run all tests</button>
+    <button data-action="demo">Run the demo</button>
+  </div>
+
   <div class="grid" id="status"></div>
 
   <h2>Run everything</h2>
@@ -247,16 +275,26 @@ const fromDisk = location.protocol === 'file:';
 // From disk they are cross-origin and only reachability can be established.
 const base = fromDisk ? API : '';
 
+const CONTROL = 'http://localhost:5099';
+
 const SERVICES = [
   { id: 'ui',    name: 'Frontend',   url: fromDisk ? 'http://localhost:4200/' : '/',
-    link: 'http://localhost:4200', hint: 'Angular dev server' },
+    link: 'http://localhost:4200', hint: 'Angular dev server',
+    start: 'start-frontend', stop: 'stop-frontend' },
   { id: 'live',  name: 'API',        url: base + '/health/live',
-    link: API + '/scalar/v1', hint: 'The process itself' },
+    link: API + '/scalar/v1', hint: 'The process itself',
+    start: 'start-api', stop: 'stop-api' },
   { id: 'ready', name: 'Readiness',  url: base + '/health/ready',
-    link: API + '/health/ready', hint: 'PostgreSQL, Qdrant, Ollama' },
+    link: API + '/health/ready', hint: 'PostgreSQL, Qdrant, Ollama',
+    start: 'start-containers', stop: 'stop-containers' },
   { id: 'docs',  name: 'Docs site',  url: 'http://localhost:3000/',
-    link: 'http://localhost:3000', hint: 'Optional — npm run docs' },
+    link: 'http://localhost:3000', hint: 'Optional — the documentation site',
+    start: 'start-docs', stop: 'stop-docs' },
 ];
+
+// Whether the control server is there decides only whether the buttons are live. Everything
+// else on the page works without it.
+let controlUp = false;
 
 const el = id => document.getElementById(id);
 
@@ -265,10 +303,15 @@ function sameOrigin(url) {
 }
 
 function card(service, state, detail) {
+  const off = controlUp ? '' : 'disabled';
   return `<div class="card ${state.cls}">
     <div class="name"><span class="dot"></span>${service.name}<span class="pill">${state.label}</span></div>
     <div class="detail">${detail}</div>
     <a href="${service.link}" target="_blank" rel="noopener">${service.link.replace('http://', '')}</a>
+    <div class="controls">
+      <button class="play"  data-action="${service.start}" ${off}>▶ Start</button>
+      <button class="pause" data-action="${service.stop}"  ${off}>⏸ Stop</button>
+    </div>
   </div>`;
 }
 
@@ -327,12 +370,57 @@ async function readiness(response) {
   return card(service, response.ok ? READY : (failing.length ? NOT_READY : WARN), names + why);
 }
 
+async function checkControl() {
+  try {
+    const response = await fetch(CONTROL + '/actions', { cache: 'no-store' });
+    controlUp = response.ok;
+  } catch {
+    controlUp = false;
+  }
+  el('controlNote').classList.toggle('hidden', controlUp);
+  document.querySelectorAll('.allbar button').forEach(b => (b.disabled = !controlUp));
+}
+
 async function refresh() {
   el('refresh').disabled = true;
+  await checkControl();
   el('status').innerHTML = await Promise.all(SERVICES.map(probe)).then(cards => cards.join(''));
   el('checked').textContent = 'checked ' + new Date().toLocaleTimeString();
   el('refresh').disabled = false;
 }
+
+// Starting a service takes anywhere from a second to a couple of minutes, so the button reports
+// only that the request was accepted. What actually happened is established by polling the
+// service itself - the same way the page knows anything else. A second source of truth here
+// could disagree with the cards, and the cards would be the honest one.
+async function run(button) {
+  const action = button.dataset.action;
+  const label = button.textContent;
+
+  button.classList.add('busy');
+  button.textContent = 'working…';
+
+  try {
+    const response = await fetch(`${CONTROL}/run/${action}`, { method: 'POST' });
+    if (!response.ok) throw new Error(await response.text());
+    button.textContent = 'started';
+  } catch {
+    button.textContent = 'failed';
+  }
+
+  // Checks sooner than the regular interval, then hands back to it.
+  [2000, 6000, 15000, 30000].forEach(delay => setTimeout(refresh, delay));
+
+  setTimeout(() => {
+    button.classList.remove('busy');
+    button.textContent = label;
+  }, 2500);
+}
+
+document.addEventListener('click', event => {
+  const button = event.target.closest('button[data-action]');
+  if (button && !button.disabled) run(button);
+});
 
 el('refresh').addEventListener('click', refresh);
 el('fileNote').classList.toggle('hidden', !fromDisk);

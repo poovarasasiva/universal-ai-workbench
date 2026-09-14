@@ -51,6 +51,9 @@ jobs:
         with:
           path: website/build
 
+  # Publishing is separate from building on purpose. The build is the part that has to pass on
+  # every push - it is what catches a broken link or a bad MDX fragment. Publishing depends on a
+  # repository setting this workflow cannot change, and on the plan the repository is on.
   publish:
     name: Publish to GitHub Pages
     needs: build
@@ -60,11 +63,45 @@ jobs:
     permissions:
       pages: write
       id-token: write
+      contents: read
 
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
+      # Checked first, because deploy-pages fails with a bare "HttpError: Not Found" when Pages is
+      # not configured - which reads like a broken workflow rather than a setting nobody turned on.
+      #
+      # GitHub Pages needs a PUBLIC repository on the Free plan. This repository is private by
+      # choice, so until that changes, or the plan does, this job explains itself and stops rather
+      # than failing every push for a reason no code change can fix.
+      - name: Is Pages configured?
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/${{ github.repository }}/pages" >/dev/null 2>&1; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Documentation built, not published"
+              echo ""
+              echo "The site built successfully and is attached to this run as an artifact."
+              echo ""
+              echo "Publishing is skipped because GitHub Pages is not enabled for this"
+              echo "repository. On the Free plan a Pages site requires a **public** repository."
+              echo ""
+              echo "To publish, either:"
+              echo ""
+              echo "- make the repository public, then set Settings → Pages → Source to"
+              echo "  **GitHub Actions**; or"
+              echo "- host the built \`website/build\` directory somewhere that serves private"
+              echo "  projects free, such as Netlify, which already hosts the frontend."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - id: deployment
+        if: steps.check.outputs.enabled == 'true'
         uses: actions/deploy-pages@v4

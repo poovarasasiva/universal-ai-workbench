@@ -59,6 +59,15 @@ export class Conversation {
   /** Whose conversation this is, as tenant/user. Null when nobody is signed in. */
   private owner: string | null = null;
 
+  /**
+   * The server-side thread this conversation belongs to, once one exists.
+   *
+   * Null means the server has not told us yet - either this is the first turn, or conversations
+   * are switched off in the deployment. Either way the local turns are still sent, so the chat
+   * works exactly as it did before threads existed.
+   */
+  readonly conversationId = signal<string | null>(null);
+
   constructor() {
     // Adopt whoever is signed in right now, so the effect's first run is a no-op.
     //
@@ -110,6 +119,10 @@ export class Conversation {
 
   reset(): void {
     this.messages.set([]);
+
+    // A new chat is a new thread. Keeping the id would append the next question to the thread the
+    // user just asked to leave.
+    this.conversationId.set(null);
   }
 
   /**
@@ -127,6 +140,7 @@ export class Conversation {
     this.streaming.set(null);
     this.streamingText.set('');
     this.messages.set([]);
+    this.conversationId.set(null);
     this.stopTimer();
   }
 
@@ -174,6 +188,7 @@ export class Conversation {
       await this.stream.send(
         trimmed,
         history,
+        this.conversationId(),
         {
           onToken: (token) => this.appendToken(token),
 
@@ -196,7 +211,16 @@ export class Conversation {
             });
           },
 
-          onDone: (id) => (correlationId = id),
+          onDone: (id, thread) => {
+            correlationId = id;
+
+            // Adopted on the first turn, so every turn after it continues the same thread. The
+            // server is the one that knows: it created the thread, and it decides whether threads
+            // are on at all.
+            if (thread) {
+              this.conversationId.set(thread);
+            }
+          },
         },
         this.abort.signal,
       );

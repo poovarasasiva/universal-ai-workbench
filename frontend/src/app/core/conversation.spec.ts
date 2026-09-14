@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { throwError } from 'rxjs';
 import { Conversation } from './conversation';
 import { ChatStream, StreamHandlers } from './chat-stream';
 import { WorkbenchApi } from './workbench.api';
@@ -24,13 +25,18 @@ describe('Conversation', () => {
     resolve?: () => void;
     reject?: (error: unknown) => void;
 
+    /** The thread id the caller sent, so a test can assert the chat continues one. */
+    sentConversationId: string | null | undefined;
+
     send(
       _message: string,
       _history: unknown[],
+      conversationId: string | null,
       handlers: StreamHandlers,
       _signal?: AbortSignal,
     ): Promise<void> {
       this.handlers = handlers;
+      this.sentConversationId = conversationId;
 
       return new Promise<void>((resolve, reject) => {
         this.resolve = resolve;
@@ -42,6 +48,21 @@ describe('Conversation', () => {
   let stream: FakeStream;
   let conversation: Conversation;
 
+  /**
+   * Waits until the turn is actually finished.
+   *
+   * Polls the condition rather than counting ticks. The tail of send() awaits the audit read, so
+   * how many microtasks it takes depends on the fake's shape - and a test that guesses the number
+   * breaks whenever that changes, for reasons that have nothing to do with what it is testing.
+   */
+  const settle = async (): Promise<void> => {
+    for (let attempt = 0; attempt < 50 && conversation.busy(); attempt++) {
+      await nextFrame();
+      await Promise.resolve();
+    }
+  };
+
+
   beforeEach(() => {
     stream = new FakeStream();
 
@@ -51,7 +72,15 @@ describe('Conversation', () => {
         { provide: ChatStream, useValue: stream },
         // The audit read is a detail of finishing a turn and needs admin.manage; a rejection here
         // is the normal case for most callers and must not break the answer.
-        { provide: WorkbenchApi, useValue: { audit: () => ({ subscribe: () => {} }) } },
+        //
+        // It must actually reject rather than hang. This was `{ subscribe: () => {} }`, which
+        // never emits and never completes, so firstValueFrom never settled and a turn never
+        // reached its finally - meaning `busy` stayed true for ever and no test could assert on a
+        // finished turn. A fake that hangs is not a fake of a failure.
+        {
+          provide: WorkbenchApi,
+          useValue: { audit: () => throwError(() => new Error('needs admin.manage')) },
+        },
       ],
     });
 
@@ -121,11 +150,69 @@ describe('Conversation', () => {
     expect(updates).toBeLessThanOrEqual(2);
   });
 
+  it('adopts the thread the server opened, and continues it on the next turn', async () => {
+    // Before this, history was whatever the tab happened to be holding: it did not survive a
+    // refresh and could not be continued anywhere else. The server owns the thread now, and the
+    // client's job is only to say which one it is on.
+    void conversation.send('first question');
+
+    expect(stream.sentConversationId).toBeNull();
+
+    stream.handlers?.onToken('an answer');
+    stream.handlers?.onDone('corr-1', 'thread-7');
+    stream.resolve?.();
+
+    // Let the turn unwind completely. A second send() while the first is still in flight is
+    // refused by design, so asserting before busy clears would test the guard rather than the
+    // thread.
+    await settle();
+
+    expect(conversation.conversationId()).toBe('thread-7');
+    expect(conversation.busy()).toBe(false);
+
+    void conversation.send('follow-up');
+
+    expect(stream.sentConversationId).toBe('thread-7');
+  });
+
+  it('starts a new thread when the conversation is reset', async () => {
+    // "New chat" has to mean it. Keeping the id would append the next question to the thread the
+    // user just asked to leave.
+    void conversation.send('hello');
+
+    stream.handlers?.onDone('corr-1', 'thread-7');
+    stream.resolve?.();
+    await settle();
+
+    expect(conversation.conversationId()).toBe('thread-7');
+
+    conversation.reset();
+
+    expect(conversation.conversationId()).toBeNull();
+  });
+
+  it('keeps working when the server reports no thread', async () => {
+    // Conversations can be switched off in a deployment. The chat must still work, using the
+    // local turns exactly as it did before threads existed.
+    void conversation.send('hello');
+
+    stream.handlers?.onToken('an answer');
+    stream.handlers?.onDone('corr-1', null);
+    stream.resolve?.();
+
+    await Promise.resolve();
+    await nextFrame();
+    await Promise.resolve();
+
+    expect(conversation.conversationId()).toBeNull();
+    expect(conversation.messages()[1].text).toBe('an answer');
+  });
+
   it('commits the streamed text into the thread when the turn finishes', async () => {
     void conversation.send('hello');
 
     stream.handlers?.onToken('Delivered on 27 August.');
-    stream.handlers?.onDone('corr-1');
+    stream.handlers?.onDone('corr-1', null);
     stream.resolve?.();
 
     await Promise.resolve();

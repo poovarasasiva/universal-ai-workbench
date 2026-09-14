@@ -11,7 +11,9 @@
 [CmdletBinding()]
 param([switch]$Clean)
 
-$ErrorActionPreference = 'Stop'
+# Continue, not Stop: docker writes ordinary progress to stderr, and Stop would turn a successful
+# "docker compose stop" into a terminating error the moment it printed a line.
+$ErrorActionPreference = 'Continue'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 

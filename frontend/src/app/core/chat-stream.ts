@@ -17,7 +17,7 @@ export interface StreamHandlers {
   onToken(text: string): void;
   onActivity(item: ActivityItem): void;
   onError(code: string, message: string): void;
-  onDone(correlationId: string): void;
+  onDone(correlationId: string, conversationId: string | null): void;
 }
 
 /**
@@ -39,6 +39,7 @@ export class ChatStream {
   async send(
     message: string,
     history: { role: string; text: string }[],
+    conversationId: string | null,
     handlers: StreamHandlers,
     signal?: AbortSignal,
   ): Promise<void> {
@@ -48,7 +49,9 @@ export class ChatStream {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${this.session.bearer() ?? ''}`,
       },
-      body: JSON.stringify({ message, history }),
+      // When a conversation id is supplied the server owns the history and ignores ours. The
+      // local turns are still sent so a client that has not adopted threads keeps working.
+      body: JSON.stringify({ message, history, conversationId }),
       signal,
     });
 
@@ -130,7 +133,11 @@ export class ChatStream {
         handlers.onError(String(payload['code'] ?? 'error'), String(payload['message'] ?? ''));
         break;
       case 'done':
-        handlers.onDone(String(payload['correlationId'] ?? ''));
+        handlers.onDone(
+          String(payload['correlationId'] ?? ''),
+          // The server tells us which thread this turn joined, including when it created one.
+          payload['conversationId'] ? String(payload['conversationId']) : null,
+        );
         break;
     }
   }

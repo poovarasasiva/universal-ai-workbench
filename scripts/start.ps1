@@ -31,6 +31,26 @@ Set-Location $root
 $logDir = Join-Path $env:TEMP 'workbench'
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 
+# Runs a native command without PowerShell treating its stderr as a failure.
+#
+# Docker writes ordinary progress ("Container ... Created") to stderr. With
+# $ErrorActionPreference = 'Stop', PowerShell wraps each of those lines in an ErrorRecord and
+# terminates the script - so a perfectly successful "docker compose up" aborted the run, but only
+# when there was enough progress output to trip it. The exit code is the thing that actually says
+# whether it worked, and that is what we check.
+function Invoke-Native {
+    param([scriptblock]$Command)
+
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+
+    try {
+        & $Command 2>&1 | ForEach-Object { Write-Host $_ }
+    } finally {
+        $ErrorActionPreference = $previous
+    }
+}
+
 function Write-Step($text) {
     Write-Host ''
     Write-Host "=== $text" -ForegroundColor Cyan
@@ -63,12 +83,12 @@ if (-not (Test-Path '.env')) {
 
 # --remove-orphans clears containers left by services that no longer exist in the compose file,
 # such as the MongoDB that was removed once it turned out nothing used it.
-docker compose up -d --remove-orphans
+Invoke-Native { docker compose up -d --remove-orphans }
 if ($LASTEXITCODE -ne 0) { throw 'docker compose failed. Is Docker Desktop running?' }
 
 if (-not $SkipModelPull) {
     Write-Host '  pulling Ollama models (first run downloads a few GB)' -ForegroundColor DarkGray
-    docker compose up ollama-pull
+    Invoke-Native { docker compose up ollama-pull }
 }
 
 # 2. API -------------------------------------------------------------------------------------

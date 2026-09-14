@@ -11,7 +11,7 @@ import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { WorkbenchApi } from '../../core/workbench.api';
 import { ProblemDetails, WorkflowDefinition, WorkflowRunSummary } from '../../core/api.types';
-import { toProblem } from '../../core/conversation';
+import { toProblem } from '../../core/problem';
 import { IconComponent } from '../../core/ui/icon';
 import { PageHeaderComponent } from '../../core/ui/page-header';
 import { RunListComponent } from './run-list';

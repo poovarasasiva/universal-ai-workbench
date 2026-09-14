@@ -12,12 +12,13 @@ import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { WorkbenchApi } from '../../core/workbench.api';
 import { AuditEntry, ProblemDetails, WorkflowRun } from '../../core/api.types';
-import { toProblem } from '../../core/conversation';
+import { toProblem } from '../../core/problem';
 import { IconComponent } from '../../core/ui/icon';
 import { BadgeComponent, BadgeTone } from '../../core/ui/badge';
 import { BackLinkComponent } from '../../core/ui/back-link';
 import { EmptyStateComponent } from '../../core/ui/empty-state';
 import { isActive, lookFor } from './run-status';
+import { elapsedBetween } from '../../core/duration';
 
 /** While a run is live. Fast enough to feel live, slow enough not to be thousands of requests. */
 const LIVE_POLL_MS = 3000;
@@ -434,19 +435,14 @@ export class WorkflowDetailPage {
     }
   }
 
+  /**
+   * How long the run took. Null for an abandoned run, which has no honest duration - see
+   * elapsedBetween.
+   */
   protected elapsed(): string | null {
     const run = this.run();
 
-    // An abandoned run's completedAt is when reconciliation noticed it, not when the work stopped,
-    // so there is no elapsed time to report. Returning null omits the field rather than guessing.
-    if (!run?.startedAt || run.abandoned) {
-      return null;
-    }
-
-    const end = run.completedAt ? new Date(run.completedAt) : new Date();
-    const seconds = Math.round((end.getTime() - new Date(run.startedAt).getTime()) / 1000);
-
-    return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+    return elapsedBetween(run?.startedAt, run?.completedAt, run?.abandoned);
   }
 
   protected async cancel(): Promise<void> {

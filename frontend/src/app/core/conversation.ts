@@ -3,6 +3,7 @@ import { firstValueFrom } from 'rxjs';
 import { WorkbenchApi } from './workbench.api';
 import { ActivityItem, ChatStream } from './chat-stream';
 import { Session } from './session';
+import { toProblem } from './problem';
 import { AuditEntry, ChatResult, ChatTurn, ProblemDetails } from './api.types';
 
 /** A message in the thread, plus what the platform recorded about producing it. */
@@ -354,21 +355,6 @@ export class Conversation {
       this.timer = undefined;
     }
   }
-}
-
-/** Unwraps an HttpErrorResponse into the ProblemDetails the API actually returned. */
-export function toProblem(error: unknown): ProblemDetails {
-  const response = error as { error?: ProblemDetails; status?: number; message?: string };
-
-  if (response?.error && typeof response.error === 'object') {
-    return response.error;
-  }
-
-  return {
-    title: 'Request failed',
-    status: response?.status,
-    detail: response?.message ?? 'The request could not be completed.',
-  };
 }
 
 /** Picks the model name out of the streamed events, since the stream carries no summary. */

@@ -5,7 +5,7 @@ import { firstValueFrom } from 'rxjs';
 import { WorkbenchApi } from '../../core/workbench.api';
 import { DocumentSummary, GroundedAnswer, ProblemDetails } from '../../core/api.types';
 import { DocumentUpload } from './document-upload';
-import { toProblem } from '../../core/conversation';
+import { isDenial, toProblem } from '../../core/problem';
 import { Session } from '../../core/session';
 import { IconComponent } from '../../core/ui/icon';
 
@@ -291,15 +291,7 @@ export class KnowledgePage {
     () => this.session.current()?.roles?.join(', ') ?? 'your role',
   );
 
-  /**
-   * Whether a failure is a refusal rather than a fault.
-   *
-   * Worth separating because they call for opposite reactions. A fault invites a retry; a refusal
-   * will be refused again, and the useful next step is a different role, not a second attempt.
-   */
-  protected isDenial(problem: ProblemDetails): boolean {
-    return problem.status === 403 || (problem.code ?? '').endsWith('_denied');
-  }
+  protected readonly isDenial = isDenial;
 
   protected readonly examples = [
     'How long are client certificates valid for?',

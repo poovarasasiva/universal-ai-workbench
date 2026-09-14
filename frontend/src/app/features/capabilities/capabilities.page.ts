@@ -3,7 +3,7 @@ import { DatePipe } from '@angular/common';
 import { firstValueFrom } from 'rxjs';
 import { WorkbenchApi } from '../../core/workbench.api';
 import { CapabilityPolicyRow, ProblemDetails } from '../../core/api.types';
-import { toProblem } from '../../core/conversation';
+import { toProblem } from '../../core/problem';
 import { Session } from '../../core/session';
 import { IconComponent } from '../../core/ui/icon';
 import { PageHeaderComponent } from '../../core/ui/page-header';

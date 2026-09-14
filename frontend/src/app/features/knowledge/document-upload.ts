@@ -3,7 +3,8 @@ import { HttpEventType } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { WorkbenchApi } from '../../core/workbench.api';
 import { DocumentFormats, UploadResult } from '../../core/api.types';
-import { toProblem } from '../../core/conversation';
+import { toProblem } from '../../core/problem';
+import { fileSize, megabytes, rejectionReason } from './upload-rules';
 import { IconComponent } from '../../core/ui/icon';
 
 /**
@@ -87,7 +88,7 @@ interface Upload {
             <div class="detail">
               <div class="filename">
                 {{ upload.file.name }}
-                <span class="dim size">{{ kilobytes(upload.file.size) }}</span>
+                <span class="dim size">{{ fileSize(upload.file.size) }}</span>
               </div>
 
               @switch (upload.stage) {
@@ -152,195 +153,7 @@ interface Upload {
       }
     }
   `,
-  styles: [
-    `
-      .dropzone {
-        display: flex;
-        align-items: center;
-        gap: 16px;
-        padding: 20px;
-        background: var(--surface);
-        border: 2px dashed var(--border);
-        border-radius: 6px;
-        cursor: pointer;
-        transition:
-          border-color 0.12s ease,
-          background-color 0.12s ease;
-      }
-
-      .dropzone:hover,
-      .dropzone:focus-visible {
-        border-color: var(--b100);
-        background: var(--n10);
-      }
-
-      /* A clearly different state while a file is over it. Without this, a drop that lands
-         outside the zone looks identical to one that lands inside. */
-      .dropzone.over {
-        border-color: var(--b400);
-        border-style: solid;
-        background: var(--b50);
-      }
-
-      .dropzone-mark {
-        display: grid;
-        place-items: center;
-        width: 44px;
-        height: 44px;
-        flex: none;
-        border-radius: 8px;
-        background: var(--b50);
-        color: var(--b400);
-      }
-
-      .dropzone-text {
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-      }
-
-      .dropzone-text span {
-        font-size: 12.5px;
-      }
-
-      .note {
-        margin: 8px 0 0;
-        font-size: 12px;
-      }
-
-      .uploads {
-        margin-top: 16px;
-        border: 1px solid var(--border-subtle);
-        border-radius: 6px;
-        overflow: hidden;
-      }
-
-      .upload {
-        display: grid;
-        grid-template-columns: 28px 1fr 20px;
-        gap: 12px;
-        align-items: start;
-        padding: 12px 14px;
-        border-bottom: 1px solid var(--border-subtle);
-        background: var(--surface);
-      }
-
-      .upload:last-child {
-        border-bottom: none;
-      }
-
-      .upload.done {
-        background: var(--g50);
-      }
-
-      .upload.failed {
-        background: var(--r50);
-      }
-
-      .file-icon {
-        display: grid;
-        place-items: center;
-        width: 28px;
-        height: 28px;
-        border-radius: 4px;
-        background: var(--n20);
-        color: var(--n300);
-      }
-
-      .filename {
-        font-weight: 600;
-        font-size: 13.5px;
-        word-break: break-all;
-      }
-
-      .filename .size {
-        margin-left: 6px;
-        font-weight: 400;
-        font-size: 12px;
-      }
-
-      .state {
-        margin-top: 3px;
-        font-size: 12px;
-      }
-
-      .state.ok {
-        color: var(--g500);
-      }
-
-      .state.bad {
-        color: var(--r500);
-      }
-
-      .bar {
-        position: relative;
-        height: 4px;
-        margin-top: 8px;
-        border-radius: 2px;
-        background: var(--n30);
-        overflow: hidden;
-      }
-
-      .bar i {
-        display: block;
-        height: 100%;
-        border-radius: 2px;
-        background: var(--b400);
-        transition: width 0.15s ease;
-      }
-
-      .bar.indeterminate i {
-        width: 40%;
-        animation: slide 1.1s ease-in-out infinite;
-      }
-
-      @keyframes slide {
-        0% {
-          transform: translateX(-100%);
-        }
-        100% {
-          transform: translateX(250%);
-        }
-      }
-
-      .status {
-        display: grid;
-        place-items: center;
-        padding-top: 4px;
-      }
-
-      .upload.done .status {
-        color: var(--g400);
-      }
-      .upload.failed .status {
-        color: var(--r400);
-      }
-
-      .spin {
-        width: 12px;
-        height: 12px;
-        border: 2px solid var(--b75);
-        border-top-color: var(--b400);
-        border-radius: 50%;
-        animation: spin 0.7s linear infinite;
-      }
-
-      @keyframes spin {
-        to {
-          transform: rotate(360deg);
-        }
-      }
-
-      @media (prefers-reduced-motion: reduce) {
-        .bar.indeterminate i {
-          animation-duration: 3s;
-        }
-        .spin {
-          animation-duration: 2s;
-        }
-      }
-    `,
-  ],
+  styleUrl: './document-upload.css',
 })
 export class DocumentUpload {
   private readonly api = inject(WorkbenchApi);
@@ -352,6 +165,10 @@ export class DocumentUpload {
   protected readonly uploads = signal<Upload[]>([]);
   protected readonly dragging = signal(false);
   protected readonly busy = signal(false);
+
+  /** Exposed for the template, which can only call members. Aliases, not wrappers. */
+  protected readonly megabytes = megabytes;
+  protected readonly fileSize = fileSize;
 
   private nextId = 1;
   /** Counts nested dragenter/dragleave pairs; see onDragLeave. */
@@ -372,16 +189,6 @@ export class DocumentUpload {
 
   protected acceptAttribute(): string {
     return this.formats()?.extensions.join(',') ?? '';
-  }
-
-  protected megabytes(bytes: number): string {
-    return (bytes / 1024 / 1024).toFixed(0);
-  }
-
-  protected kilobytes(bytes: number): string {
-    return bytes < 1024 * 1024
-      ? `${(bytes / 1024).toFixed(0)} KB`
-      : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
   }
 
   protected onDragOver(event: DragEvent): void {
@@ -437,7 +244,7 @@ export class DocumentUpload {
 
     for (const file of files) {
       const upload: Upload = { id: this.nextId++, file, stage: 'queued', percent: 0 };
-      const problem = this.precheck(file);
+      const problem = rejectionReason(file, this.formats());
 
       if (problem) {
         // Refused here rather than after the bytes have crossed the network. The server checks
@@ -470,33 +277,6 @@ export class DocumentUpload {
   }
 
   /** Local checks that mirror the server's, to fail fast rather than fail late. */
-  private precheck(file: File): string | null {
-    const formats = this.formats();
-
-    if (!formats) {
-      return null;
-    }
-
-    if (file.size === 0) {
-      return 'The file is empty.';
-    }
-
-    if (file.size > formats.maxUploadBytes) {
-      return `The file is ${this.kilobytes(file.size)}. The limit is ${this.megabytes(
-        formats.maxUploadBytes,
-      )} MB.`;
-    }
-
-    const dot = file.name.lastIndexOf('.');
-    const extension = dot >= 0 ? file.name.slice(dot).toLowerCase() : '';
-
-    if (!formats.extensions.includes(extension)) {
-      return `'${extension || 'no extension'}' is not supported. Accepted: ${formats.extensions.join(', ')}.`;
-    }
-
-    return null;
-  }
-
   private async upload(upload: Upload): Promise<void> {
     this.patch(upload.id, (u) => {
       u.stage = 'uploading';

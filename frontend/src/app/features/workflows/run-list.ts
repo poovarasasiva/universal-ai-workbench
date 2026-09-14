@@ -7,6 +7,7 @@ import { IconComponent } from '../../core/ui/icon';
 import { BadgeComponent } from '../../core/ui/badge';
 import { EmptyStateComponent } from '../../core/ui/empty-state';
 import { lookFor } from './run-status';
+import { elapsedBetween } from '../../core/duration';
 
 /**
  * The list of runs.
@@ -219,12 +220,13 @@ export class RunListComponent {
     void this.router.navigate(['/workflows', id]);
   }
 
-  /** How long a run took, or has been going. */
+  /**
+   * How long a run took, or has been going.
+   *
+   * Falls back to createdAt when a run has not started, so a queued run still shows how long it
+   * has been waiting rather than nothing at all.
+   */
   protected duration(run: WorkflowRunSummary): string {
-    const started = new Date(run.startedAt ?? run.createdAt).getTime();
-    const ended = run.completedAt ? new Date(run.completedAt).getTime() : Date.now();
-    const seconds = Math.max(0, Math.round((ended - started) / 1000));
-
-    return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+    return elapsedBetween(run.startedAt ?? run.createdAt, run.completedAt, run.abandoned) ?? '';
   }
 }

@@ -15,10 +15,18 @@ import { toProblem } from '../../core/problem';
 import { IconComponent } from '../../core/ui/icon';
 import { PageHeaderComponent } from '../../core/ui/page-header';
 import { RunListComponent } from './run-list';
-import { ACTIVE_STATUSES } from './run-status';
+import { ACTIVE_STATUSES, isProgressing } from './run-status';
 
-/** How often the list refreshes while something is actually running. */
+/** How often the list refreshes while a run is moving under its own power. */
 const POLL_MS = 4000;
+
+/**
+ * How often it refreshes when the only unfinished runs are waiting on a person.
+ *
+ * Slower by an order of magnitude, because nothing will change until somebody decides - possibly
+ * in another tab, which is why it is polled at all rather than not.
+ */
+const WAITING_POLL_MS = 30_000;
 
 /**
  * Starting a workflow, and finding the ones already started.
@@ -117,10 +125,17 @@ const POLL_MS = 4000;
     <div class="card-head runs-head">
       <div class="runs-title">
         <h2>Runs</h2>
-        @if (activeCount() > 0) {
+        @if (progressingCount() > 0) {
           <span class="live">
             <span class="pip"></span>
-            {{ activeCount() }} running &middot; refreshing automatically
+            {{ progressingCount() }} running &middot; refreshing automatically
+          </span>
+        } @else if (waitingCount() > 0) {
+          <!-- Not running. Saying so avoids implying the platform is working on something when it
+               is in fact waiting for a person. -->
+          <span class="live waiting">
+            {{ waitingCount() }}
+            {{ waitingCount() === 1 ? 'run is' : 'runs are' }} waiting for a decision
           </span>
         }
       </div>
@@ -151,7 +166,21 @@ const POLL_MS = 4000;
       </div>
     </div>
 
-    <app-run-list [runs]="runs()" [loading]="loadingRuns()" [filtered]="filter() !== ''" />
+    @if (listProblem(); as failure) {
+      <div class="notice error">
+        <app-icon name="failed" [size]="14" />
+        <div>
+          <strong>{{ failure.title }}</strong>
+          <div>{{ failure.detail }}</div>
+          <button class="secondary small retry" (click)="loadRuns()" [disabled]="loadingRuns()">
+            <app-icon name="refresh" [size]="13" [class.spin]="loadingRuns()" />
+            Try again
+          </button>
+        </div>
+      </div>
+    } @else {
+      <app-run-list [runs]="runs()" [loading]="loadingRuns()" [filtered]="filter() !== ''" />
+    }
   `,
   styles: [
     `
@@ -229,6 +258,10 @@ const POLL_MS = 4000;
         font-size: 12px;
       }
 
+      .live.waiting {
+        color: var(--warning-text);
+      }
+
       .pip {
         width: 6px;
         height: 6px;
@@ -276,6 +309,10 @@ const POLL_MS = 4000;
         transform: none;
       }
 
+      button.retry {
+        margin-top: var(--s2);
+      }
+
       button.filter.picked {
         background: var(--surface-raised);
         color: var(--text);
@@ -298,6 +335,9 @@ export class WorkflowsPage {
   protected readonly loadingRuns = signal(false);
   protected readonly filter = signal('');
 
+  /** Why the list is empty, when it is empty because something went wrong. */
+  protected readonly listProblem = signal<ProblemDetails | null>(null);
+
   protected readonly filters = [
     { label: 'All', value: '' },
     { label: 'Active', value: 'active' },
@@ -318,9 +358,18 @@ export class WorkflowsPage {
     },
   ];
 
+  /** Unfinished runs, for the banner and the filter. */
   protected readonly activeCount = computed(
     () => this.runs().filter((run) => ACTIVE_STATUSES.includes(run.status)).length,
   );
+
+  /** Of those, the ones that will move without anybody doing anything. */
+  protected readonly progressingCount = computed(
+    () => this.runs().filter((run) => isProgressing(run.status)).length,
+  );
+
+  /** Unfinished, but parked until a person decides. */
+  protected readonly waitingCount = computed(() => this.activeCount() - this.progressingCount());
 
   protected readonly selected = computed(() =>
     this.definitions().find((definition) => definition.name === this.workflow),
@@ -335,10 +384,24 @@ export class WorkflowsPage {
 
     void this.loadRuns();
 
-    // Polled only while something is actually running. A list that refreshes forever is a request
-    // every few seconds for the life of the tab, on a page where nothing is changing.
+    // Polled only while something is unfinished, and at a rate that matches what is actually
+    // changing. A list that refreshes forever is a request every few seconds for the life of the
+    // tab on a page where nothing is happening.
+    let sinceLastPoll = 0;
+
     const poll = setInterval(() => {
-      if (this.activeCount() > 0) {
+      sinceLastPoll += POLL_MS;
+
+      if (this.progressingCount() > 0) {
+        sinceLastPoll = 0;
+        void this.loadRuns(true);
+        return;
+      }
+
+      // Only approvals left. Ask rarely - a decision made in another tab should still show up,
+      // but it is not worth a request every four seconds for up to a day.
+      if (this.waitingCount() > 0 && sinceLastPoll >= WAITING_POLL_MS) {
+        sinceLastPoll = 0;
         void this.loadRuns(true);
       }
     }, POLL_MS);
@@ -363,15 +426,20 @@ export class WorkflowsPage {
   protected async loadRuns(quiet = false): Promise<void> {
     if (!quiet) {
       this.loadingRuns.set(true);
+      this.listProblem.set(null);
     }
 
     try {
       const response = await firstValueFrom(this.api.workflowRuns(this.filter() || undefined));
       this.runs.set(response.runs);
-    } catch {
-      // A failure to list must not disturb the form above it: starting a run is this page's
-      // primary job and does not depend on the list.
+      this.listProblem.set(null);
+    } catch (error: unknown) {
+      // A failure to list must not disturb the form above it - starting a run is this page's
+      // primary job and does not depend on the list. But swallowing it entirely meant an
+      // unreachable API rendered as "No runs yet", which tells the reader something false about
+      // their own data. The list is cleared and the reason is reported beside it.
       this.runs.set([]);
+      this.listProblem.set(toProblem(error));
     } finally {
       this.loadingRuns.set(false);
     }

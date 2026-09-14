@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpEvent, HttpParams } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, shareReplay } from 'rxjs';
 import { API_BASE } from './api-base';
 import {
   AuditEntry,
@@ -27,6 +27,9 @@ import {
  */
 @Injectable({ providedIn: 'root' })
 export class WorkbenchApi {
+  /** See documentFormats. Static for the life of the page, so fetched once. */
+  private formats?: Observable<DocumentFormats>;
+
   constructor(private readonly http: HttpClient) {}
 
   // ---- Chat ----------------------------------------------------------------
@@ -55,8 +58,24 @@ export class WorkbenchApi {
   // ---- Documents -----------------------------------------------------------
 
   /** What the server will accept. Asked rather than assumed, so the two cannot disagree. */
+  /**
+   * What may be uploaded, and the limits.
+   *
+   * Cached for the life of the page, because the answer cannot change while it is open: the
+   * endpoint reads a parser registry and a constant, touching no database and no tenant. It was
+   * being fetched again on every visit to Knowledge, which is a request that can only ever return
+   * what the caller already had.
+   *
+   * shareReplay without refCount, so the value survives the last subscriber unsubscribing -
+   * navigating away and back is exactly that case, and a refCount cache would refetch each time,
+   * which is the behaviour being fixed.
+   */
   documentFormats(): Observable<DocumentFormats> {
-    return this.http.get<DocumentFormats>(`${API_BASE}/api/documents/formats`);
+    this.formats ??= this.http
+      .get<DocumentFormats>(`${API_BASE}/api/documents/formats`)
+      .pipe(shareReplay({ bufferSize: 1, refCount: false }));
+
+    return this.formats;
   }
 
   documents(): Observable<{ documents: DocumentSummary[] }> {

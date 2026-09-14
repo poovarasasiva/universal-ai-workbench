@@ -3,7 +3,7 @@ import { DatePipe } from '@angular/common';
 import { firstValueFrom } from 'rxjs';
 import { WorkbenchApi } from '../../core/workbench.api';
 import { CapabilityPolicyRow, ProblemDetails } from '../../core/api.types';
-import { toProblem } from '../../core/problem';
+import { isRetryable, toProblem } from '../../core/problem';
 import { Session } from '../../core/session';
 import { IconComponent } from '../../core/ui/icon';
 import { PageHeaderComponent } from '../../core/ui/page-header';
@@ -101,6 +101,12 @@ interface VisibleCapability {
           <div>
             <strong>{{ failure.title }}</strong>
             <div>{{ failure.detail }}</div>
+            @if (isRetryable(failure)) {
+              <button class="secondary small retry" (click)="load()" [disabled]="loading()">
+                <app-icon name="refresh" [size]="13" [class.spin]="loading()" />
+                Try again
+              </button>
+            }
           </div>
         </div>
       }
@@ -114,13 +120,16 @@ interface VisibleCapability {
         </span>
       </div>
 
-      @if (rows().length === 0 && !loading()) {
+      @if (rows().length === 0 && !loading() && !problem()) {
+        <!-- Only when the list genuinely loaded and was empty. Saying "no capabilities are
+             registered" after a failed request states something false and alarming about the
+             deployment, when the truth is that we do not know. -->
         <app-empty-state
           icon="capabilities"
           title="No capabilities are registered"
           detail="This deployment exposes nothing the assistant can call."
         />
-      } @else {
+      } @else if (rows().length > 0) {
         <div class="stack">
           @for (row of rows(); track row.name) {
             <div class="card row-card" [class.off]="!row.enabled">
@@ -245,6 +254,8 @@ export class CapabilitiesPage {
   protected readonly problem = signal<ProblemDetails | null>(null);
 
   protected readonly canAdminister = computed(() => this.session.has('admin.manage'));
+
+  protected readonly isRetryable = isRetryable;
 
   protected readonly restrictedCount = computed(
     () => this.rows().filter((row) => !row.enabled || row.allowedRoles.length > 0).length,

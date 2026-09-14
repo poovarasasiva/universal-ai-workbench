@@ -40,9 +40,23 @@ export function lookFor(status: string): RunStatusLook {
   return LOOKS[status] ?? UNKNOWN;
 }
 
-/** Statuses that mean a run is still going, so a list knows when to keep polling. */
+/** Statuses that mean a run has not finished. Used for filtering, not for deciding poll rate. */
 export const ACTIVE_STATUSES: readonly string[] = ['Pending', 'Running', 'WaitingForApproval'];
 
 export function isActive(status: string): boolean {
   return ACTIVE_STATUSES.includes(status);
+}
+
+/**
+ * Whether a run will change on its own.
+ *
+ * The distinction that decides how often to ask. Pending and Running move by themselves, so a few
+ * seconds is the right cadence. WaitingForApproval does not: it changes only when a person decides,
+ * and an approval may legitimately sit for its full 24-hour expiry. Polling that every four seconds
+ * is twenty thousand requests to watch something no machine is going to change.
+ *
+ * It is still polled, just slowly - the decision can be made in another tab, or by somebody else.
+ */
+export function isProgressing(status: string): boolean {
+  return status === 'Pending' || status === 'Running';
 }

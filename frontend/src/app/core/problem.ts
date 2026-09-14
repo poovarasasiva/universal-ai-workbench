@@ -17,11 +17,43 @@ export function toProblem(error: unknown): ProblemDetails {
     return response.error;
   }
 
+  // A transport failure has no ProblemDetails, because nothing on the far side ever answered.
+  // Angular's message for these is "Http failure response for http://localhost:4200/api/x: 502
+  // Bad Gateway", which names an internal URL, quotes a status code, and tells the reader nothing
+  // they can act on. Observed verbatim on screen with the API stopped.
+  if (isTransportFailure(response?.status)) {
+    return {
+      title: 'Cannot reach the server',
+      status: response?.status,
+      code: 'network.unavailable',
+      detail:
+        'The request did not reach the API, so nothing was changed. It may be restarting, or the ' +
+        'connection may have dropped. Try again in a moment.',
+    };
+  }
+
   return {
     title: 'Request failed',
     status: response?.status,
     detail: response?.message ?? 'The request could not be completed.',
   };
+}
+
+/**
+ * Whether the request never reached an application at all.
+ *
+ * 0 is the browser refusing or the connection failing; 502, 503 and 504 are a proxy or gateway
+ * answering because the service behind it did not. In every case the important fact for a user is
+ * the same, and it is the one worth saying: **nothing happened**. A request that was not received
+ * cannot have had an effect, so retrying is safe.
+ */
+function isTransportFailure(status: number | undefined): boolean {
+  return status === 0 || status === 502 || status === 503 || status === 504;
+}
+
+/** Whether retrying stands a chance. A refusal will be refused again; a dropped connection may not. */
+export function isRetryable(problem: ProblemDetails): boolean {
+  return problem.code === 'network.unavailable' || problem.status === 429;
 }
 
 /**

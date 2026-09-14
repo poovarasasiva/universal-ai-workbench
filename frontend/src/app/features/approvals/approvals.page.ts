@@ -5,7 +5,7 @@ import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { WorkbenchApi } from '../../core/workbench.api';
 import { PendingApproval, ProblemDetails } from '../../core/api.types';
-import { toProblem } from '../../core/problem';
+import { isRetryable, toProblem } from '../../core/problem';
 import { Session } from '../../core/session';
 import { IconComponent } from '../../core/ui/icon';
 import { PageHeaderComponent } from '../../core/ui/page-header';
@@ -121,11 +121,20 @@ import { RiskIndicatorComponent } from '../capabilities/risk-indicator';
           <div>
             <strong>{{ failure.title }}</strong>
             <div>{{ failure.detail }}</div>
+            @if (isRetryable(failure)) {
+              <button class="secondary small retry" (click)="refresh()" [disabled]="busy()">
+                <app-icon name="refresh" [size]="13" [class.spin]="busy()" />
+                Try again
+              </button>
+            }
           </div>
         </div>
       }
 
-      @if (approvals().length === 0) {
+      @if (approvals().length === 0 && !problem()) {
+        <!-- Only when the queue genuinely loaded empty. "Nothing awaiting a decision" after a
+             failed request tells an approver there is nothing to do, which is the one thing this
+             screen must never say wrongly. -->
         <app-empty-state
           icon="approved"
           title="Nothing awaiting a decision"
@@ -248,6 +257,8 @@ export class ApprovalsPage {
   /** Mirrors the server check. The listing endpoint refuses without it, so this also avoids a
       request that is certain to be refused. */
   protected readonly canDecide = computed(() => this.session.has('highrisk.execute'));
+
+  protected readonly isRetryable = isRetryable;
 
   constructor() {
     if (this.canDecide()) {

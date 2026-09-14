@@ -270,3 +270,8 @@ button.role:disabled {
   font-size: 11.5px;
   font-weight: 500;
 }
+
+/* A retry offered only where retrying could help - see isRetryable. */
+button.retry {
+  margin-top: var(--s2);
+}

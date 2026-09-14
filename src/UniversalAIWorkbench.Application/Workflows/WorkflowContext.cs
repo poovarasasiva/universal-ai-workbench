@@ -3,6 +3,8 @@ using Microsoft.Extensions.Logging;
 using UniversalAIWorkbench.Application.Capabilities;
 using UniversalAIWorkbench.Domain.Security;
 
+using UniversalAIWorkbench.Domain.Entities;
+
 namespace UniversalAIWorkbench.Application.Workflows;
 
 /// <summary>
@@ -103,7 +105,15 @@ public interface IWorkflowStateStore
 
     Task MarkCompletedAsync(Guid executionId, string result, int stepCount, CancellationToken cancellationToken);
 
-    Task MarkFailedAsync(Guid executionId, string error, CancellationToken cancellationToken);
+    /// <param name="reason">
+    /// Why it stopped. Defaults to Fault, which is what most failures are; a timeout passes
+    /// Timeout so a run that ran out of time is not later mistaken for one that threw.
+    /// </param>
+    Task MarkFailedAsync(
+        Guid executionId,
+        string error,
+        CancellationToken cancellationToken,
+        WorkflowStopReason reason = WorkflowStopReason.Fault);
 
     Task MarkCancelledAsync(Guid executionId, CancellationToken cancellationToken);
 

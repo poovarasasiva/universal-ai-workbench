@@ -616,6 +616,9 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
                     b.Property<int>("StepCount")
                         .HasColumnType("integer");
 
+                    b.Property<int>("StopReason")
+                        .HasColumnType("integer");
+
                     b.Property<string>("TenantId")
                         .IsRequired()
                         .HasMaxLength(64)

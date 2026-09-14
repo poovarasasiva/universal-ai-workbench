@@ -124,6 +124,7 @@ public sealed class StaleWorkflowReconciler : BackgroundService
             // noticed, not the moment the run stopped, so the duration derived from it is not a
             // real elapsed time and must not be presented as one.
             run.Abandoned = true;
+            run.StopReason = WorkflowStopReason.Abandoned;
 
             run.CompletedAt = DateTimeOffset.UtcNow;
             run.UpdatedAt = DateTimeOffset.UtcNow;

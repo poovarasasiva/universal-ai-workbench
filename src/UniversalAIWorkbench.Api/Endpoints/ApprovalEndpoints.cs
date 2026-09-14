@@ -150,8 +150,9 @@ public static class ApprovalEndpoints
         if (!approve)
         {
             execution.Status = WorkflowStatus.Cancelled;
+            execution.StopReason = WorkflowStopReason.Approver;
             execution.CompletedAt = DateTimeOffset.UtcNow;
-            execution.Error = "The requested action was rejected by a reviewer.";
+            execution.Error = "The requested action was rejected by a reviewer. Nothing was changed.";
             await db.SaveChangesAsync(cancellationToken);
 
             return TypedResults.Ok(new

@@ -121,20 +121,30 @@ public sealed class WorkflowStateStore : IWorkflowStateStore
             execution.CompletedAt = DateTimeOffset.UtcNow;
         }, cancellationToken);
 
-    public Task MarkFailedAsync(Guid executionId, string error, CancellationToken cancellationToken) =>
+    public Task MarkFailedAsync(
+        Guid executionId,
+        string error,
+        CancellationToken cancellationToken,
+        WorkflowStopReason reason = WorkflowStopReason.Fault) =>
         UpdateAsync(executionId, execution =>
         {
             execution.Status = WorkflowStatus.Failed;
             // A safe message only. Internal detail belongs in the logs, not in a row that an API
             // response is built from.
             execution.Error = error;
+            execution.StopReason = reason;
             execution.CompletedAt = DateTimeOffset.UtcNow;
         }, cancellationToken);
 
+    /// <summary>
+    /// Cancelled by whoever started it. Distinct from an approver rejecting it - see
+    /// <see cref="WorkflowStopReason"/>.
+    /// </summary>
     public Task MarkCancelledAsync(Guid executionId, CancellationToken cancellationToken) =>
         UpdateAsync(executionId, execution =>
         {
             execution.Status = WorkflowStatus.Cancelled;
+            execution.StopReason = WorkflowStopReason.Requester;
             execution.CompletedAt = DateTimeOffset.UtcNow;
         }, cancellationToken);
 

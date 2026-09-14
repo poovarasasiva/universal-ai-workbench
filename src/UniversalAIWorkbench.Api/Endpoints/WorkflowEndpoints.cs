@@ -163,6 +163,12 @@ public static class WorkflowEndpoints
             workflowId = execution.Id,
             workflow = execution.WorkflowName,
             status = execution.Status.ToString(),
+
+            // Why it stopped, when it stopped short. Status says a run ended; this says who ended
+            // it - an approver rejecting an action and a requester cancelling their own produce
+            // the same status and are not the same event.
+            stopReason = execution.StopReason.ToString(),
+
             correlationId = execution.CorrelationId,
             startedAt = execution.StartedAt,
             completedAt = execution.CompletedAt,
@@ -259,6 +265,7 @@ public static class WorkflowEndpoints
                 run.Id,
                 workflow = run.WorkflowName,
                 status = run.Status.ToString(),
+                stopReason = run.StopReason.ToString(),
                 run.RequestedBy,
                 run.CreatedAt,
                 run.StartedAt,

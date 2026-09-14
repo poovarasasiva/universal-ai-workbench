@@ -19,6 +19,7 @@ describe('RunListComponent', () => {
       id: 'run-1',
       workflow: 'order-status',
       status: 'Completed',
+      stopReason: 'None',
       requestedBy: 'alice',
       createdAt: '2026-09-13T10:00:00Z',
       startedAt: '2026-09-13T10:00:00Z',

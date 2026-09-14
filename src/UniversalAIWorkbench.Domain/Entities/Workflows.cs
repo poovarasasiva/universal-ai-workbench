@@ -28,6 +28,17 @@ public sealed class WorkflowExecution : TenantEntity
     /// <summary>Safe error message. Internal detail stays in the logs.</summary>
     public string? Error { get; set; }
 
+    /// <summary>
+    /// Why the run stopped, when it stopped before completing.
+    ///
+    /// Status says a run ended; this says who ended it and why. Without it, an approver rejecting
+    /// a cancellation and the requester abandoning their own request produced the identical row -
+    /// Cancelled, "Stopped deliberately" - and the only way to tell them apart was to read the
+    /// execution log and infer it. Those are different events with different accountability, and a
+    /// reader should not have to reconstruct which one happened.
+    /// </summary>
+    public WorkflowStopReason StopReason { get; set; } = WorkflowStopReason.None;
+
     public DateTimeOffset? StartedAt { get; set; }
 
     public DateTimeOffset? CompletedAt { get; set; }
@@ -53,6 +64,43 @@ public sealed class WorkflowExecution : TenantEntity
     public List<WorkflowStep> Steps { get; set; } = [];
 
     public List<Approval> Approvals { get; set; } = [];
+}
+
+/// <summary>
+/// Why a run stopped short of completing.
+///
+/// Deliberately separate from <see cref="WorkflowStatus"/> rather than added to it. A rejected run
+/// and a cancelled run are the same state - stopped, deliberately, without completing - reached
+/// for different reasons by different people. Modelling the reason as another status would double
+/// the terminal states while changing nothing a client does with them; modelling it as a reason
+/// says exactly what differs.
+/// </summary>
+public enum WorkflowStopReason
+{
+    /// <summary>Still running, or finished normally. Nothing stopped it.</summary>
+    None = 0,
+
+    /// <summary>The person who started it cancelled it.</summary>
+    Requester = 1,
+
+    /// <summary>An approver rejected the action at the approval gate. Nothing was changed.</summary>
+    Approver = 2,
+
+    /// <summary>The run exceeded its own timeout.</summary>
+    Timeout = 3,
+
+    /// <summary>
+    /// The process running it went away - a restart, a crash - and reconciliation closed the row.
+    ///
+    /// Related to <see cref="WorkflowExecution.Abandoned"/>, which is kept separately because it
+    /// answers a narrower question: whether the recorded duration means anything. Every abandoned
+    /// run has this reason; the flag exists so the duration logic does not have to know about stop
+    /// reasons at all.
+    /// </summary>
+    Abandoned = 4,
+
+    /// <summary>Something went wrong. Error carries a safe description.</summary>
+    Fault = 5,
 }
 
 public enum WorkflowStatus

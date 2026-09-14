@@ -99,10 +99,21 @@ export interface WorkflowStep {
   durationMs: number;
 }
 
+/**
+ * Why a run stopped short of completing.
+ *
+ * Separate from the status because a rejected run and a cancelled run are the same state, reached
+ * for different reasons by different people. "Cancelled - stopped deliberately" was shown for both,
+ * and the only way to tell them apart was to read the execution log and infer it.
+ */
+export type WorkflowStopReason =
+  'None' | 'Requester' | 'Approver' | 'Timeout' | 'Abandoned' | 'Fault';
+
 export interface WorkflowRun {
   workflowId: string;
   workflow: string;
   status: WorkflowStatus;
+  stopReason: WorkflowStopReason;
   correlationId: string;
   startedAt: string | null;
   completedAt: string | null;
@@ -220,6 +231,7 @@ export interface WorkflowRunSummary {
   id: string;
   workflow: string;
   status: string;
+  stopReason: WorkflowStopReason;
   requestedBy: string;
   createdAt: string;
   startedAt: string | null;

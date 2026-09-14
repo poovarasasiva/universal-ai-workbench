@@ -172,7 +172,11 @@ public sealed class WorkflowEngine
         catch (OperationCanceledException)
         {
             await _stateStore
-                .MarkFailedAsync(executionId, "The workflow exceeded its time limit.", CancellationToken.None)
+                .MarkFailedAsync(
+                    executionId,
+                    "The workflow exceeded its time limit.",
+                    CancellationToken.None,
+                    WorkflowStopReason.Timeout)
                 .ConfigureAwait(false);
 
             _logger.LogWarning(

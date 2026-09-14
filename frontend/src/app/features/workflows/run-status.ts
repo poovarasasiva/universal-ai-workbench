@@ -60,3 +60,35 @@ export function isActive(status: string): boolean {
 export function isProgressing(status: string): boolean {
   return status === 'Pending' || status === 'Running';
 }
+
+/**
+ * What a stop reason means, in the words a reader needs.
+ *
+ * Only consulted when a run stopped short. "Stopped deliberately" was accurate for a cancellation
+ * and actively unhelpful for a rejection: it described the shape of the event and hid the part
+ * that matters, which is that somebody reviewed the action and said no.
+ */
+const STOP_REASONS: Record<string, string> = {
+  Requester: 'Cancelled by the person who started it.',
+  Approver: 'Rejected by a reviewer. Nothing was changed.',
+  Timeout: 'Stopped after exceeding its time limit.',
+  Abandoned: 'Interrupted by a restart, and closed out later.',
+  Fault: 'Stopped because something went wrong.',
+};
+
+/** A short label for a stop reason, for a badge beside the status. */
+const STOP_LABELS: Record<string, string> = {
+  Requester: 'cancelled by requester',
+  Approver: 'rejected by reviewer',
+  Timeout: 'timed out',
+  Abandoned: 'abandoned',
+  Fault: 'failed',
+};
+
+export function stopReasonMeaning(reason: string | null | undefined): string | null {
+  return reason ? (STOP_REASONS[reason] ?? null) : null;
+}
+
+export function stopReasonLabel(reason: string | null | undefined): string | null {
+  return reason ? (STOP_LABELS[reason] ?? null) : null;
+}

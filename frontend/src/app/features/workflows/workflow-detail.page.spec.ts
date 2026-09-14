@@ -23,6 +23,7 @@ describe('WorkflowDetailPage', () => {
       workflowId: 'run-1',
       workflow: 'order-action',
       status: 'Running',
+      stopReason: 'None',
       correlationId: 'corr-1',
       startedAt: '2026-09-14T10:00:00Z',
       completedAt: null,

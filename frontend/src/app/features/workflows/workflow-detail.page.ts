@@ -17,7 +17,7 @@ import { IconComponent } from '../../core/ui/icon';
 import { BadgeComponent, BadgeTone } from '../../core/ui/badge';
 import { BackLinkComponent } from '../../core/ui/back-link';
 import { EmptyStateComponent } from '../../core/ui/empty-state';
-import { isActive, lookFor } from './run-status';
+import { isActive, lookFor, stopReasonLabel, stopReasonMeaning } from './run-status';
 import { elapsedBetween } from '../../core/duration';
 
 /** While a run is live. Fast enough to feel live, slow enough not to be thousands of requests. */
@@ -57,7 +57,17 @@ const RETRY_POLL_MS = 5000;
 
           <div class="status-row">
             <app-badge [tone]="look().tone" [icon]="look().icon">{{ workflow.status }}</app-badge>
-            <span class="meaning">{{ look().meaning }}</span>
+
+            @if (stopLabel(); as label) {
+              <app-badge tone="neutral">{{ label }}</app-badge>
+            }
+
+            <!--
+              The reason, where there is one, in place of the generic status meaning. "Stopped
+              deliberately" is accurate for a cancellation and unhelpful for a rejection - it
+              describes the shape of the event and hides the part that matters.
+            -->
+            <span class="meaning">{{ stopMeaning() ?? look().meaning }}</span>
           </div>
         </div>
 
@@ -151,11 +161,22 @@ const RETRY_POLL_MS = 5000;
         </div>
       }
 
-      @if (workflow.error) {
+      @if (workflow.error || stopMeaning()) {
         <h2>Why it stopped</h2>
-        <div class="notice error">
-          <app-icon name="failed" [size]="14" />
-          <span>{{ workflow.error }}</span>
+        <!--
+          A rejection is not a failure, and colouring it red says it was. An approval gate doing
+          its job is the system working.
+        -->
+        <div class="notice" [class.error]="isFault()" [class.warn]="!isFault()">
+          <app-icon [name]="isFault() ? 'failed' : 'approvals'" [size]="14" />
+          <div>
+            @if (stopMeaning(); as meaning) {
+              <strong>{{ meaning }}</strong>
+            }
+            @if (workflow.error) {
+              <div>{{ workflow.error }}</div>
+            }
+          </div>
         </div>
       }
 
@@ -358,6 +379,16 @@ export class WorkflowDetailPage {
   protected readonly pollSeconds = LIVE_POLL_MS / 1000;
 
   protected readonly look = computed(() => lookFor(this.run()?.status ?? ''));
+
+  /** Why it stopped, when it stopped short. Null while running or after completing normally. */
+  protected readonly stopMeaning = computed(() => stopReasonMeaning(this.run()?.stopReason));
+  protected readonly stopLabel = computed(() => stopReasonLabel(this.run()?.stopReason));
+
+  /** A genuine failure, as opposed to a deliberate stop. Decides whether this reads as red. */
+  protected readonly isFault = computed(() => {
+    const reason = this.run()?.stopReason;
+    return reason === 'Fault' || reason === 'Timeout' || reason === 'Abandoned';
+  });
 
   /** Still moving on its own. WaitingForApproval is not live - it is waiting for a person. */
   protected readonly live = computed(() => {

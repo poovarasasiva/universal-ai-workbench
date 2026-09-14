@@ -13,6 +13,15 @@ public sealed class WorkflowOptions
     [Range(1, 100)] public int MaxSteps { get; set; } = 20;
     [Range(1, 100)] public int MaxToolCalls { get; set; } = 25;
     [Range(1, 50)] public int MaxAgentTurns { get; set; } = 12;
+
+    /// <summary>
+    /// How many times a run may be started before it is left alone.
+    ///
+    /// Bounded because a run that kills the process picking it up would otherwise be retried
+    /// forever by every instance in turn - a crash loop that looks like an outage rather than one
+    /// bad row.
+    /// </summary>
+    [Range(1, 10)] public int MaxAttempts { get; set; } = 3;
     [Range(1, 32)] public int MaxParallelOperations { get; set; } = 4;
     [Range(1, 3600)] public int TimeoutSeconds { get; set; } = 300;
 

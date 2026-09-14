@@ -721,6 +721,13 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
                     b.Property<bool>("Abandoned")
                         .HasColumnType("boolean");
 
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ClaimedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<DateTimeOffset?>("CompletedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -742,6 +749,12 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
                     b.Property<long?>("InputTokens")
                         .HasColumnType("bigint");
 
+                    b.Property<DateTimeOffset?>("LastHeartbeatAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("LeaseExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<long?>("OutputTokens")
                         .HasColumnType("bigint");
 
@@ -749,6 +762,10 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
+
+                    b.Property<string>("RequestedByRoles")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
 
                     b.Property<string>("Result")
                         .HasColumnType("text");
@@ -790,6 +807,8 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CorrelationId");
+
+                    b.HasIndex("Status", "LeaseExpiresAt", "CreatedAt");
 
                     b.HasIndex("TenantId", "Status", "CreatedAt");
 

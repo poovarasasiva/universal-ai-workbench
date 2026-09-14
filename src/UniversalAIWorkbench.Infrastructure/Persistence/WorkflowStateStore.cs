@@ -84,7 +84,8 @@ public sealed class WorkflowStateStore : IWorkflowStateStore
         string correlationId,
         string requestedBy,
         string input,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IEnumerable<string>? requestedByRoles = null)
     {
         await using var db = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
@@ -95,6 +96,9 @@ public sealed class WorkflowStateStore : IWorkflowStateStore
             CorrelationId = correlationId,
             RequestedBy = requestedBy,
             Input = input,
+            // Roles, not permissions: a run that resumes after a restart is authorised by what the
+            // role grants now, so revoking one takes effect on work already in flight.
+            RequestedByRoles = requestedByRoles is null ? null : string.Join(',', requestedByRoles),
             Status = WorkflowStatus.Pending
         };
 

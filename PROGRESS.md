@@ -711,9 +711,15 @@ Every one reproduced before being fixed, and verified after.
   `exp`. Mitigated by the 60-minute lifetime.
 - The Workflow section has a launcher, a run list and a run detail view. Its detailed requirements
   have still not been given, so it is polished rather than complete.
-- Reconciliation closes an abandoned run but cannot say when it stopped, only when that was
-  noticed. The duration is suppressed rather than estimated. Recording a heartbeat per run would
-  make it knowable; nothing needs it yet.
+- ~~Reconciliation closes an abandoned run but cannot say when it stopped~~ **Resolved.** Runs now
+  carry a heartbeat, because the durable queue needed one anyway: a worker renews its lease while
+  it works, so `LastHeartbeatAt` records the last sign of life. A run whose process died is now
+  reclaimed and re-run rather than abandoned, so the question mostly stops arising - and when it
+  does, the heartbeat answers it.
+- Recovery is **re-execution, not resume**. A reclaimed run starts its workflow from the top. That
+  is safe for the workflows here because their writes are approval-gated and an approval is
+  single-use, but a future workflow with an un-gated write before its approval point would repeat
+  that write. Step-level checkpointing is the fix and is not done.
 
 ## Measured locally (llama3.2 on CPU, no GPU)
 - Cold model load before first token: ~200s. The Development profile sets

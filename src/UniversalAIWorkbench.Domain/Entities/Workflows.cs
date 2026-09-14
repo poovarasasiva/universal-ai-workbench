@@ -17,6 +17,16 @@ public sealed class WorkflowExecution : TenantEntity
 
     public required string RequestedBy { get; set; }
 
+    /// <summary>
+    /// The requester's roles, comma-separated.
+    ///
+    /// Roles rather than permissions, deliberately. A run that resumes after a restart is
+    /// authorised by what the role grants now, not by what it granted when the run was accepted -
+    /// so revoking a permission takes effect on work still in flight rather than only on work not
+    /// yet started.
+    /// </summary>
+    public string? RequestedByRoles { get; set; }
+
     public WorkflowStatus Status { get; set; } = WorkflowStatus.Pending;
 
     /// <summary>The original request. Retained so a resumed run does not have to be re-elicited.</summary>
@@ -60,6 +70,42 @@ public sealed class WorkflowExecution : TenantEntity
     public long? InputTokens { get; set; }
 
     public long? OutputTokens { get; set; }
+
+    // ---- Durable queueing ----------------------------------------------------------------
+    //
+    // The row is the queue. There was an in-memory channel, and everything in it was lost on
+    // process exit: a deploy turned in-flight runs into Abandoned rows up to timeout + 5 minutes
+    // later, and a run that had been accepted but not started simply never happened.
+    //
+    // Claiming is what makes that safe across more than one instance. A worker takes a row by
+    // writing its own id and a lease expiry, and only a worker holding the lease runs it.
+
+    /// <summary>
+    /// The instance currently running this, or null when unclaimed. Not a lock: a lease.
+    /// A lock held by a process that died is held forever.
+    /// </summary>
+    public string? ClaimedBy { get; set; }
+
+    /// <summary>
+    /// When the claim lapses. Renewed by a heartbeat while the run is alive, so a run that is
+    /// genuinely working keeps its claim and a run whose process died loses it within one lease.
+    /// </summary>
+    public DateTimeOffset? LeaseExpiresAt { get; set; }
+
+    /// <summary>
+    /// Last sign of life from the worker.
+    ///
+    /// This is what makes an abandoned run's stop time knowable. Before it, CompletedAt recorded
+    /// when the abandonment was noticed and nobody could say when the work actually stopped - the
+    /// duration was suppressed rather than estimated because there was nothing honest to show.
+    /// </summary>
+    public DateTimeOffset? LastHeartbeatAt { get; set; }
+
+    /// <summary>
+    /// How many times this run has been started. Bounded, so a run that crashes the process that
+    /// picks it up cannot be retried forever by every instance in turn.
+    /// </summary>
+    public int Attempts { get; set; }
 
     public List<WorkflowStep> Steps { get; set; } = [];
 

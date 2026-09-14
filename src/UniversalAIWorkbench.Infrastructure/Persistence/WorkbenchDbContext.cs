@@ -48,6 +48,7 @@ public sealed class WorkbenchDbContext : DbContext
         ConfigureCapabilityPolicies(builder);
         ConfigureConversations(builder);
         ConfigureTraces(builder);
+        ConfigureWorkflowQueueing(builder);
 
         base.OnModelCreating(builder);
     }
@@ -337,6 +338,20 @@ public sealed class WorkbenchDbContext : DbContext
             // filter has no way to know who is asking.
             entity.HasQueryFilter(message => _tenantProvider.TenantId == null
                 || message.Conversation!.TenantId == _tenantProvider.TenantId);
+        });
+    }
+
+    private static void ConfigureWorkflowQueueing(ModelBuilder builder)
+    {
+        builder.Entity<WorkflowExecution>(entity =>
+        {
+            entity.Property(run => run.ClaimedBy).HasMaxLength(200);
+            entity.Property(run => run.RequestedByRoles).HasMaxLength(512);
+
+            // The claim query's index. It filters on status and lease expiry and orders by age, and
+            // without it every poll by every worker is a sequential scan of the whole history of
+            // runs - which grows for ever while the runnable set stays tiny.
+            entity.HasIndex(run => new { run.Status, run.LeaseExpiresAt, run.CreatedAt });
         });
     }
 

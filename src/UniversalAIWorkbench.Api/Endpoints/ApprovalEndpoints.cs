@@ -174,9 +174,14 @@ public static class ApprovalEndpoints
         var originalCaller = caller with { UserId = execution.RequestedBy };
 
         execution.Status = WorkflowStatus.Pending;
+
+        // Released back to the queue as well as re-queued: a suspended run still carries the claim
+        // of whichever worker parked it, and a row nobody can claim is a row nobody will run.
+        execution.ClaimedBy = null;
+        execution.LeaseExpiresAt = null;
         await db.SaveChangesAsync(cancellationToken);
 
-        runner.Enqueue(execution.WorkflowName, execution.Input, originalCaller, execution.Id);
+        runner.Notify();
 
         return TypedResults.Accepted($"/api/workflows/{workflowId}", new
         {

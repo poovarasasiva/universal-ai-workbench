@@ -168,6 +168,7 @@ public static class InfrastructureServiceCollectionExtensions
         // choosing once at startup: tracing is an IOptionsMonitor setting, and a registration
         // fixed at boot would ignore a change to it.
         services.AddScoped<IExecutionTraceSink, ExecutionTraceSink>();
+        services.AddScoped<IWorkflowQueue, WorkflowQueue>();
 
         // Scoped alongside its store: it holds no state of its own, but the store it wraps owns a
         // DbContext factory and belongs to the request.

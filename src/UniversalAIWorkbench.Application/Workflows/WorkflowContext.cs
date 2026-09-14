@@ -108,7 +108,8 @@ public interface IWorkflowStateStore
         string correlationId,
         string requestedBy,
         string input,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        IEnumerable<string>? requestedByRoles = null);
 
     Task MarkRunningAsync(Guid executionId, CancellationToken cancellationToken);
 

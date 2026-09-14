@@ -118,9 +118,12 @@ public static class WorkflowEndpoints
             caller.CorrelationId,
             caller.UserId,
             request.Input,
-            cancellationToken);
+            cancellationToken,
+            caller.Roles);
 
-        runner.Enqueue(workflowName, request.Input, caller, executionId);
+        // The run is already durable - it is a row. This only wakes a worker so it starts now
+        // rather than at the next poll.
+        runner.Notify();
 
         return TypedResults.Accepted($"/api/workflows/{executionId}", new
         {

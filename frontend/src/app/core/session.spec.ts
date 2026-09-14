@@ -27,7 +27,8 @@ describe('Session', () => {
     userId: 'alice',
     roles: ['Admin'],
     permissions: ['admin.manage', 'order.read'],
-    expiresAt: '2099-01-01T00:00:00Z',
+    tokenType: 'Bearer',
+    expiresInSeconds: 3600,
   };
 
   let http: HttpTestingController;
@@ -85,6 +86,68 @@ describe('Session', () => {
     );
 
     expect(restored.isSignedIn()).toBe(true);
+  });
+
+  describe('expiry', () => {
+    it('records when the session actually ends, not how long it was given', async () => {
+      // expiresInSeconds is measured from the instant of issue. Storing it verbatim means a token
+      // read back an hour later still claims a full hour remaining.
+      const before = Date.now();
+      await signIn();
+
+      const expiresAt = session.expiresAt();
+
+      expect(expiresAt).not.toBeNull();
+      expect(expiresAt!).toBeGreaterThanOrEqual(before + 3_600_000);
+    });
+
+    it('refuses to restore an expired token', async () => {
+      // The defect this fixes: the shell rendered for someone whose session had already ended,
+      // and they found out when an action they took came back 401.
+      await signIn();
+
+      const stored = JSON.parse(sessionStorage.getItem('workbench.token')!);
+      stored.expiresAt = Date.now() - 1000;
+      sessionStorage.setItem('workbench.token', JSON.stringify(stored));
+
+      const restored = TestBed.runInInjectionContext(
+        () => new Session(TestBed.inject(HttpTestingController) as never),
+      );
+
+      expect(restored.isSignedIn()).toBe(false);
+      expect(sessionStorage.getItem('workbench.token')).toBeNull();
+    });
+
+    it('signs out by itself when the token dies while the tab is open', async () => {
+      vi.useFakeTimers();
+
+      try {
+        const pending = session.signIn('acme', 'alice', ['Admin']);
+        http
+          .expectOne((request) => request.url.includes('/api/dev/token'))
+          .flush({ ...TOKEN, expiresInSeconds: 60 });
+        await pending;
+
+        expect(session.isSignedIn()).toBe(true);
+
+        vi.advanceTimersByTime(60_001);
+
+        expect(session.isSignedIn()).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('discards a token stored without an expiry', async () => {
+      // An older stored shape, or a hand-edited one. Treated as unusable rather than trusted.
+      sessionStorage.setItem('workbench.token', JSON.stringify({ token: TOKEN }));
+
+      const restored = TestBed.runInInjectionContext(
+        () => new Session(TestBed.inject(HttpTestingController) as never),
+      );
+
+      expect(restored.isSignedIn()).toBe(false);
+    });
   });
 
   describe('signing out', () => {

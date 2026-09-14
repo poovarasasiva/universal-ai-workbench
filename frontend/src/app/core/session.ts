@@ -22,11 +22,21 @@ import { API_BASE } from './api-base';
  * changes. The page stayed on screen and sign-out looked broken. Centralising it means a caller
  * cannot half-sign-out, which is exactly the mistake that produced the bug.
  */
+const STORAGE_KEY = 'workbench.token';
+
+/** setTimeout stores its delay in a signed 32-bit int; longer delays fire immediately. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
 @Injectable({ providedIn: 'root' })
 export class Session {
   private readonly token = signal<DevToken | null>(null);
+  private readonly expiresAtState = signal<number | null>(null);
+  private expiryTimer?: ReturnType<typeof setTimeout>;
 
   readonly current = this.token.asReadonly();
+
+  /** When this session stops being valid, as epoch milliseconds. Null when signed out. */
+  readonly expiresAt = this.expiresAtState.asReadonly();
   readonly isSignedIn = computed(() => this.token() !== null);
   readonly permissions = computed(() => this.token()?.permissions ?? []);
 
@@ -46,11 +56,7 @@ export class Session {
       this.http.post<DevToken>(`${API_BASE}/api/dev/token`, { tenantId, userId, roles }),
     );
 
-    this.token.set(token);
-
-    // Session storage rather than local: a token in this UI is a development convenience, and it
-    // should not outlive the tab that created it.
-    sessionStorage.setItem('workbench.token', JSON.stringify(token));
+    this.adopt(token, Date.now() + token.expiresInSeconds * 1000);
   }
 
   /**
@@ -64,8 +70,7 @@ export class Session {
    * navigation is in progress to intercept.
    */
   signOut(): void {
-    this.token.set(null);
-    sessionStorage.removeItem('workbench.token');
+    this.discard();
 
     void this.router.navigateByUrl('/sign-in');
   }
@@ -74,17 +79,104 @@ export class Session {
     return this.token()?.accessToken ?? null;
   }
 
+  /**
+   * Takes a token and the moment it stops being valid.
+   *
+   * The absolute time is stored, not the lifetime the API returned. expiresInSeconds is measured
+   * from the instant of issue, so a stored token carries the same "3600" forever - after a refresh
+   * an hour later it still claims a full hour left. That is how an expired session used to survive
+   * a reload: the shell rendered, the user started working, and the first request came back 401.
+   */
+  private adopt(token: DevToken, expiresAt: number): void {
+    this.token.set(token);
+    this.expiresAtState.set(expiresAt);
+
+    try {
+      // Session storage rather than local: a token here is a development convenience and should
+      // not outlive the tab that created it. It also means a second tab starts signed out, which
+      // is the honest behaviour for a per-tab session.
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ token, expiresAt }));
+    } catch {
+      // Storage unavailable. The session still works for this page; it simply will not survive a
+      // refresh, which is a far smaller problem than refusing to sign in.
+    }
+
+    this.scheduleExpiry(expiresAt);
+  }
+
+  private discard(): void {
+    this.clearExpiryTimer();
+    this.token.set(null);
+    this.expiresAtState.set(null);
+
+    try {
+      sessionStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Nothing to remove if storage is unavailable.
+    }
+  }
+
+  /**
+   * Ends the session the moment the token dies, rather than waiting for a request to discover it.
+   *
+   * Without this the application looks signed in until the next call fails, so the first thing a
+   * user learns about the expiry is that an action they just took did not happen. Signing out at
+   * the boundary is both more honest and less destructive.
+   */
+  private scheduleExpiry(expiresAt: number): void {
+    this.clearExpiryTimer();
+
+    const remaining = expiresAt - Date.now();
+
+    if (remaining <= 0) {
+      this.signOut();
+      return;
+    }
+
+    // setTimeout is clamped to a signed 32-bit delay; anything longer fires immediately, which
+    // would sign the user out at once. Token lifetimes here are an hour, but the guard costs a
+    // line and removes a very confusing failure if that is ever raised.
+    if (remaining > MAX_TIMEOUT_MS) {
+      return;
+    }
+
+    this.expiryTimer = setTimeout(() => this.signOut(), remaining);
+  }
+
+  private clearExpiryTimer(): void {
+    if (this.expiryTimer !== undefined) {
+      clearTimeout(this.expiryTimer);
+      this.expiryTimer = undefined;
+    }
+  }
+
   private restore(): void {
-    const stored = sessionStorage.getItem('workbench.token');
+    let stored: string | null = null;
+
+    try {
+      stored = sessionStorage.getItem(STORAGE_KEY);
+    } catch {
+      return;
+    }
+
     if (!stored) {
       return;
     }
 
     try {
-      this.token.set(JSON.parse(stored) as DevToken);
+      const session = JSON.parse(stored) as { token: DevToken; expiresAt: number };
+
+      // An expired token is not restored. Restoring it would render the whole application to
+      // someone whose session has already ended, and the server would refuse every request.
+      if (!session?.token || !session.expiresAt || Date.now() >= session.expiresAt) {
+        this.discard();
+        return;
+      }
+
+      this.adopt(session.token, session.expiresAt);
     } catch {
       // A corrupt entry is discarded rather than crashing startup. The cost is one sign-in.
-      sessionStorage.removeItem('workbench.token');
+      this.discard();
     }
   }
 }

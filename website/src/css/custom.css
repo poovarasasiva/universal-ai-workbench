@@ -1,0 +1,72 @@
+/*
+ * Documentation theme.
+ *
+ * Deliberately close to the application's own palette - the brand blue and the blue-tinted
+ * neutrals from the Atlassian ramp - so moving between the product and its documentation does not
+ * feel like moving between two products.
+ */
+
+:root {
+  --ifm-color-primary: #0052cc;
+  --ifm-color-primary-dark: #004ab8;
+  --ifm-color-primary-darker: #0046ae;
+  --ifm-color-primary-darkest: #003a8f;
+  --ifm-color-primary-light: #0a5ce0;
+  --ifm-color-primary-lighter: #1265e8;
+  --ifm-color-primary-lightest: #2e7bf6;
+
+  --ifm-font-color-base: #172b4d;
+  --ifm-heading-color: #172b4d;
+  --ifm-background-surface-color: #ffffff;
+  --ifm-code-font-size: 90%;
+  --ifm-code-border-radius: 3px;
+
+  --docusaurus-highlighted-code-line-bg: rgba(0, 82, 204, 0.1);
+}
+
+[data-theme='dark'] {
+  /* Lifted from the application's dark theme for the same reason it is lifted there: #0052CC on
+     near-black is unreadable rather than merely dark. */
+  --ifm-color-primary: #58a6ff;
+  --ifm-color-primary-dark: #3b95ff;
+  --ifm-color-primary-darker: #2d8dff;
+  --ifm-color-primary-darkest: #0071ff;
+  --ifm-color-primary-light: #75b7ff;
+  --ifm-color-primary-lighter: #83bfff;
+  --ifm-color-primary-lightest: #aed4ff;
+
+  --ifm-font-color-base: #e6edf3;
+  --ifm-heading-color: #e6edf3;
+  --ifm-background-color: #0d1117;
+  --ifm-background-surface-color: #161b22;
+
+  --docusaurus-highlighted-code-line-bg: rgba(88, 166, 255, 0.15);
+}
+
+.markdown h1 {
+  font-size: 2.1rem;
+  letter-spacing: -0.01em;
+}
+
+.markdown h2 {
+  margin-top: 2.2rem;
+  font-size: 1.4rem;
+  letter-spacing: -0.005em;
+}
+
+.markdown h3 {
+  font-size: 1.12rem;
+}
+
+/* Tables are used heavily here for "this versus that" comparisons, and the default is airy enough
+   that a five-row table needs scrolling. */
+.markdown table td,
+.markdown table th {
+  padding: 0.5rem 0.75rem;
+  font-size: 0.92rem;
+}
+
+/* The admonition used most in these pages is "why", and it should not shout. */
+.theme-admonition {
+  font-size: 0.95rem;
+}

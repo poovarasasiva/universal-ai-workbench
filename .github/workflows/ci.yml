@@ -307,11 +307,22 @@ jobs:
           dotnet tool install --global CycloneDX
           dotnet CycloneDX UniversalAIWorkbench.slnx --out ./sbom --json
 
+      # --legacy-peer-deps is doing something specific here and is not a shrug.
+      #
+      # @angular/build 22.1.8 declares peerOptional vitest ^4.0.8, and the test
+      # suite runs on vitest 5 - a deliberate, documented exception: 4.0.8 cannot
+      # start its forks runner on the development machine, and 4.1.11 crashes npm's
+      # own peer resolver. npm ci installs from the lockfile and is happy; npm sbom
+      # re-resolves and refuses. The flag makes the SBOM describe the tree that is
+      # actually installed rather than failing on a peer range nothing at runtime
+      # depends on.
+      #
+      # If Angular widens that range, delete the flag.
       - name: Frontend SBOM
         working-directory: frontend
         run: |
           npm ci --no-fund --no-audit
-          npm sbom --sbom-format cyclonedx > ../sbom/frontend-bom.json
+          npm sbom --sbom-format cyclonedx --legacy-peer-deps > ../sbom/frontend-bom.json
 
       - name: Summarise
         run: |

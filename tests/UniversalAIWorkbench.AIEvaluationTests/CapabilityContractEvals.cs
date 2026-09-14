@@ -84,13 +84,28 @@ public sealed class CapabilityContractEvals : IAsyncLifetime
     {
         Skip.IfNot(_available, "The workbench is not running.");
 
-        await SeedIncidentAtAsync(hoursAgo: 28);
+        // Seeded at midday yesterday, computed from the clock rather than fixed at "28 hours ago".
+        //
+        // The fixed version was flaky and CI caught it: withinDays counts back in whole calendar
+        // days from the start of today UTC, so 28 hours ago is yesterday only when it is already
+        // past 04:00 UTC. A run at 00:48 UTC put the incident two calendar days back, the search
+        // correctly excluded it, and the test failed on behaviour that was right.
+        //
+        // Midday has twelve hours of margin on either side, so no rounding or run time can push
+        // the seeded incident out of yesterday.
+        var yesterdayMidday = new DateTimeOffset(DateTime.UtcNow.Date, TimeSpan.Zero)
+            .AddDays(-1)
+            .AddHours(12);
+
+        var hoursAgo = (int)Math.Round((DateTimeOffset.UtcNow - yesterdayMidday).TotalHours);
+
+        await SeedIncidentAtAsync(hoursAgo);
 
         var result = await CallToolAsync("search_incidents", new { customerName = "Acme", withinDays = 1 });
 
         result.Should().Contain(
             "INC-2001",
-            because: "28 hours ago is yesterday by the calendar, which is what withinDays: 1 must mean");
+            because: "an incident from yesterday by the calendar is what withinDays: 1 must cover");
     }
 
     [SkippableFact]

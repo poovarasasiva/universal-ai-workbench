@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local Runbook</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --panel: #ffffff;
+    --ink: #16181d;
+    --muted: #5c6370;
+    --line: #e2e5ea;
+    --code-bg: #f2f3f6;
+    --ok: #1a7f4b;
+    --ok-bg: #e8f5ee;
+    --bad: #b3261e;
+    --bad-bg: #fce9e7;
+    --wait: #8a6100;
+    --wait-bg: #fdf3e0;
+    --accent: #2b5cd9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14161a; --panel: #1c1f25; --ink: #e8eaee; --muted: #9aa2af;
+      --line: #2c313a; --code-bg: #14171c;
+      --ok: #5fd08a; --ok-bg: #13301f; --bad: #f6837b; --bad-bg: #331917;
+      --wait: #e3b25f; --wait-bg: #322715; --accent: #7ea2ff;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #14161a; --panel: #1c1f25; --ink: #e8eaee; --muted: #9aa2af;
+    --line: #2c313a; --code-bg: #14171c;
+    --ok: #5fd08a; --ok-bg: #13301f; --bad: #f6837b; --bad-bg: #331917;
+    --wait: #e3b25f; --wait-bg: #322715; --accent: #7ea2ff;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg); color: var(--ink); margin: 0;
+    font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  .wrap { max-width: 940px; margin: 0 auto; padding-block: 32px 64px; padding-left: 20px; padding-right: 20px; }
+
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: baseline; justify-content: space-between; }
+  h1 { font-size: 25px; margin: 0; letter-spacing: -0.01em; }
+  h2 { font-size: 15px; margin: 40px 0 12px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+  .sub { color: var(--muted); margin: 6px 0 0; }
+
+  .bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  button {
+    font: inherit; font-size: 13px; color: var(--ink); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 7px; padding: 6px 12px; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .card .name { font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .card .detail { color: var(--muted); font-size: 13px; margin-top: 5px; word-break: break-word; }
+  .card a { color: var(--accent); font-size: 13px; }
+
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+  .up .dot { background: var(--ok); }
+  .down .dot { background: var(--bad); }
+  .warn .dot { background: var(--wait); }
+  .up { border-color: color-mix(in srgb, var(--ok) 35%, var(--line)); }
+  .down { border-color: color-mix(in srgb, var(--bad) 35%, var(--line)); }
+
+  .pill { font-size: 12px; padding: 2px 8px; border-radius: 20px; margin-left: auto; }
+  .up .pill { background: var(--ok-bg); color: var(--ok); }
+  .down .pill { background: var(--bad-bg); color: var(--bad); }
+  .warn .pill { background: var(--wait-bg); color: var(--wait); }
+
+  .cmd { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 12px; overflow: hidden; }
+  .cmd .head { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-bottom: 1px solid var(--line); }
+  .cmd .head strong { font-size: 14px; }
+  .cmd .head span { color: var(--muted); font-size: 13px; }
+  .cmd pre {
+    margin: 0; padding: 13px 14px; background: var(--code-bg); overflow-x: auto;
+    font: 13px/1.6 ui-monospace, "Cascadia Code", Consolas, monospace;
+  }
+  .copy { margin-left: auto; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  td code, p code, li code {
+    background: var(--code-bg); padding: 1px 5px; border-radius: 4px;
+    font: 12.5px ui-monospace, Consolas, monospace;
+  }
+  .scroll { overflow-x: auto; }
+
+  .note {
+    background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent);
+    border-radius: 0 8px 8px 0; padding: 12px 16px; margin: 16px 0; font-size: 14px;
+  }
+  .note.hidden { display: none; }
+  footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div>
+      <h1>AI Workbench — local runbook</h1>
+      <p class="sub">Start it, check it, stop it. Status below is live.</p>
+    </div>
+    <div class="bar">
+      <span id="checked" class="sub"></span>
+      <button id="refresh">Refresh</button>
+      <button id="theme">Theme</button>
+    </div>
+  </header>
+
+  <div id="fileNote" class="note hidden">
+    <strong>Opened from disk.</strong> The browser will not let a <code>file://</code> page read
+    responses from <code>localhost</code>, so each service below can only be reported as reachable
+    or not. Once the stack is up, open
+    <a href="http://localhost:4200/runbook.html">localhost:4200/runbook.html</a> for the detail,
+    including which dependency is failing.
+  </div>
+
+  <h2>Status</h2>
+  <div class="grid" id="status"></div>
+
+  <h2>Run everything</h2>
+
+  <div class="cmd">
+    <div class="head">
+      <strong>Start</strong>
+      <span>containers, API, frontend — one command</span>
+      <button class="copy" data-copy="./scripts/start.ps1 -SkipModelPull">Copy</button>
+    </div>
+    <pre>./scripts/start.ps1 -SkipModelPull</pre>
+  </div>
+
+  <div class="cmd">
+    <div class="head">
+      <strong>First run ever</strong>
+      <span>also downloads the models — several GB, once</span>
+      <button class="copy" data-copy="./scripts/start.ps1">Copy</button>
+    </div>
+    <pre>./scripts/start.ps1</pre>
+  </div>
+
+  <div class="cmd">
+    <div class="head">
+      <strong>Verify</strong>
+      <span>build, backend tests, frontend tests, mutation check</span>
+      <button class="copy" data-copy="./scripts/verify.ps1">Copy</button>
+    </div>
+    <pre>./scripts/verify.ps1          # everything
+./scripts/verify.ps1 -Quick   # without the slow mutation check</pre>
+  </div>
+
+  <div class="cmd">
+    <div class="head">
+      <strong>Walk through the features</strong>
+      <span>token, tool calling, tenant isolation, RBAC</span>
+      <button class="copy" data-copy="./scripts/demo.ps1 -Demo All">Copy</button>
+    </div>
+    <pre>./scripts/demo.ps1 -Demo All</pre>
+  </div>
+
+  <div class="cmd">
+    <div class="head">
+      <strong>Stop</strong>
+      <span>data is kept unless you ask otherwise</span>
+      <button class="copy" data-copy="./scripts/stop.ps1">Copy</button>
+    </div>
+    <pre>./scripts/stop.ps1          # stop, keep the data
+./scripts/stop.ps1 -Clean   # stop and discard orders, documents, run history</pre>
+  </div>
+
+  <h2>Narrower commands</h2>
+  <div class="scroll">
+    <table>
+      <tr><th>When</th><th>Command</th></tr>
+      <tr><td>Changed backend code</td><td><code>./scripts/restart-api.ps1</code></td></tr>
+      <tr><td>Changed frontend code</td><td>nothing — <code>ng serve</code> rebuilds on save</td></tr>
+      <tr><td>Backend work only, no UI</td><td><code>./scripts/start.ps1 -ApiOnly</code></td></tr>
+      <tr><td>Backend tests alone</td><td><code>dotnet test</code></td></tr>
+      <tr><td>Frontend tests alone</td><td><code>npm --prefix frontend test</code></td></tr>
+      <tr><td>Documentation site</td><td><code>npm run docs</code> → <code>localhost:3000</code></td></tr>
+      <tr><td>Container logs</td><td><code>docker compose logs -f ollama</code></td></tr>
+      <tr><td>API log</td><td><code>Get-Content $env:TEMP\workbench\api.log -Tail 50 -Wait</code></td></tr>
+    </table>
+  </div>
+
+  <h2>Signing in</h2>
+  <p class="sub" style="margin-bottom:12px">
+    Any tenant and user name is accepted locally; the role is what changes what you can do.
+    Use <code>acme</code> / <code>alice</code> unless a test says otherwise.
+  </p>
+  <div class="scroll">
+    <table>
+      <tr><th>Role</th><th>Adds</th><th>Use it to see</th></tr>
+      <tr><td>Viewer</td><td><code>customer.read</code>, <code>order.read</code></td><td>Refusals that explain themselves</td></tr>
+      <tr><td>User</td><td>+ chat, knowledge, workflows</td><td>The ordinary path</td></tr>
+      <tr><td>Support</td><td>+ incidents, document upload</td><td>Indexing</td></tr>
+      <tr><td>Analyst</td><td>+ <code>highrisk.request</code></td><td>May <em>ask</em> for a cancellation</td></tr>
+      <tr><td>Admin</td><td>+ <code>highrisk.execute</code>, <code>admin.manage</code></td><td>May <em>approve</em> one</td></tr>
+    </table>
+  </div>
+
+  <h2>When something looks wrong</h2>
+  <div class="scroll">
+    <table>
+      <tr><th>Symptom</th><th>What it usually is</th></tr>
+      <tr>
+        <td>Readiness is red, liveness green</td>
+        <td>A dependency, not the API. The card above names which one. Ollama takes a while to load a model after a cold start; that is correct, not a fault.</td>
+      </tr>
+      <tr>
+        <td>Build fails with MSB3021</td>
+        <td>The running API holds a lock on its own assemblies. <code>./scripts/restart-api.ps1</code> stops it first.</td>
+      </tr>
+      <tr>
+        <td>A page is blank or a chunk fails to load</td>
+        <td>Usually a stale dev-server build after a failed rebuild — the previous bundle keeps serving. Check the frontend log before believing the page.</td>
+      </tr>
+      <tr>
+        <td>Anything intermittent</td>
+        <td>Check free memory first. Unresponsive pages, vanishing containers and failed test workers in this project have all traced back to a full machine rather than a defect.</td>
+      </tr>
+      <tr>
+        <td>Docker will not start anything</td>
+        <td>Docker Desktop is not running. Every command here fails at the first step without it.</td>
+      </tr>
+    </table>
+  </div>
+
+  <footer>
+    Served from the dev server at <code>/runbook.html</code>; the file lives at
+    <code>frontend/public/runbook.html</code>. The
+    <a href="http://localhost:5080/scalar/v1">API reference</a> and the
+    <a href="http://localhost:3000">documentation site</a> are the two places to go deeper.
+  </footer>
+</div>
+
+<script>
+const API = 'http://localhost:5080';
+const fromDisk = location.protocol === 'file:';
+// Served from the dev server, the proxy makes these same-origin, so the bodies are readable.
+// From disk they are cross-origin and only reachability can be established.
+const base = fromDisk ? API : '';
+
+const SERVICES = [
+  { id: 'ui',    name: 'Frontend',   url: fromDisk ? 'http://localhost:4200/' : '/',
+    link: 'http://localhost:4200', hint: 'Angular dev server' },
+  { id: 'live',  name: 'API',        url: base + '/health/live',
+    link: API + '/scalar/v1', hint: 'The process itself' },
+  { id: 'ready', name: 'Readiness',  url: base + '/health/ready',
+    link: API + '/health/ready', hint: 'PostgreSQL, Qdrant, Ollama' },
+  { id: 'docs',  name: 'Docs site',  url: 'http://localhost:3000/',
+    link: 'http://localhost:3000', hint: 'Optional — npm run docs' },
+];
+
+const el = id => document.getElementById(id);
+
+function sameOrigin(url) {
+  try { return new URL(url, location.href).origin === location.origin; } catch { return false; }
+}
+
+function card(service, state, detail) {
+  return `<div class="card ${state.cls}">
+    <div class="name"><span class="dot"></span>${service.name}<span class="pill">${state.label}</span></div>
+    <div class="detail">${detail}</div>
+    <a href="${service.link}" target="_blank" rel="noopener">${service.link.replace('http://', '')}</a>
+  </div>`;
+}
+
+const UP   = { cls: 'up',   label: 'running' };
+const DOWN = { cls: 'down', label: 'not running' };
+const WARN = { cls: 'warn', label: 'degraded' };
+
+// Readiness gets its own wording. A failing dependency does not mean the API is not running -
+// it is running and refusing traffic, which is the behaviour readiness exists to produce.
+const READY     = { cls: 'up',   label: 'ready' };
+const NOT_READY = { cls: 'down', label: 'dependency down' };
+
+async function probe(service) {
+  // A readable response gives real detail; an opaque one only proves something answered.
+  try {
+    const response = await fetch(service.url, { cache: 'no-store' });
+    if (service.id === 'ready') return readiness(response);
+    return response.ok
+      ? card(service, UP, service.hint)
+      : card(service, DOWN, `Responded ${response.status}`);
+  } catch {
+    // A same-origin request that throws means nothing answered. Cross-origin it is ambiguous:
+    // the browser blocks reading the response whether or not the service is up, so fall through
+    // to a no-cors probe, which resolves only if something actually answered.
+    if (sameOrigin(service.url)) return card(service, DOWN, service.hint);
+  }
+
+  try {
+    await fetch(service.url, { mode: 'no-cors', cache: 'no-store' });
+    return card(service, UP, fromDisk
+      ? 'Reachable — open from localhost:4200 for detail'
+      : service.hint);
+  } catch {
+    return card(service, DOWN, service.hint);
+  }
+}
+
+async function readiness(response) {
+  const service = SERVICES.find(s => s.id === 'ready');
+  let report = null;
+  try { report = await response.json(); } catch { /* older build, plain text body */ }
+
+  if (!report) {
+    return card(service, response.ok ? READY : NOT_READY,
+      response.ok ? service.hint : 'A dependency is failing');
+  }
+
+  const names = report.checks.map(check =>
+    check.status === 'Healthy'
+      ? check.name
+      : `<strong>${check.name} — ${check.status.toLowerCase()}</strong>`).join(', ');
+
+  const failing = report.checks.filter(c => c.status !== 'Healthy');
+  const why = failing.length && failing[0].description ? `<br>${failing[0].description}` : '';
+
+  return card(service, response.ok ? READY : (failing.length ? NOT_READY : WARN), names + why);
+}
+
+async function refresh() {
+  el('refresh').disabled = true;
+  el('status').innerHTML = await Promise.all(SERVICES.map(probe)).then(cards => cards.join(''));
+  el('checked').textContent = 'checked ' + new Date().toLocaleTimeString();
+  el('refresh').disabled = false;
+}
+
+el('refresh').addEventListener('click', refresh);
+el('fileNote').classList.toggle('hidden', !fromDisk);
+
+el('theme').addEventListener('click', () => {
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  const current = document.documentElement.dataset.theme || (dark ? 'dark' : 'light');
+  document.documentElement.dataset.theme = current === 'dark' ? 'light' : 'dark';
+});
+
+document.addEventListener('click', async event => {
+  const button = event.target.closest('.copy');
+  if (!button) return;
+  try {
+    await navigator.clipboard.writeText(button.dataset.copy);
+    button.textContent = 'Copied';
+    setTimeout(() => (button.textContent = 'Copy'), 1200);
+  } catch {
+    button.textContent = 'Copy failed';
+    setTimeout(() => (button.textContent = 'Copy'), 1200);
+  }
+});
+
+refresh();
+setInterval(refresh, 15000);
+</script>
+</body>
+</html>

@@ -159,10 +159,8 @@ docker info --format '{{.MemTotal}} {{.NCPU}}'
 ```
 
 ```powershell
-# Windows
-Copy-Item .env.example .env
-./scripts/dev-up.ps1
-dotnet run --project src/UniversalAIWorkbench.Api
+# Windows - containers, API and frontend, in one command
+./scripts/start.ps1
 ```
 
 ```bash
@@ -172,17 +170,32 @@ cp .env.example .env
 dotnet run --project src/UniversalAIWorkbench.Api
 ```
 
-First run pulls several GB of model weights via the `ollama-pull` compose service.
+First run pulls several GB of model weights via the `ollama-pull` compose service; after that use
+`./scripts/start.ps1 -SkipModelPull`. Nothing is reported as started until it answers a request,
+because a process that has launched and a service that is usable are different things.
 
 Then:
 
 | URL | What |
 |---|---|
+| `http://localhost:4200` | The application |
+| `http://localhost:4200/runbook.html` | **Local runbook — live status of every service, and every command on one page** |
 | `http://localhost:5080/health/live` | Liveness — process only, touches no dependency |
-| `http://localhost:5080/health/ready` | Readiness — critical dependencies only |
+| `http://localhost:5080/health/ready` | Readiness — names each dependency and which one is failing |
 | `http://localhost:5080/scalar/v1` | Interactive API reference (Development only) |
 
 `/health/ready` returning 503 while Ollama is still starting is correct behaviour, not a bug.
+
+| Command | What it does |
+|---|---|
+| `./scripts/start.ps1` | Everything: containers, API, frontend |
+| `./scripts/stop.ps1` | Stops it all; `-Clean` also discards the data |
+| `./scripts/verify.ps1` | Every check CI runs: build, both test suites, mutation check |
+| `./scripts/restart-api.ps1` | Rebuild and restart just the API after a backend change |
+
+`verify.ps1` runs every stage even when an earlier one fails, and summarises all of them at the
+end. Stopping at the first failure hides how much else is broken, which turns one fix into several
+round trips.
 
 ### Your first request
 

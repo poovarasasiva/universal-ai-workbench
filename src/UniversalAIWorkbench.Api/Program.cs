@@ -321,7 +321,11 @@ app.MapHealthChecks("/health/live", new()
 
 app.MapHealthChecks("/health/ready", new()
 {
-    Predicate = check => check.Tags.Contains("ready")
+    Predicate = check => check.Tags.Contains("ready"),
+
+    // Names the failing dependency in the body. The status code is unchanged, so the container
+    // healthcheck and CI, which read only the code, are unaffected.
+    ResponseWriter = HealthReportWriter.WriteAsync
 }).AllowAnonymous();
 
 // The local token issuer is mapped only in Development, so it is unreachable elsewhere by
@@ -347,7 +351,10 @@ if (app.Configuration.GetValue<bool>($"{FeatureOptions.SectionName}:Mcp"))
     app.MapMcp("/mcp").RequireRateLimiting(RateLimiting.Mcp);
 }
 
-app.MapHealthChecks("/health").AllowAnonymous();
+app.MapHealthChecks("/health", new()
+{
+    ResponseWriter = HealthReportWriter.WriteAsync
+}).AllowAnonymous();
 
 app.Run();
 

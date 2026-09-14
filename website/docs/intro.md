@@ -8,9 +8,19 @@ slug: /
 # 🏠 AI Workbench — Agentic AI Platform
 
 <div class="in-one-line">
-An AI assistant that can <strong>actually do things</strong> — look up an order, search your
-documents, run a multi-step investigation — where <strong>every action it takes is one a person
-was already allowed to take</strong>.
+<strong>One platform connecting users, models, agents, tools, knowledge and workflows</strong> —
+where every action the AI takes is one a person was already allowed to take.
+</div>
+
+## What you can do with it
+
+<div class="cards">
+<div class="card-tile"><div class="tile-title">💬 Chat with tools</div><p>Ask questions in plain language and let AI perform real actions against your business data.</p></div>
+<div class="card-tile"><div class="tile-title">📚 AI knowledge</div><p>Ask questions and generate insights from your documents, with citations you can check.</p></div>
+<div class="card-tile"><div class="tile-title">🔄 Multi-step workflows</div><p>Execute complex tasks across multiple steps, agents and systems.</p></div>
+<div class="card-tile"><div class="tile-title">👤 Human approval</div><p>Pause sensitive actions for human review before anything changes.</p></div>
+<div class="card-tile"><div class="tile-title">🔑 Real authorization</div><p>13 permissions across 5 roles, enforced in the backend — never by the UI alone.</p></div>
+<div class="card-tile"><div class="tile-title">🔌 MCP</div><p>Connect external AI clients to the same capabilities, under the same rules.</p></div>
 </div>
 
 ## The idea in one sentence
@@ -19,70 +29,86 @@ was already allowed to take</strong>.
 > The **application** decides *whether* it is allowed.
 > **Deterministic code** decides *how* it happens.
 
-The model never touches a database, a file, a credential, or the network directly. It asks for a
-named capability; code that a human wrote decides the rest.
+The model never touches a database, a file, a credential or the network. It asks for a named
+capability; code that a human wrote decides the rest.
 
 ## The four layers
 
-```mermaid
-flowchart TD
-    F["🖥️ Frontend<br/><small>Angular 22 — chat, knowledge, workflows</small>"]
-    B["⚙️ Backend<br/><small>.NET 10 — APIs, authorization, business logic</small>"]
-    A["✨ AI Layer<br/><small>Models, agents, tools, RAG, workflows</small>"]
-    I["☁️ Infrastructure<br/><small>PostgreSQL, Qdrant, Redis, Ollama</small>"]
-    F --> B --> A --> I
-```
+<div class="layers">
+<div class="layer">
+  <div class="layer-name">🖥️ Experience</div>
+  <div class="layer-bits">Angular 22 · Chat · Knowledge · Workflows · Admin</div>
+</div>
+<div class="layer-arrow">↓</div>
+<div class="layer">
+  <div class="layer-name">⚙️ Platform</div>
+  <div class="layer-bits">APIs · Identity · Permissions · Tenancy · Audit</div>
+</div>
+<div class="layer-arrow">↓</div>
+<div class="layer">
+  <div class="layer-name">✨ AI &amp; Agents</div>
+  <div class="layer-bits">Models · Agents · Tools · RAG · Workflows · Guardrails</div>
+</div>
+<div class="layer-arrow">↓</div>
+<div class="layer">
+  <div class="layer-name">☁️ Infrastructure</div>
+  <div class="layer-bits">PostgreSQL · Qdrant · Redis · Ollama · Docker</div>
+</div>
+</div>
 
 | Layer | Purpose |
 |---|---|
-| 🖥️ **Frontend** | Where a person asks, sees the answer, and approves what needs approving |
-| ⚙️ **Backend** | APIs, identity, permissions, tenant isolation, audit |
-| ✨ **AI Layer** | Model calls, tool calling, retrieval, agents, multi-step workflows |
-| ☁️ **Infrastructure** | Data, vectors, cache, and the model runtime — all local and free by default |
-
-## What it can do
-
-<div class="cards">
-<div class="card-tile"><div class="tile-title">💬 Chat with tools</div><p>Ask in plain language; the model calls real capabilities against real data.</p></div>
-<div class="card-tile"><div class="tile-title">📚 Ask your documents</div><p>Retrieval with citations that name the document <em>and its version</em>.</p></div>
-<div class="card-tile"><div class="tile-title">🔄 Multi-step workflows</div><p>Runs that take minutes, survive a restart, and report why they stopped.</p></div>
-<div class="card-tile"><div class="tile-title">✅ Human approval</div><p>Dangerous actions pause and wait for a person. Nothing changes until they decide.</p></div>
-<div class="card-tile"><div class="tile-title">🔐 Real authorization</div><p>13 permissions, 5 roles, enforced in the backend — never by the UI alone.</p></div>
-<div class="card-tile"><div class="tile-title">🧩 MCP</div><p>The same capabilities, same rules, exposed to external AI clients.</p></div>
-</div>
+| 🖥️ **Experience** | Where a person asks, sees the answer, and approves what needs approving |
+| ⚙️ **Platform** | Who you are, what you may do, whose data you may touch, and what happened |
+| ✨ **AI & Agents** | Model calls, tool calling, retrieval, agents, multi-step runs |
+| ☁️ **Infrastructure** | Data, vectors, cache and the model runtime — local and free by default |
 
 ## Why it exists
 
 Most AI demos fall down at the same place: the moment the assistant can *change* something, you
-need an answer to "who allowed that?". This platform is an answer to that question.
+need an answer to **"who allowed that?"**
 
-| Concern | How it is handled |
-|---|---|
-| The model invents an action | It can only name capabilities from a fixed list |
-| The model is tricked into a dangerous one | High-risk actions pause for a human regardless of who asked |
-| A user sees another company's data | Tenant filter in the database, from a token claim |
-| Nobody can explain what happened | Every call, allowed or refused, is in an append-only audit trail |
-| It costs money to run | Runs locally and free on Ollama; cloud is a config change |
+| Concern | How AI Workbench handles it | Example |
+|---|---|---|
+| **Model choice** | Provider and model are configuration | Switch from a local model to Azure OpenAI without touching business logic |
+| **AI safety** | Guardrails, permissions and risk levels | An injected instruction cannot grant the model a permission |
+| **Complex tasks** | Agents and workflows | Investigate an incident across several systems and summarise it |
+| **Sensitive actions** | Human approval | A cancellation waits for a named person to agree |
+| **Data separation** | Tenant filter applied in the database | One company's assistant never sees another's records |
+| **Explainability** | Append-only audit of every call | "Why did it do that?" answered from one correlation id |
+| **Cost** | Runs locally and free | No API key needed to run the whole platform |
 
-## Start here
+## Choose your path
 
 <div class="cards">
-<div class="card-tile"><div class="tile-title">🚀 <a href="/getting-started">Run it locally</a></div><p>One command. Under ten minutes, most of it downloading models.</p></div>
-<div class="card-tile"><div class="tile-title">🏗️ <a href="/architecture">Architecture</a></div><p>30 seconds for the shape, then a deep dive if you want it.</p></div>
-<div class="card-tile"><div class="tile-title">✨ <a href="/ai-platform">The AI platform</a></div><p>Every AI capability in the system, and what each one actually does.</p></div>
-<div class="card-tile"><div class="tile-title">🔌 <a href="/api-reference">API reference</a></div><p>Endpoints, shapes, and the four status codes no handler declares.</p></div>
+<div class="card-tile"><div class="tile-title">🚀 <a href="/getting-started">Run it locally</a></div><p><b>Everyone.</b> One command. Under ten minutes, mostly downloading models.</p></div>
+<div class="card-tile"><div class="tile-title">🏗️ <a href="/architecture">Architecture</a></div><p><b>Architects.</b> The shape in 30 seconds, then the trade-offs behind it.</p></div>
+<div class="card-tile"><div class="tile-title">✨ <a href="/ai-platform">AI platform</a></div><p><b>AI engineers.</b> Every AI capability, and what each one actually does here.</p></div>
+<div class="card-tile"><div class="tile-title">🔑 <a href="/authorization">Authorization</a></div><p><b>Security reviewers.</b> The three gates every action passes.</p></div>
+<div class="card-tile"><div class="tile-title">🔌 <a href="/api-reference">API reference</a></div><p><b>Integrators.</b> Endpoints, shapes, and the codes no handler declares.</p></div>
+<div class="card-tile"><div class="tile-title">🧪 <a href="/testing">Testing</a></div><p><b>New team members.</b> What is verified, and how it is proven.</p></div>
 </div>
 
-:::tip Reading this in an hour
+:::tip The one-hour path
 [Architecture](/architecture) → [AI platform](/ai-platform) → [Authorization](/authorization) →
-[Approvals](/approvals). That is the spine of the system; everything else is detail hanging off it.
+[Approvals](/approvals). That is the spine of the system; everything else hangs off it.
 :::
 
 ## Built with
 
-**.NET 10** · **Angular 22** (zoneless, signals) · **Microsoft.Extensions.AI** · **Agent
-Framework** · **Model Context Protocol** · **PostgreSQL** · **Qdrant** · **Redis** · **Ollama** ·
-**Docker**
+<div class="tech-row">
+<span class="tech">🅰️ Angular 22</span>
+<span class="tech">🟣 .NET 10</span>
+<span class="tech">✨ Microsoft.Extensions.AI</span>
+<span class="tech">🤖 Agent Framework</span>
+<span class="tech">🧩 MCP</span>
+<span class="tech">🐘 PostgreSQL</span>
+<span class="tech">🧮 Qdrant</span>
+<span class="tech">⚡ Redis</span>
+<span class="tech">🦙 Ollama</span>
+<span class="tech">🐳 Docker</span>
+<span class="tech">🐙 GitHub Actions</span>
+</div>
 
 :::note Status
 This is a working system, not a proposal. Where something is unfinished or a measurement is

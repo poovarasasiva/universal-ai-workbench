@@ -155,3 +155,100 @@
 .markdown details > summary {
   font-weight: 600;
 }
+
+/* --- "Read this if you only have 2 minutes" ------------------------------------------------- */
+.takeaways {
+  border: 1px solid var(--ifm-color-primary);
+  border-radius: 10px;
+  padding: 1rem 1.2rem 0.6rem;
+  margin: 1.5rem 0;
+  background: color-mix(in srgb, var(--ifm-color-primary) 6%, var(--ifm-background-surface-color));
+}
+
+.takeaways .takeaways-title {
+  font-weight: 700;
+  font-size: 0.82rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ifm-color-primary);
+  margin-bottom: 0.5rem;
+}
+
+.takeaways ol { margin: 0; padding-left: 1.15rem; }
+.takeaways li { margin-bottom: 0.4rem; font-size: 0.95rem; }
+
+/* --- Technology badges ---------------------------------------------------------------------- */
+.tech-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1rem 0 1.5rem;
+}
+
+.tech {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: 7px;
+  padding: 0.3rem 0.65rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  background: var(--ifm-background-surface-color);
+  white-space: nowrap;
+}
+
+.tech img, .tech svg { width: 16px; height: 16px; }
+
+/* --- Architecture layer stack --------------------------------------------------------------- */
+.layers { margin: 1.25rem 0; }
+
+.layer {
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-left: 4px solid var(--ifm-color-primary);
+  border-radius: 8px;
+  padding: 0.7rem 1rem;
+  margin-bottom: 0.45rem;
+  background: var(--ifm-background-surface-color);
+}
+
+.layer .layer-name {
+  font-weight: 700;
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.layer .layer-bits {
+  font-size: 0.87rem;
+  color: var(--ifm-color-emphasis-700);
+  margin-top: 0.15rem;
+}
+
+.layer-arrow {
+  text-align: center;
+  color: var(--ifm-color-emphasis-500);
+  font-size: 0.95rem;
+  line-height: 1;
+  margin: 0.1rem 0 0.45rem;
+}
+
+/* --- Colour swatches ------------------------------------------------------------------------ */
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.6rem;
+  margin: 1rem 0;
+}
+
+.swatch {
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: 8px;
+  overflow: hidden;
+  font-size: 0.8rem;
+}
+
+.swatch .chip { height: 38px; }
+.swatch .meta { padding: 0.4rem 0.55rem; }
+.swatch .meta b { display: block; font-size: 0.82rem; }
+.swatch .meta code { font-size: 0.74rem; background: none; padding: 0; }

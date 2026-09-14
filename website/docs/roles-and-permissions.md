@@ -11,6 +11,17 @@ sidebar_position: 12
 Nothing in the application tests a role directly.
 </div>
 
+<div class="takeaways">
+<div class="takeaways-title">Read this if you only have 2 minutes</div>
+<ol>
+<li><b>Roles are given to people; permissions are checked by code.</b> Nothing tests a role directly.</li>
+<li><b>Five roles, 13 permissions</b>, each role a superset of the one above.</li>
+<li><b>Request and approve are different permissions</b> — that split is the heart of the model.</li>
+<li><b>The UI mirrors checks but never enforces them.</b></li>
+<li><b>A boundary is explained, not hidden</b> — "you may not see this" is different from "this does not exist".</li>
+</ol>
+</div>
+
 ## The model
 
 ```mermaid

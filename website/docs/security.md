@@ -11,6 +11,17 @@ Two threat models apply at once: the <strong>ordinary web application</strong> o
 <strong>agentic</strong> one — where part of the system takes instructions from text it was given.
 </div>
 
+<div class="takeaways">
+<div class="takeaways-title">Read this if you only have 2 minutes</div>
+<ol>
+<li><b>Two threat models apply</b> — the ordinary web one, and the agentic one.</li>
+<li><b>Instructions guide; enforcement controls.</b> The model's compliance is never the security boundary.</li>
+<li><b>Tenant isolation is enforced in the database</b>, from a token claim.</li>
+<li><b>The audit trail cannot be rewritten</b> — the database refuses.</li>
+<li><b>Static analysis gates the build</b>, rather than reporting to a tab nobody opens.</li>
+</ol>
+</div>
+
 ## The five areas
 
 <div class="cards">

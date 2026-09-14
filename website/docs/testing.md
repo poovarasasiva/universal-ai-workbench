@@ -11,6 +11,17 @@ sidebar_position: 16
 towards bugs this project actually had, not towards a coverage number.
 </div>
 
+<div class="takeaways">
+<div class="takeaways-title">Read this if you only have 2 minutes</div>
+<ol>
+<li><b>512 automated tests</b> across logic, interface and the model itself.</li>
+<li><b>Tests are written for bugs that actually happened</b>, not for a coverage number.</li>
+<li><b>Evaluations call a real model</b>, answering questions a unit test cannot.</li>
+<li><b>The suite is proven able to fail</b> by reintroducing five real bugs and requiring a failure.</li>
+<li><b>A test name states the rule; a comment states why it exists.</b></li>
+</ol>
+</div>
+
 ## The three suites
 
 ```mermaid

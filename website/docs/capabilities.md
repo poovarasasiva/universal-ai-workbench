@@ -11,6 +11,17 @@ A capability is <strong>the only way anything happens</strong>. A C# class with 
 description, a JSON schema, a required permission, and a risk level.
 </div>
 
+<div class="takeaways">
+<div class="takeaways-title">Read this if you only have 2 minutes</div>
+<ol>
+<li><b>A capability is the only way anything happens.</b> There is no other path from model to data.</li>
+<li><b>Nine exist today</b>, eight read-only and one that changes data.</li>
+<li><b>Risk level decides approval automatically</b> — nobody has to remember to add a check.</li>
+<li><b>The description is a prompt</b>: saying when <i>not</i> to use a capability matters as much as when to.</li>
+<li><b>MCP exposure is opt-in</b>, because an external client is a different trust context.</li>
+</ol>
+</div>
+
 ## The nine capabilities
 
 | Capability | Risk | Permission | MCP |

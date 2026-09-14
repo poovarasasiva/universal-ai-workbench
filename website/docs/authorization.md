@@ -11,6 +11,31 @@ sidebar_position: 11
 behalf passes through the three gates below.
 </div>
 
+<div class="takeaways">
+<div class="takeaways-title">Read this if you only have 2 minutes</div>
+<ol>
+<li><b>Three independent gates</b> — permission, tenant policy, risk — and a call must clear all three.</li>
+<li><b>Each gate can only subtract.</b> Nothing in the system grants access beyond the role.</li>
+<li><b>Endpoints are closed unless explicitly opened</b>, by a fallback-deny policy.</li>
+<li><b>Policy fails closed.</b> If the store cannot be read, the capability is refused.</li>
+<li><b>Refusals are audited as carefully as successes</b>, with a reason code.</li>
+</ol>
+</div>
+
+## Where a permission is checked
+
+```text
+Request
+   ↓
+👤 Authentication      — who are you?
+   ↓
+🔑 Authorization       — which permissions do your roles grant?
+   ↓
+🔒 Permission check    — does this operation's permission appear in them?
+   ↓
+⚙️ Business operation
+```
+
 ## The three gates
 
 Every capability call must clear all three. They are independent on purpose — each answers a

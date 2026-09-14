@@ -7,46 +7,92 @@ sidebar_position: 9
 # 🔄 Workflows
 
 <div class="in-one-line">
-Multi-step runs that coordinate several agents, <strong>persist their state</strong>, and survive
-the process that started them.
+<strong>Workflows coordinate multiple steps when one AI call is not enough</strong> — and keep
+their state, so a long run continues from where it was.
 </div>
 
-## The flow
+<div class="takeaways">
+<div class="takeaways-title">Read this if you only have 2 minutes</div>
+<ol>
+<li><b>A run is asynchronous.</b> Starting one returns an id immediately; the work continues without the browser.</li>
+<li><b>State lives in the database</b>, so a run survives a restart and resumes at its current step.</li>
+<li><b>High-risk steps pause</b> and wait for a named person.</li>
+<li><b>Every stop has a reason</b> — rejected, cancelled, timed out, abandoned or faulted.</li>
+<li><b>A rejection is not a failure</b>, and is not coloured like one.</li>
+</ol>
+</div>
 
-```mermaid
-flowchart TD
-    T["▶️ Trigger"] --> W["🔄 Workflow"]
-    W --> AG["🤖 Agent"]
-    AG --> TL["🔧 Capability"]
-    TL --> Q{"High risk?"}
-    Q -->|no| CONT["Continue"]
-    Q -->|yes| HA["⏸️ Human approval"]
-    HA --> CONT
-    CONT --> DONE["✅ Complete"]
+## What a workflow looks like
+
+```text
+📄 Trigger
+    ↓
+🔄 Workflow
+    ↓
+🤖 Agent
+    ↓
+🔧 Capability
+    ↓
+💾 State saved
+    ↓
+👤 Approval (if high risk)
+    ↓
+✅ Complete
 ```
 
-## Why not just a long chat turn
+**A real example** — acting on an order:
 
-A run takes **minutes** — far longer than any sensible HTTP timeout — and may pause for **hours**
-waiting for a person.
+```text
+👤 "Cancel ORD-1005, the customer changed their mind"
+        ↓
+🧠 Extract the intent          → { action: cancel, order: ORD-1005 }
+        ↓
+🔍 Look up the order           → exists, cancellable
+        ↓
+⚠️ High-risk action detected
+        ↓
+⏸️ Pause — approval required   → nothing has changed yet
+        ↓
+👤 Admin approves
+        ↓
+⚙️ Execute the cancellation
+        ↓
+✅ Complete
+```
+
+## 💾 State is preserved
+
+> **A long-running process continues from its current step instead of starting again.**
+
+```text
+Step 1  ✅  Determine the requested action
+Step 2  ✅  Look up the order
+Step 3  ⏸️  Waiting for approval
+Step 4  —   Execute the cancellation
+```
+
+State lives in **PostgreSQL**, not memory. That is why a run survives the API restarting mid-flight
+— and why closing the browser does not stop it.
+
+## Why it is not just a long chat turn
+
+A run takes **minutes**, and may pause for **hours** waiting for a person.
 
 ```http
 POST /api/workflows       → 202 { workflowId, status: "Pending" }
 GET  /api/workflows/{id}  → Pending → Running → WaitingForApproval → Completed
 ```
 
-The work continues whether or not the browser stays open. State is in **PostgreSQL**, not memory.
-
 ## The lifecycle
 
 | Status | Meaning |
 |---|---|
-| `Pending` | Accepted and queued. Not started |
-| `Running` | Executing now |
-| `WaitingForApproval` | Paused. **Nothing has been changed** — a person must decide |
-| `Completed` | Finished successfully |
-| `Failed` | Stopped before finishing. `Error` says why |
-| `Cancelled` | Stopped deliberately |
+| ⏳ `Pending` | Accepted and queued. Not started |
+| 🏃 `Running` | Executing now |
+| ⏸️ `WaitingForApproval` | Paused. **Nothing has been changed** — a person must decide |
+| ✅ `Completed` | Finished successfully |
+| ❌ `Failed` | Stopped before finishing. `Error` says why |
+| 🚫 `Cancelled` | Stopped deliberately |
 
 ### Why it stopped
 
@@ -56,13 +102,36 @@ A separate **stop reason** does:
 | Stop reason | Means | Shown as a fault? |
 |---|---|---|
 | `Requester` | The person who started it cancelled it | No |
-| `Approver` | A reviewer rejected it | **No** — a rejection is a decision, not a failure |
+| `Approver` | A reviewer rejected it | **No** — a decision, not a failure |
 | `Timeout` | Ran past its limit | Yes |
 | `Abandoned` | Its process died; reconciliation closed it | Yes |
 | `Fault` | Something went wrong | Yes |
 
+## The workflows
+
+| Workflow | Does | Pauses |
+|---|---|---|
+| `general-assistant` | Single-agent chat with tools | no |
+| `order-status` | Looks up a record and explains it | no |
+| `incident-investigation` | Searches incidents, correlates, summarises | no |
+| `order-action` | Acts on an order — cancellation | **yes** |
+| `deep-research` | Plans searches, fetches sources, synthesises with citations | no |
+
+## Deep dive
+
 <details>
-<summary><strong>Why status presentation lives in one shared map</strong></summary>
+<summary><strong>The registry — why the list is not in the frontend</strong></summary>
+
+The workflows the UI offers come from the **registry**, filtered by permission.
+
+It used to be hard-coded in the frontend and had already drifted: `deep-research` shipped, was
+registered, worked — and was **invisible**, because nobody added a line to a dropdown in another
+project.
+
+</details>
+
+<details>
+<summary><strong>Status presentation lives in one shared map</strong></summary>
 
 It used to be a switch in the run list and a *different* switch in the detail page — and they had
 already drifted: `Cancelled` was grey in one and missing from the other.
@@ -71,32 +140,14 @@ already drifted: `Cancelled` was grey in one and missing from the other.
 
 </details>
 
-## The workflows
-
-| Workflow | Does | Pauses |
-|---|---|---|
-| `general-assistant` | Single-agent chat with tools | no |
-| `order-status` | Looks up an order and explains it | no |
-| `incident-investigation` | Searches incidents, correlates with orders, summarises | no |
-| `order-action` | Acts on an order — cancellation | **yes** |
-| `deep-research` | Plans searches, fetches sources, synthesises with citations | no |
-
-:::note The list comes from the registry, not the frontend
-It used to be hard-coded in the UI and had already drifted: `deep-research` shipped, was
-registered, worked — and was **invisible**, because nobody added a line to a dropdown in another
-project.
-:::
-
-## Level 2 — deep dive
-
 <details>
-<summary><strong>Runs that outlive their process</strong></summary>
+<summary><strong>The runner, and runs that outlive their process</strong></summary>
 
-If the API stops mid-run, the row stays `Running` **forever** — the only thing that would have
-written a final status went away with it. Five such rows sat there for two days before the run list
-made them visible.
+`BackgroundWorkflowRunner` executes runs off the request thread.
 
-`StaleWorkflowReconciler` closes them out, bounded by the run's **own timeout**:
+`StaleWorkflowReconciler` closes out runs whose process died. If the API stops mid-run the row
+stays `Running` **forever** — the only thing that would have written a final status went away with
+it. Five such rows sat there for two days before the run list made them visible.
 
 ```csharp
 var timeout = TimeSpan.FromSeconds(_options.CurrentValue.TimeoutSeconds) + Grace;
@@ -118,27 +169,24 @@ fairly take days.
 The error says the run was **abandoned**, not that the workflow failed — those call for completely
 different responses, and without the distinction the orphans read as bugs in `order-status`.
 
-The run list shows a **dash** rather than a duration. `CompletedAt` on those rows records when the
-abandonment was *noticed*, not when the work stopped, so subtracting gave **"317m 58s"** — five
-hours of work that never happened, in the same column and format as a genuinely slow run.
+The run list shows a **dash** rather than a duration. `CompletedAt` records when the abandonment was
+*noticed*, not when the work stopped, so subtracting gave **"317m 58s"** — five hours of work that
+never happened, in the same column as a genuinely slow run.
 
 The flag is **persisted rather than inferred from the error text**, because inference would break
-the moment somebody reworded the message — and would be wrong in the same direction as the original
-bug.
+the moment somebody reworded the message.
 
 </details>
 
 <details>
 <summary><strong>Polling, and a regression worth knowing about</strong></summary>
 
-Three seconds while a run is live, and **only while something is actually active**. A list that
-refreshes forever is a request every few seconds for the life of the tab on a page where nothing is
-changing. A run waiting for approval polls every 30 seconds, not every 3 — a human decision does
-not arrive in three seconds.
+Three seconds while a run is live, and **only while something is actually active**. A run waiting
+for approval polls every 30 seconds — a human decision does not arrive in three.
 
 **NG0950.** Polling once started in the component constructor, where a required input is *not yet
-bound*. Reading it threw `NG0950`, the catch reported "Request failed", and the retry five seconds
-later succeeded — so a perfectly healthy run appeared to fail and then quietly start working.
+bound*. Reading it threw, the catch reported "Request failed", and the retry five seconds later
+succeeded — so a healthy run appeared to fail and then quietly start working.
 
 It now starts from an `effect`, which runs once inputs are bound. That also fixed something
 `ngOnInit` could not: Angular reuses the component when only the route parameter changes, so
@@ -146,4 +194,4 @@ navigating between runs kept polling the **first** id forever.
 
 </details>
 
-→ [Approvals](./approvals.md) · [Agents](./agents.md)
+→ [Approvals](./approvals.md) · [Agents & tools](./agents.md)

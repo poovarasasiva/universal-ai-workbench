@@ -1,48 +1,67 @@
 ---
 id: authentication
 title: Authentication
-sidebar_position: 10
+sidebar_position: 11
 ---
 
 # 👤 Authentication
 
 <div class="in-one-line">
-<strong>JWT bearer tokens</strong>, with one code path for local development and real deployments.
-A laptop exercises the same authorization code a deployment does.
+<strong>The same authentication path runs in every environment.</strong> What changes between local
+development and production is configuration — never the code.
+</div>
+
+<div class="takeaways">
+<div class="takeaways-title">Read this if you only have 2 minutes</div>
+<ol>
+<li><b>JWT bearer tokens</b>, validated on every request.</li>
+<li><b>One code path everywhere</b> — a bug in authorization shows up on a laptop, not after a deployment.</li>
+<li><b>Development shortcuts are blocked outside development</b>, at startup, by throwing.</li>
+<li><b>Roles become permissions once</b>, at the boundary — every later check is a simple claim test.</li>
+<li><b>The session is per browser tab</b>, and expires on an absolute time the client records.</li>
+</ol>
 </div>
 
 ## Authentication vs authorization
 
 | Concept | Question | Example |
 |---|---|---|
-| 👤 **Authentication** | **Who are you?** | "This token says you are `alice` at `acme`" |
-| 🔑 **Authorization** | **What may you do?** | "`alice` is an Analyst, so she holds `order.write`" |
-| 🏷️ **Role** | What *kind* of user? | Viewer, User, Support, Analyst, Admin |
+| 👤 **Authentication** | **Who are you?** | This token says you are `alice` at `acme` |
+| 🔑 **Authorization** | **What may you do?** | `alice` is an Analyst, so she holds `order.write` |
+| 🏷️ **Role** | What *kind* of user? | Viewer · User · Support · Analyst · Admin |
 | 🔓 **Permission** | What specific action? | `order.read`, `highrisk.execute` |
 
 ## The flow
 
-```mermaid
-flowchart TD
-    U["👤 User"] --> L["Sign in"]
-    L --> AU["🔐 Authentication<br/><small>issuer, audience, lifetime, signature</small>"]
-    AU --> T["🎫 JWT<br/><small>tenant + roles as claims</small>"]
-    T --> EX["Roles expand to permissions<br/><small>once, at the boundary</small>"]
-    EX --> AZ["🔑 Authorization<br/><small>claim test per endpoint</small>"]
-    AZ --> R["🔌 API / resource"]
+```text
+👤 User
+    ↓
+🔐 Sign in
+    ↓
+✅ Authentication        — signature, issuer, audience, expiry
+    ↓
+🎫 JWT                   — tenant + roles as claims
+    ↓
+🔄 Roles expand to permissions (once, at the boundary)
+    ↓
+🔑 Authorization         — claim test per endpoint
+    ↓
+🔌 API / resource
 ```
 
 ## Two modes, one code path
 
-| Mode | Issuer | Where |
+| Mode | Issuer | Used in |
 |---|---|---|
-| `LocalDevelopment` | A local endpoint signing HS256 with a symmetric key | **Development only** |
-| `JwtBearer` | A real identity provider (Entra ID) via `Authority` and `Audience` | Everywhere else |
+| `LocalDevelopment` | A local endpoint signing with a symmetric key | **Development only** |
+| `JwtBearer` | A real identity provider (Entra ID) via `Authority` and `Audience` | Every other environment |
 
-Claims parsing, tenant binding, permission expansion and every policy are the **same code** in
-both. A bug in authorization shows up on a laptop rather than after a deployment.
+Claims parsing, tenant binding, permission expansion and every policy are the **same code** in both.
 
-:::danger Local mode is refused outside Development, at startup
+:::danger Development shortcuts are blocked in production
+**Development-only authentication is enabled only in development environments, and the application
+refuses to start if it is configured anywhere else.**
+
 ```csharp
 if (options.Mode == IdentityMode.LocalDevelopment && !environment.IsDevelopment())
 {
@@ -51,48 +70,58 @@ if (options.Mode == IdentityMode.LocalDevelopment && !environment.IsDevelopment(
         + "environment. Configure JwtBearer with a real Authority for this deployment.");
 }
 ```
-A deployment quietly accepting locally-signed tokens is the worst failure this system could have.
+
+A deployment quietly accepting locally-signed tokens is the worst failure this system could have,
+so it fails at startup rather than serving requests.
 :::
 
 <details>
 <summary><strong>Why a development issuer instead of "skip auth locally"</strong></summary>
 
-Because a bypass flag means the authorization code is **not exercised until deployment** — which is
-when its bugs are most expensive.
+A bypass flag means the authorization code is **not exercised until deployment** — which is when
+its bugs are most expensive.
 
-Here, local development goes through real JWT validation: issuer, audience, lifetime and signature
-all checked. The only difference is who holds the signing key.
+Here, local development goes through real JWT validation. The only difference is who holds the
+signing key.
 
 It also makes RBAC *visible*: switching role on the sign-in screen genuinely changes what the
 application can do, which is the fastest way to understand the permission model.
 
 </details>
 
-<details>
-<summary><strong>Token validation, and why the clock skew is tight</strong></summary>
+## ✅ Token validation
 
-```csharp
-new TokenValidationParameters
-{
-    ValidateIssuer = true,
-    ValidateAudience = true,
-    ValidateLifetime = true,
-    ValidateIssuerSigningKey = true,
-    ClockSkew = TimeSpan.FromSeconds(30),   // not the 5-minute default
-    NameClaimType = ClaimTypes.NameIdentifier,
-    RoleClaimType = ClaimTypes.Role
-};
+```text
+🎫 JWT arrives
+    ↓
+✓ Signature        — signed by a key we trust
+✓ Issuer           — issued by who we expect
+✓ Audience         — intended for this API
+✓ Expiry           — still valid
+✓ Clock skew       — 30 seconds, not the 5-minute default
+    ↓
+👤 Authenticated user
 ```
 
-The default five minutes extends the window in which an **expired token still works**.
+**Why the tight skew:** the default five minutes extends the window in which an **expired token
+still works**.
 
 `WWW-Authenticate` is stripped from challenges, because the default tells a caller precisely *why*
 their token was rejected.
 
-</details>
+## 🔑 Permissions are resolved at the boundary
 
-<details>
-<summary><strong>Roles become permissions once, at the boundary</strong></summary>
+```text
+Request
+   ↓
+Authentication        — who are you?
+   ↓
+Roles → permissions   — expanded once, here
+   ↓
+Authorization         — does this endpoint's permission appear in your claims?
+   ↓
+Business operation
+```
 
 ```csharp
 foreach (var role in identity.FindAll(ClaimTypes.Role).Select(c => c.Value))
@@ -104,24 +133,48 @@ foreach (var role in identity.FindAll(ClaimTypes.Role).Select(c => c.Value))
 }
 ```
 
-So every authorization check is a simple claim test, with no role logic scattered through the
-application. Permissions present directly in the token are honoured too, so an IdP capable of
+Every later check is a simple claim test, with **no role logic scattered through the application**.
+Permissions present directly in the token are honoured too, so an identity provider capable of
 fine-grained claims can bypass the role mapping entirely.
 
-</details>
+## 🖥️ The browser session
 
-## 🖥️ The session in the browser
-
-Stored in **`sessionStorage`** — per tab. That has consequences worth stating plainly:
-
-| Behaviour | |
+| Aspect | Behaviour |
 |---|---|
-| A second tab starts **signed out** | ✅ Correct for a per-tab session, occasionally surprising |
-| A refresh **restores** the session | ✅ If the token is still valid |
-| Closing the tab **ends it** | ✅ |
+| **Storage** | `sessionStorage` — scoped to one browser tab |
+| **Expiry** | An **absolute** timestamp recorded at sign-in |
+| **Refresh (page reload)** | Session restored, if the token is still valid |
+| **Refresh (token renewal)** | ❌ Not implemented — the session simply ends |
+| **A second tab** | Starts **signed out**. Correct for a per-tab session, occasionally surprising |
+| **Expired token on restore** | Discarded, not adopted — you land on sign-in |
+| **Expires while open** | Signs itself out at the boundary |
+| **Sign out** | Clears the session and navigates away |
+| **Closing the tab** | Ends the session |
+
+### Why sign-out must navigate
+
+> **Signing out is not only deleting a token. The UI must also leave the authenticated part of the
+> application.**
+
+```text
+🚪 Sign out
+    ↓
+🗑️ Clear the session
+    ↓
+🧹 Clear authentication state
+    ↓
+➡️ Navigate to sign-in
+```
+
+**Angular runs guards on navigation, not when state changes.** Without an explicit navigation the
+router stays on the protected route with the component alive and its polling still running — signed
+out in name only.
+
+Navigation lives inside `signOut()` rather than in each caller, because leaving it to callers is
+exactly how both call sites came to be wrong.
 
 <details>
-<summary><strong>Expiry — and a real defect that lived here</strong></summary>
+<summary><strong>Expiry — a real defect that lived here</strong></summary>
 
 The API returns `expiresInSeconds`. The client stored it and never looked at it.
 
@@ -140,33 +193,25 @@ private adopt(token: DevToken, expiresAt: number): void {
 }
 ```
 
-An expired token is discarded on restore rather than adopted, and a session expiring while the tab
-is open signs itself out. The 401 path stays as the safety net it should be — clocks drift, and the
-server is the authority.
+The 401 path stays as the safety net it should be — clocks drift, and the server is the authority.
 
 </details>
 
 <details>
-<summary><strong>Why signing out must navigate</strong></summary>
+<summary><strong>Signing out also discards the conversation</strong></summary>
 
-Clearing the token hides the shell, but **Angular runs guards on navigation, not when state
-changes**. Without an explicit navigation the router stays on the protected route with the
-component alive and its polling still running — signed out in name only.
-
-Navigation lives inside `signOut()` rather than in each caller, because leaving it to callers is
-exactly how both call sites came to be wrong.
-
-Signing out also discards the conversation. `Conversation` is root-provided so a thread survives
-visiting Knowledge — which also meant signing in as a different tenant showed the previous tenant's
-transcript. It is keyed to tenant/user and discarded when that changes.
+`Conversation` is root-provided so a thread survives visiting Knowledge — which also meant signing
+in as a different tenant showed the **previous tenant's transcript**. It is keyed to tenant/user and
+discarded when that changes.
 
 </details>
 
-## ⚠️ Known weaknesses
+## ⚠️ Known limitations
 
-Stated rather than hidden — these are the difference between this and a production deployment.
+These are **compromises**, not design decisions — they are the difference between this and a
+production deployment.
 
-| Weakness | Impact | Fix |
+| Limitation | Impact | What would fix it |
 |---|---|---|
 | Token readable by XSS | Any injected script can read `sessionStorage` | httpOnly cookie + CSRF, or a backend-for-frontend |
 | Sign-out does not invalidate server-side | JWTs are stateless; the token works until `exp` | Short lifetimes + refresh — free with a real IdP |
@@ -176,13 +221,12 @@ Stated rather than hidden — these are the difference between this and a produc
 than extending the hand-rolled issuer — a development convenience should not grow into an
 authentication system.
 
-<details>
-<summary><strong>Why this and not something else</strong></summary>
+## ✅ Deliberate decisions
 
-| Alternative | Verdict |
+Not limitations — choices, with reasons.
+
+| Decision | Why |
 |---|---|
-| **Session cookies** | More secure against XSS, and right for a same-origin app. Rejected because the API is also called by MCP clients and scripts, where a bearer token is the natural fit |
-| **Hosted IdP locally** | Needs an account and network access, breaking "runs free, offline" |
-| **No auth locally** | Leaves authorization untested until deployment |
-
-</details>
+| **Bearer tokens, not session cookies** | Cookies are more XSS-resistant and right for a same-origin app — but this API is also called by MCP clients and scripts, where a bearer token is the natural fit |
+| **A local issuer, not a hosted IdP locally** | A hosted IdP needs an account and network access, breaking "runs free, offline" |
+| **Real validation locally** | "No auth locally" leaves authorization untested until deployment |

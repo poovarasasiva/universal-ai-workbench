@@ -11,6 +11,17 @@ An agent is <strong>a model, a system prompt, and a set of capabilities bound to
 caller</strong>. Built on Microsoft.Extensions.AI and the Agent Framework.
 </div>
 
+<div class="takeaways">
+<div class="takeaways-title">Read this if you only have 2 minutes</div>
+<ol>
+<li><b>The model is an untrusted component.</b> It can ask; it cannot act.</li>
+<li><b>Tools are bound per request</b> to one caller — a Viewer's model never sees an Admin's capabilities.</li>
+<li><b>Arguments are schema-validated</b> before anything runs.</li>
+<li><b>Guardrails run before and after</b> every model call.</li>
+<li><b>Progress shown to the user is real</b>, derived from published events — never a timer.</li>
+</ol>
+</div>
+
 ## The contract with the model
 
 The model is an **untrusted component that is good at deciding intent**. It gets exactly two

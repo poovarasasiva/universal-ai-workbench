@@ -3,7 +3,9 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using UniversalAIWorkbench.AI.Prompts;
 using UniversalAIWorkbench.AI.Providers;
+using UniversalAIWorkbench.Application.Agents;
 using UniversalAIWorkbench.Application.Configuration;
+using UniversalAIWorkbench.Domain.Common;
 
 namespace UniversalAIWorkbench.AI.Agents;
 
@@ -31,6 +33,49 @@ public sealed class WorkbenchAgents
     {
         _router = router;
         _loggerFactory = loggerFactory;
+    }
+
+    /// <summary>
+    /// Builds an agent from a definition.
+    ///
+    /// The tools passed in are the caller's, already bound and already gated. This narrows them to
+    /// the definition's allow-list and can only subtract: an agent cannot be given a capability the
+    /// caller could not already use, whatever its definition says.
+    ///
+    /// The untrusted-content rule is appended here rather than written into each definition, so a
+    /// deployment writing its own agent cannot forget it.
+    /// </summary>
+    public Result<AIAgent> CreateFrom(AgentDefinition definition, IList<AITool> callerTools)
+    {
+        if (!Enum.TryParse<ModelRole>(definition.ModelRole, ignoreCase: true, out var role))
+        {
+            return Result<AIAgent>.Failure(Error.Validation(
+                "agent.unknown_model_role",
+                $"Agent '{definition.Name}' names model role '{definition.ModelRole}', which does not exist."));
+        }
+
+        if (!_router.Supports(role))
+        {
+            return Result<AIAgent>.Failure(Error.Validation(
+                "agent.role_unavailable",
+                $"Agent '{definition.Name}' needs the '{role}' role, which this provider profile has no model for."));
+        }
+
+        var allowed = definition.Capabilities.ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        // An empty allow-list means no tools, not every tool. A definition written without
+        // thinking about capabilities gets an agent that can only talk.
+        var tools = allowed.Count == 0
+            ? []
+            : callerTools.Where(tool => allowed.Contains(tool.Name)).ToList();
+
+        var instructions = string.Join(
+            Environment.NewLine + Environment.NewLine,
+            definition.Instructions,
+            BuiltInAgents.UntrustedContentRule);
+
+        return Result<AIAgent>.Success(
+            Create(definition.Name, definition.Description, instructions, role, tools));
     }
 
     /// <summary>Queries approved business data through capability tools only.</summary>

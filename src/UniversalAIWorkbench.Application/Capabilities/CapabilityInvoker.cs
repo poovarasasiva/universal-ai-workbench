@@ -97,6 +97,16 @@ public sealed class CapabilityInvoker
         var activityId = _activity.Start(
             Activity.ActivityKind.Capability, descriptor.Name, descriptor.Risk.ToString());
 
+        // The platform's own span. Model calls and HTTP requests were already traced; the thing
+        // between them - a capability being authorized and run - was not, so a slow turn could not
+        // be attributed without reading the database.
+        using var span = Observability.WorkbenchTelemetry.Source.StartActivity(
+            $"capability {descriptor.Name}", System.Diagnostics.ActivityKind.Internal);
+
+        span?.SetTag("workbench.capability", descriptor.Name);
+        span?.SetTag("workbench.risk", descriptor.Risk.ToString());
+        span?.SetTag("workbench.tenant", caller.TenantId);
+
         var authorization = _authorizer.Authorize(descriptor, caller, context.AllowedCapabilities);
         if (!authorization.IsSuccess)
         {
@@ -107,6 +117,7 @@ public sealed class CapabilityInvoker
             await AuditAsync(caller, descriptor, context, "denied", authorization.Error!.Code, cancellationToken);
             await TraceAsync(caller, descriptor, context, arguments, "denied",
                 authorization.Error!.Code, 0, null, cancellationToken);
+            RecordOutcome(span, descriptor, caller, "denied", authorization.Error!.Code, 0);
 
             return Result<CapabilityInvocation>.Failure(authorization.Error!);
         }
@@ -127,6 +138,7 @@ public sealed class CapabilityInvoker
             await AuditAsync(caller, descriptor, context, "denied", allowed.Error!.Code, cancellationToken);
             await TraceAsync(caller, descriptor, context, arguments, "denied", allowed.Error!.Code,
                 0, null, cancellationToken);
+            RecordOutcome(span, descriptor, caller, "denied", allowed.Error!.Code, 0);
 
             return Result<CapabilityInvocation>.Failure(allowed.Error!);
         }
@@ -162,6 +174,7 @@ public sealed class CapabilityInvoker
                 // asked about, and what the approval is hash-bound to.
                 await TraceAsync(caller, descriptor, context, arguments, "approval_required", null,
                     0, null, cancellationToken);
+                RecordOutcome(span, descriptor, caller, "approval_required", null, 0);
 
                 return Result<CapabilityInvocation>.Success(new CapabilityInvocation(
                     Output: null,
@@ -205,6 +218,8 @@ public sealed class CapabilityInvoker
                 await AuditAsync(caller, descriptor, context, "failed", result.Error!.Code, cancellationToken);
                 await TraceAsync(caller, descriptor, context, arguments, "failed", result.Error!.Code,
                     stopwatch.ElapsedMilliseconds, result.Error!.Message, cancellationToken);
+                RecordOutcome(span, descriptor, caller, "failed", result.Error!.Code,
+                    stopwatch.ElapsedMilliseconds);
 
                 return Result<CapabilityInvocation>.Failure(result.Error!);
             }
@@ -227,6 +242,7 @@ public sealed class CapabilityInvoker
             await AuditAsync(caller, descriptor, context, "succeeded", null, cancellationToken);
             await TraceAsync(caller, descriptor, context, arguments, "succeeded", null,
                 stopwatch.ElapsedMilliseconds, output.Summary, cancellationToken);
+            RecordOutcome(span, descriptor, caller, "succeeded", null, stopwatch.ElapsedMilliseconds);
 
             return Result<CapabilityInvocation>.Success(
                 new CapabilityInvocation(output, Approval: null, stopwatch.ElapsedMilliseconds, truncated));
@@ -242,6 +258,7 @@ public sealed class CapabilityInvoker
             await AuditAsync(caller, descriptor, context, "timed_out", null, cancellationToken);
             await TraceAsync(caller, descriptor, context, arguments, "timed_out", null,
                 stopwatch.ElapsedMilliseconds, null, cancellationToken);
+            RecordOutcome(span, descriptor, caller, "timed_out", null, stopwatch.ElapsedMilliseconds);
 
             return Result<CapabilityInvocation>.Failure(Error.Timeout(
                 $"{descriptor.Name}.timeout",
@@ -327,6 +344,59 @@ public sealed class CapabilityInvoker
         };
 
         return (output with { Data = truncated }, true);
+    }
+
+    /// <summary>
+    /// Records the outcome as telemetry: a duration for everything, and a refusal counter for the
+    /// two ways a call is turned away.
+    /// </summary>
+    private static void RecordOutcome(
+        System.Diagnostics.Activity? span,
+        CapabilityDescriptor descriptor,
+        CallerContext caller,
+        string outcome,
+        string? reasonCode,
+        long durationMs)
+    {
+        var tags = new System.Diagnostics.TagList
+        {
+            { "workbench.capability", descriptor.Name },
+            { "workbench.outcome", outcome },
+            { "tenant", caller.TenantId }
+        };
+
+        Observability.WorkbenchTelemetry.CapabilityDuration.Record(durationMs, tags);
+
+        if (outcome is "denied")
+        {
+            var denialTags = new System.Diagnostics.TagList
+            {
+                { "workbench.capability", descriptor.Name },
+                { "workbench.reason", reasonCode ?? "unknown" },
+                { "tenant", caller.TenantId }
+            };
+
+            Observability.WorkbenchTelemetry.CapabilityDenied.Add(1, denialTags);
+        }
+
+        if (outcome is "approval_required")
+        {
+            Observability.WorkbenchTelemetry.ApprovalsRequested.Add(1, tags);
+        }
+
+        span?.SetTag("workbench.outcome", outcome);
+
+        if (reasonCode is not null)
+        {
+            span?.SetTag("workbench.reason", reasonCode);
+        }
+
+        // A refusal is not an error. Marking one as a failed span would fill an error dashboard
+        // with the platform working correctly, and hide the faults that actually need attention.
+        span?.SetStatus(
+            outcome is "failed" or "error" or "timed_out"
+                ? System.Diagnostics.ActivityStatusCode.Error
+                : System.Diagnostics.ActivityStatusCode.Ok);
     }
 
     /// <summary>

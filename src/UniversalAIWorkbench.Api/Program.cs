@@ -71,6 +71,10 @@ builder.Services.AddOptions<TraceOptions>()
 builder.Services.AddOptions<PricingOptions>()
     .Bind(builder.Configuration.GetSection(PricingOptions.SectionName))
     .ValidateDataAnnotations().ValidateOnStart();
+builder.Services.AddOptions<UniversalAIWorkbench.Application.Agents.AgentOptions>()
+    .Bind(builder.Configuration.GetSection(UniversalAIWorkbench.Application.Agents.AgentOptions.SectionName))
+    .ValidateDataAnnotations().ValidateOnStart();
+builder.Services.AddSingleton<UniversalAIWorkbench.Application.Agents.AgentRegistry>();
 builder.Services.AddOptions<ResearchOptions>()
     .Bind(builder.Configuration.GetSection(ResearchOptions.SectionName))
     .ValidateDataAnnotations().ValidateOnStart();
@@ -119,11 +123,13 @@ builder.Services.AddOpenTelemetry()
         .AddAspNetCoreInstrumentation()
         .AddHttpClientInstrumentation()
         .AddSource("UniversalAIWorkbench.AI")
+        .AddSource(UniversalAIWorkbench.Application.Observability.WorkbenchTelemetry.ActivitySourceName)
         .AddOtlpExporter())
     .WithMetrics(metrics => metrics
         .AddAspNetCoreInstrumentation()
         .AddHttpClientInstrumentation()
         .AddMeter(TokenUsageTracker.MeterName)
+        .AddMeter(UniversalAIWorkbench.Application.Observability.WorkbenchTelemetry.MeterName)
         .AddOtlpExporter());
 
 // Application Insights as an OpenTelemetry exporter rather than a second SDK alongside it.
@@ -357,6 +363,7 @@ app.MapWorkflowEndpoints();
 app.MapApprovalEndpoints();
 app.MapAuditEndpoints();
 app.MapTraceEndpoints();
+app.MapAgentEndpoints();
 app.MapDocumentEndpoints();
 app.MapCapabilityPolicyEndpoints();
 

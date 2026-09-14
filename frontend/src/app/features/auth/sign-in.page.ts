@@ -131,6 +131,26 @@ const ROLES = [
   styles: [
     `
       /*
+       * This component is its own scroll container, and that is not decoration.
+       *
+       * The application shell owns the viewport - html and body have overflow: hidden, so that the
+       * chat screen has exactly one scrolling region instead of two. Sign-in renders outside that
+       * shell, straight into the router outlet, so it inherited the locked body and nothing that
+       * could scroll. On a short window, or at 125% zoom, or with the role list expanded, the
+       * submit button was simply unreachable.
+       *
+       * Scrolling is restored here rather than by relaxing the global rule, because that rule is
+       * what keeps chat from growing a second scrollbar. One page needs different behaviour, so
+       * one page states it.
+       */
+      :host {
+        display: block;
+        height: 100vh;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+      }
+
+      /*
        * A quiet gradient ground rather than a flat panel on flat grey. Two very low-contrast
        * radial washes in the brand blue: enough to give the page depth at a glance, far too
        * little to compete with the form.
@@ -138,21 +158,37 @@ const ROLES = [
       .page {
         position: relative;
         display: grid;
-        place-items: center;
-        align-content: center;
+        justify-items: center;
+
+        /*
+         * "safe" is the important word. Plain "center" on an overflowing grid pushes the first row
+         * above the top of the scroll container, where it cannot be reached by scrolling - the
+         * classic "centred layout that crops its own header". It falls back to start alignment
+         * exactly when the content is too tall, which is precisely when centring stops helping.
+         */
+        align-content: safe center;
+
         gap: var(--s5);
-        min-height: 100vh;
+
+        /* 100% of a host that is already viewport-height, so the panel is centred on a tall
+           window and free to grow past it on a short one. */
+        min-height: 100%;
+
         padding: var(--s8) var(--s4);
         background:
           radial-gradient(60rem 30rem at 15% -10%, var(--accent-subtle), transparent 60%),
           radial-gradient(50rem 28rem at 110% 110%, var(--accent-subtle), transparent 55%),
           var(--surface-sunken);
+
+        /* The gradient must cover the scrolled area, not just the first viewport. */
+        background-attachment: local;
       }
 
       .theme {
         position: absolute;
         top: var(--s4);
         right: var(--s4);
+        z-index: 1;
       }
 
       .panel {

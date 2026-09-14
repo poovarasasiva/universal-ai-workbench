@@ -5,6 +5,7 @@ using UniversalAIWorkbench.Application.Approvals;
 using UniversalAIWorkbench.Application.Audit;
 using UniversalAIWorkbench.Application.Documents;
 using UniversalAIWorkbench.Application.Capabilities;
+using UniversalAIWorkbench.Application.Chat;
 using UniversalAIWorkbench.Application.Capabilities.Business;
 using UniversalAIWorkbench.Application.Configuration;
 using UniversalAIWorkbench.Application.Quotas;
@@ -160,6 +161,11 @@ public static class InfrastructureServiceCollectionExtensions
         // Capability policy: an administrator's stored decisions, enforced on every call.
         services.AddMemoryCache();
         services.AddScoped<ICapabilityPolicyStore, CapabilityPolicyStore>();
+        services.AddScoped<IConversationStore, ConversationStore>();
+
+        // Scoped alongside its store: it holds no state of its own, but the store it wraps owns a
+        // DbContext factory and belongs to the request.
+        services.AddScoped<ConversationService>();
         services.AddScoped<CapabilityPolicyEvaluator>();
 
         services.AddScoped<CapabilityRegistry>();

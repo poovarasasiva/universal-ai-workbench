@@ -18,11 +18,21 @@ public sealed record ChatRequest
     /// <summary>
     /// Prior turns, supplied by the caller and replayed to the model verbatim.
     ///
-    /// Not compacted or summarised: the only bound is the input guardrail, which rejects the
-    /// request once message plus history exceeds Security:MaxPromptCharacters rather than trimming
-    /// it. Server-side conversation state is not implemented.
+    /// Ignored when <see cref="ConversationId"/> is set. On this path nothing is compacted or
+    /// summarised: the only bound is the input guardrail, which rejects the request once message
+    /// plus history exceeds Security:MaxPromptCharacters rather than trimming it. Use a
+    /// conversation id instead and the server bounds the history for you.
     /// </summary>
     public IReadOnlyList<ChatTurn> History { get; init; } = [];
+
+    /// <summary>
+    /// Continue an existing thread, or omit to start one.
+    ///
+    /// When supplied, the server's record of the thread is authoritative and <see cref="History"/>
+    /// is ignored: the point of storing a conversation is that the client cannot rewrite what was
+    /// already said.
+    /// </summary>
+    public Guid? ConversationId { get; init; }
 
     /// <summary>Optional override of the default model role, e.g. "Fast" for cheap classification.</summary>
     public string? ModelRole { get; init; }
@@ -41,4 +51,10 @@ public sealed record ChatResult
     public long? InputTokens { get; init; }
     public long? OutputTokens { get; init; }
     public required long DurationMs { get; init; }
+
+    /// <summary>
+    /// The thread this turn belongs to. Null when conversations are disabled or the caller
+    /// supplied its own history - a client that manages history itself has nothing to continue.
+    /// </summary>
+    public Guid? ConversationId { get; init; }
 }

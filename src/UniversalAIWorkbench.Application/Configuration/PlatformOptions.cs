@@ -131,6 +131,30 @@ public sealed class RagOptions
 }
 
 /// <summary>
+/// Server-side chat threads.
+///
+/// History is bounded in characters rather than tokens because the platform has no tokenizer, and
+/// the input guardrail it has to stay under counts characters too. One unit, measured the same way
+/// in both places, beats an estimate that disagrees with the check it exists to satisfy.
+/// </summary>
+public sealed class ConversationOptions
+{
+    public const string SectionName = "Conversations";
+
+    /// <summary>When false, threads are not stored and history must come from the caller.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Budget for replayed history, excluding the new message.</summary>
+    [Range(0, 200_000)] public int MaxHistoryCharacters { get; set; } = 8_000;
+
+    /// <summary>Hard cap on replayed turns, whatever the character budget allows.</summary>
+    [Range(0, 200)] public int MaxTurns { get; set; } = 20;
+
+    /// <summary>Threads returned by a list request.</summary>
+    [Range(1, 200)] public int ListPageSize { get; set; } = 50;
+}
+
+/// <summary>
 /// Simple configuration-driven feature flags. Deliberately not a feature-flag platform.
 /// </summary>
 public sealed class FeatureOptions

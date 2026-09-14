@@ -23,6 +23,7 @@ using UniversalAIWorkbench.Infrastructure.Persistence;
 using UniversalAIWorkbench.AI.Middleware;
 using UniversalAIWorkbench.Api.HealthChecks;
 using UniversalAIWorkbench.Api.Infrastructure;
+using UniversalAIWorkbench.Application.Chat;
 using UniversalAIWorkbench.Application.Configuration;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -60,6 +61,9 @@ builder.Services.AddOptions<AzureOptions>()
     .ValidateDataAnnotations().ValidateOnStart();
 builder.Services.AddOptions<QuotaOptions>()
     .Bind(builder.Configuration.GetSection(QuotaOptions.SectionName))
+    .ValidateDataAnnotations().ValidateOnStart();
+builder.Services.AddOptions<ConversationOptions>()
+    .Bind(builder.Configuration.GetSection(ConversationOptions.SectionName))
     .ValidateDataAnnotations().ValidateOnStart();
 builder.Services.AddOptions<ResearchOptions>()
     .Bind(builder.Configuration.GetSection(ResearchOptions.SectionName))
@@ -337,6 +341,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.MapChatEndpoints();
+app.MapConversationEndpoints();
 app.MapKnowledgeEndpoints();
 app.MapWorkflowEndpoints();
 app.MapApprovalEndpoints();

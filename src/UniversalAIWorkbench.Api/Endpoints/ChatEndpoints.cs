@@ -7,6 +7,8 @@ using UniversalAIWorkbench.Api.Infrastructure;
 using UniversalAIWorkbench.Application.Chat;
 using UniversalAIWorkbench.Application.Capabilities;
 using UniversalAIWorkbench.Application.Configuration;
+using UniversalAIWorkbench.Domain.Common;
+using UniversalAIWorkbench.Domain.Security;
 using UniversalAIWorkbench.AI.Tools;
 using UniversalAIWorkbench.Infrastructure.Persistence;
 using Microsoft.Extensions.Options;
@@ -40,6 +42,7 @@ public static class ChatEndpoints
         CapabilityToolFactory toolFactory,
         TenantProvider tenantProvider,
         ActivityRecorder activity,
+        ConversationService conversations,
         IOptionsMonitor<WorkflowOptions> limits,
         IHostEnvironment environment,
         CancellationToken cancellationToken)
@@ -50,6 +53,14 @@ public static class ChatEndpoints
         // filtered to the authenticated tenant whether or not a call site remembers to filter.
         tenantProvider.Assign(caller.TenantId);
 
+        var thread = await ResolveThreadAsync(request, caller, conversations, cancellationToken);
+        if (!thread.IsSuccess)
+        {
+            return thread.Error!.ToProblem(context);
+        }
+
+        request = WithServerHistory(request, thread.Value);
+
         // The assistant surface is not scoped to a workflow, so capabilities are limited by the
         // caller permissions and the deployment allow-list only. The tool-call budget still caps
         // how much work a single request can provoke.
@@ -58,10 +69,63 @@ public static class ChatEndpoints
 
         var result = await chatService.CompleteAsync(request, caller, cancellationToken, tools, activity);
 
-        return result.IsSuccess
-            ? TypedResults.Ok(result.Value)
-            : result.Error!.ToProblem(context);
+        if (!result.IsSuccess)
+        {
+            // Nothing is recorded. A thread is a record of what was said, and a question the
+            // assistant never answered would be replayed as context next turn as though it had.
+            return result.Error!.ToProblem(context);
+        }
+
+        if (thread.Value is { } turn)
+        {
+            await conversations.RecordAsync(
+                turn.ConversationId,
+                request.Message,
+                result.Value.Answer,
+                result.Value.ModelId,
+                caller,
+                cancellationToken);
+
+            return TypedResults.Ok(result.Value with { ConversationId = turn.ConversationId });
+        }
+
+        return TypedResults.Ok(result.Value);
     }
+
+    /// <summary>
+    /// Resolves the thread for a request, or null when the caller is managing history itself.
+    ///
+    /// Returning a success containing null rather than throwing keeps the two modes explicit at
+    /// every call site: either there is a thread to append to, or there is not.
+    /// </summary>
+    private static async Task<Result<ConversationTurn?>> ResolveThreadAsync(
+        ChatRequest request,
+        CallerContext caller,
+        ConversationService conversations,
+        CancellationToken cancellationToken)
+    {
+        // A caller that supplies its own history and no conversation id is on the original path,
+        // which still works exactly as it did.
+        if (!conversations.Enabled || (request.ConversationId is null && request.History.Count > 0))
+        {
+            return Result<ConversationTurn?>.Success(null);
+        }
+
+        var begun = await conversations
+            .BeginAsync(request.ConversationId, request.Message, caller, cancellationToken)
+            .ConfigureAwait(false);
+
+        return begun.IsSuccess
+            ? Result<ConversationTurn?>.Success(begun.Value)
+            : Result<ConversationTurn?>.Failure(begun.Error!);
+    }
+
+    /// <summary>
+    /// Replaces caller-supplied history with the server's compacted record when a thread is in
+    /// play. The client cannot rewrite what was already said.
+    /// </summary>
+    private static ChatRequest WithServerHistory(ChatRequest request, ConversationTurn? thread) =>
+        thread is null ? request : request with { History = thread.History };
 
     /// <summary>
     /// Server-sent events keep the transport trivial: no negotiation, no extra dependency, and it
@@ -74,6 +138,7 @@ public static class ChatEndpoints
         CapabilityToolFactory toolFactory,
         TenantProvider tenantProvider,
         ActivityRecorder activity,
+        ConversationService conversations,
         IOptionsMonitor<WorkflowOptions> limits,
         IHostEnvironment environment,
         ILoggerFactory loggerFactory,
@@ -83,6 +148,17 @@ public static class ChatEndpoints
         var caller = CallerContextResolver.Resolve(context, environment);
 
         tenantProvider.Assign(caller.TenantId);
+
+        var thread = await ResolveThreadAsync(request, caller, conversations, cancellationToken);
+        if (!thread.IsSuccess)
+        {
+            // Before any event is written, so this is still an ordinary problem response rather
+            // than an error smuggled into a stream the client has already started reading.
+            await thread.Error!.ToProblem(context).ExecuteAsync(context);
+            return;
+        }
+
+        request = WithServerHistory(request, thread.Value);
 
         context.Response.Headers.ContentType = "text/event-stream";
         context.Response.Headers.CacheControl = "no-cache";
@@ -125,6 +201,12 @@ public static class ChatEndpoints
             }
         }, cancellationToken);
 
+        // The streamed answer is reassembled here so it can be recorded in the thread. The client
+        // has it token by token; the server needs the whole thing, and asking the client to send
+        // it back would make the record of what was said something the client could edit.
+        var answer = new System.Text.StringBuilder();
+        var faulted = false;
+
         var generate = Task.Run(async () =>
         {
             try
@@ -142,10 +224,16 @@ public static class ChatEndpoints
                             correlationId = caller.CorrelationId
                         });
 
+                    if (chunk.IsSuccess)
+                    {
+                        answer.Append(chunk.Value);
+                    }
+
                     await output.Writer.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
 
                     if (!chunk.IsSuccess)
                     {
+                        faulted = true;
                         return;
                     }
                 }
@@ -169,7 +257,26 @@ public static class ChatEndpoints
             }
 
             await generate;
-            await WriteEventAsync(context, "done", new { correlationId = caller.CorrelationId }, cancellationToken);
+
+            if (thread.Value is { } turn && !faulted && answer.Length > 0)
+            {
+                // Recorded only on a completed answer. A cancelled turn leaves the thread as it
+                // was: the user saw a partial answer, and replaying half an answer as context
+                // would make the next turn build on something the assistant never finished saying.
+                await conversations.RecordAsync(
+                    turn.ConversationId,
+                    request.Message,
+                    answer.ToString(),
+                    modelId: null,
+                    caller,
+                    CancellationToken.None);
+            }
+
+            await WriteEventAsync(
+                context,
+                "done",
+                new { correlationId = caller.CorrelationId, conversationId = thread.Value?.ConversationId },
+                cancellationToken);
         }
         catch (OperationCanceledException)
         {

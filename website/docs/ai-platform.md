@@ -61,6 +61,7 @@ flowchart TD
 | 🔀 **Model routing** | ✅ | Small model for extraction, larger for answers |
 | 🧩 **Context budgeting** | ✅ | Retrieved context packed to a character budget, truncated at a boundary |
 | 🔁 **Model fallback** | ✅ | Opt-in; a streamed answer falls back only before its first token |
+| 💬 **Conversation memory** | ✅ | Threads stored per user, replayed with a bounded, contiguous history |
 
 ### Not implemented yet
 
@@ -69,7 +70,7 @@ Stated explicitly, so nobody wonders whether it was forgotten.
 | Feature | Current behaviour | Why not yet |
 |---|---|---|
 | 🎯 **Cross-encoder re-ranking** | **Hybrid retrieval with reciprocal-rank fusion is implemented** — a second-stage neural re-ranker is not | A cross-encoder is another model to hold in memory, which the laptop budget cannot afford. Fusion covers the case it exists for |
-| 🧠 **Long-term agent memory** | History is retained **per conversation** | Persistent cross-conversation memory is not currently required, and it carries real privacy and tenancy questions |
+| 🧠 **Long-term agent memory** | Conversations are **persisted server-side** and survive a restart; memory does not carry *across* threads | Cross-conversation memory means deciding what the assistant may remember about a person, and for how long. That is a privacy decision, not a storage one |
 | 🖼️ **Multimodal** | Text only | No current use case; scanned documents fail explicitly rather than silently |
 
 ## 🧠 Models

@@ -32,6 +32,8 @@ public sealed class WorkbenchDbContext : DbContext
     public DbSet<AuditRecord> AuditRecords => Set<AuditRecord>();
     public DbSet<TokenUsageRecord> TokenUsage => Set<TokenUsageRecord>();
     public DbSet<CapabilityPolicyRecord> CapabilityPolicies => Set<CapabilityPolicyRecord>();
+    public DbSet<Conversation> Conversations => Set<Conversation>();
+    public DbSet<ConversationMessage> ConversationMessages => Set<ConversationMessage>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -43,6 +45,7 @@ public sealed class WorkbenchDbContext : DbContext
         ConfigureAudit(builder);
         ConfigureQuotas(builder);
         ConfigureCapabilityPolicies(builder);
+        ConfigureConversations(builder);
 
         base.OnModelCreating(builder);
     }
@@ -286,6 +289,55 @@ public sealed class WorkbenchDbContext : DbContext
     /// unrestricted access - a filter failing open on the authorization path.
     /// The store scopes every query by the tenant it was given instead.
     /// </summary>
+    private void ConfigureConversations(ModelBuilder builder)
+    {
+        builder.Entity<Conversation>(entity =>
+        {
+            entity.Property(conversation => conversation.TenantId).HasMaxLength(64).IsRequired();
+            entity.Property(conversation => conversation.UserId).HasMaxLength(128).IsRequired();
+            entity.Property(conversation => conversation.Title).HasMaxLength(200);
+
+            // The only listing this serves: one user's threads, newest first. UserId leads the
+            // index because a query for another user's threads should not be able to use it.
+            entity.HasIndex(conversation =>
+                new { conversation.TenantId, conversation.UserId, conversation.LastMessageAt });
+
+            entity.HasMany(conversation => conversation.Messages)
+                .WithOne(message => message.Conversation)
+                .HasForeignKey(message => message.ConversationId)
+                // Deleting a thread deletes its turns. There is nothing to keep: a message without
+                // its conversation has no owner, and so no rule for who may read it.
+                .OnDelete(DeleteBehavior.Cascade);
+
+            ApplyTenantConventions(entity);
+        });
+
+        builder.Entity<ConversationMessage>(entity =>
+        {
+            entity.HasKey(message => message.Id);
+
+            // Text is unbounded deliberately: a pasted document is a legitimate turn, and the
+            // limit that matters is the input guardrail, which runs before anything is stored.
+            entity.Property(message => message.Text).IsRequired();
+            entity.Property(message => message.ModelId).HasMaxLength(128);
+            entity.Property(message => message.CorrelationId).HasMaxLength(64);
+            entity.Property(message => message.Role).HasConversion<int>();
+
+            entity.HasIndex(message => new { message.ConversationId, message.Sequence }).IsUnique();
+
+            // A message carries no TenantId of its own, so it gets its parent's filter through the
+            // navigation. Without this, a direct query against the messages table would return
+            // rows from every tenant - EF says so explicitly when the filter is missing, and this
+            // is that warning acted on rather than suppressed.
+            //
+            // It does not replace the user check. Tenancy is enforced here; ownership of a thread
+            // by one user inside that tenant is enforced in ConversationStore, because a query
+            // filter has no way to know who is asking.
+            entity.HasQueryFilter(message => _tenantProvider.TenantId == null
+                || message.Conversation!.TenantId == _tenantProvider.TenantId);
+        });
+    }
+
     private static void ConfigureCapabilityPolicies(ModelBuilder builder)
     {
         builder.Entity<CapabilityPolicyRecord>(entity =>

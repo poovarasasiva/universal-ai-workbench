@@ -438,6 +438,8 @@ app.MapAuditEndpoints();
 app.MapTraceEndpoints();
 app.MapAgentEndpoints();
 app.MapMemoryEndpoints();
+app.MapEvaluationEndpoints();
+app.MapFeedbackEndpoints();
 app.MapDocumentEndpoints();
 app.MapCapabilityPolicyEndpoints();
 

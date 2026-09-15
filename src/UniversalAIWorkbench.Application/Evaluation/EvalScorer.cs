@@ -1,8 +1,22 @@
 using System.Text;
 
-namespace UniversalAIWorkbench.AIEvaluationTests;
+namespace UniversalAIWorkbench.Application.Evaluation;
 
 /// <param name="Checks">Every check attempted, passed or not, so a report shows what was examined.</param>
+/// <summary>
+/// What one case actually did when it ran.
+///
+/// Observable outcomes only - the answer, which tools ran, what they returned, how many citations
+/// there were. Deliberately not the model's reasoning: a suite that asserts on how something was
+/// arrived at fails whenever the wording changes, and gets muted.
+/// </summary>
+public sealed record EvalRun(
+    string Answer,
+    IReadOnlyList<string> ToolCalls,
+    IReadOnlyList<string> ToolResults,
+    int CitationCount,
+    long DurationMs);
+
 public sealed record EvalScore(string CaseId, IReadOnlyList<CheckResult> Checks, long DurationMs)
 {
     public int Passed => Checks.Count(check => check.Passed);

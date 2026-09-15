@@ -8,6 +8,7 @@ using UniversalAIWorkbench.Application.Storage;
 using UniversalAIWorkbench.Application.Documents;
 using UniversalAIWorkbench.Application.Capabilities;
 using UniversalAIWorkbench.Application.Chat;
+using UniversalAIWorkbench.Application.Evaluation;
 using UniversalAIWorkbench.Application.Memory;
 using UniversalAIWorkbench.Application.Tracing;
 using UniversalAIWorkbench.Application.Capabilities.Business;
@@ -174,6 +175,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IExecutionTraceSink, ExecutionTraceSink>();
         services.AddScoped<IWorkflowQueue, WorkflowQueue>();
         services.AddScoped<IMemoryStore, MemoryStore>();
+        services.AddScoped<IEvaluationStore, EvaluationStore>();
 
         // One class, two ports. They are separate interfaces because reading and writing the
         // keyword index have different callers and different failure consequences, but there is no

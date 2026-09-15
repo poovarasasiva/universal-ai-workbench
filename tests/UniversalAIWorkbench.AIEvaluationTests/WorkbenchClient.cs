@@ -1,6 +1,8 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 
+using UniversalAIWorkbench.Application.Evaluation;
+
 namespace UniversalAIWorkbench.AIEvaluationTests;
 
 /// <param name="ToolCalls">
@@ -8,13 +10,6 @@ namespace UniversalAIWorkbench.AIEvaluationTests;
 /// answer text. The audit record is the system's own account of what it did; parsing prose for
 /// evidence of a tool call would be guessing.
 /// </param>
-public sealed record EvalRun(
-    string Answer,
-    IReadOnlyList<string> ToolCalls,
-    IReadOnlyList<string> ToolResults,
-    int CitationCount,
-    long DurationMs);
-
 /// <summary>
 /// Drives the running workbench for evaluation.
 ///

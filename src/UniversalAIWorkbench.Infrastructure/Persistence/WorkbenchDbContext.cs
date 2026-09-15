@@ -28,6 +28,9 @@ public sealed class WorkbenchDbContext : DbContext
     public DbSet<ExecutionTraceEntry> ExecutionTraces => Set<ExecutionTraceEntry>();
     public DbSet<Domain.Entities.Memory> Memories => Set<Domain.Entities.Memory>();
     public DbSet<DocumentChunkIndex> DocumentChunkIndex => Set<DocumentChunkIndex>();
+    public DbSet<EvaluationRun> EvaluationRuns => Set<EvaluationRun>();
+    public DbSet<EvaluationResult> EvaluationResults => Set<EvaluationResult>();
+    public DbSet<RunFeedback> RunFeedback => Set<RunFeedback>();
     public DbSet<RunEvent> RunEvents => Set<RunEvent>();
     public DbSet<RunCheckpoint> RunCheckpoints => Set<RunCheckpoint>();
     public DbSet<CapabilityExecution> CapabilityExecutions => Set<CapabilityExecution>();
@@ -429,6 +432,67 @@ public sealed class WorkbenchDbContext : DbContext
 
             entity.HasQueryFilter(chunk => _tenantProvider.TenantId == null
                 || chunk.TenantId == _tenantProvider.TenantId);
+        });
+
+        builder.Entity<EvaluationRun>(entity =>
+        {
+            entity.HasKey(run => run.Id);
+
+            entity.Property(run => run.TenantId).HasMaxLength(64).IsRequired();
+            entity.Property(run => run.Dataset).HasMaxLength(64).IsRequired();
+            entity.Property(run => run.Subject).HasMaxLength(128).IsRequired();
+            entity.Property(run => run.SubjectVersion).HasMaxLength(32);
+            entity.Property(run => run.PromptHash).HasMaxLength(64);
+            entity.Property(run => run.EmbeddingVersion).HasMaxLength(32);
+            entity.Property(run => run.StartedBy).HasMaxLength(256).IsRequired();
+
+            // The read path: the recent history of one dataset, newest first.
+            entity.HasIndex(run => new { run.TenantId, run.Dataset, run.CreatedAt });
+
+            entity.HasMany(run => run.Results)
+                .WithOne()
+                .HasForeignKey(result => result.EvaluationRunId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasQueryFilter(run => _tenantProvider.TenantId == null
+                || run.TenantId == _tenantProvider.TenantId);
+        });
+
+        builder.Entity<EvaluationResult>(entity =>
+        {
+            entity.HasKey(result => result.Id);
+
+            entity.Property(result => result.CaseId).HasMaxLength(128).IsRequired();
+
+            // Comparing two runs reads every result of each, by run.
+            entity.HasIndex(result => new { result.EvaluationRunId, result.CaseId });
+
+            // No tenant filter of its own. A result belongs to a run and is only ever reached
+            // through one, so filtering it separately would be a second rule that could disagree
+            // with the first.
+        });
+
+        builder.Entity<RunFeedback>(entity =>
+        {
+            entity.HasKey(feedback => feedback.Id);
+
+            entity.Property(feedback => feedback.TenantId).HasMaxLength(64).IsRequired();
+            entity.Property(feedback => feedback.UserId).HasMaxLength(256).IsRequired();
+            entity.Property(feedback => feedback.Reason).HasMaxLength(2_000);
+
+            // One person's verdict per run. A second submission replaces rather than accumulates,
+            // which is enforced here so "I changed my mind" does not become two contradictory
+            // opinions from the same person.
+            entity.HasIndex(feedback => new { feedback.WorkflowExecutionId, feedback.UserId })
+                .IsUnique();
+
+            entity.HasOne<WorkflowExecution>()
+                .WithMany()
+                .HasForeignKey(feedback => feedback.WorkflowExecutionId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasQueryFilter(feedback => _tenantProvider.TenantId == null
+                || feedback.TenantId == _tenantProvider.TenantId);
         });
 
         builder.Entity<RunEvent>(entity =>

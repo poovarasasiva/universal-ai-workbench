@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
+using UniversalAIWorkbench.Application.Evaluation;
+
 namespace UniversalAIWorkbench.AIEvaluationTests;
 
 /// <summary>What a dataset must clear, and what it scored when the bar was set.</summary>

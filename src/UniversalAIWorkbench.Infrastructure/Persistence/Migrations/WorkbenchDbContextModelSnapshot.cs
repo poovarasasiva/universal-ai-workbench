@@ -554,6 +554,117 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
                     b.ToTable("DocumentVersions");
                 });
 
+            modelBuilder.Entity("UniversalAIWorkbench.Domain.Entities.EvaluationResult", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CaseId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<int>("ChecksPassed")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ChecksTotal")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("DurationMs")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("EvaluationRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Failures")
+                        .HasColumnType("text");
+
+                    b.Property<double>("Fraction")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("JudgeScore")
+                        .HasColumnType("double precision");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EvaluationRunId", "CaseId");
+
+                    b.ToTable("EvaluationResults");
+                });
+
+            modelBuilder.Entity("UniversalAIWorkbench.Domain.Entities.EvaluationRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("CaseCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("CasesFullyPassed")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Dataset")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<long>("DurationMs")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("EmbeddingVersion")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Models")
+                        .HasColumnType("text");
+
+                    b.Property<string>("PromptHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<double>("Score")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("StartedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("SubjectVersion")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Dataset", "CreatedAt");
+
+                    b.ToTable("EvaluationRuns");
+                });
+
             modelBuilder.Entity("UniversalAIWorkbench.Domain.Entities.ExecutionTraceEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -953,6 +1064,52 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
                     b.ToTable("RunEvents");
                 });
 
+            modelBuilder.Entity("UniversalAIWorkbench.Domain.Entities.RunFeedback", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("Helpful")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("Promoted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("WorkflowExecutionId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkflowExecutionId", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("RunFeedback");
+                });
+
             modelBuilder.Entity("UniversalAIWorkbench.Domain.Entities.TokenUsageRecord", b =>
                 {
                     b.Property<string>("TenantId")
@@ -1173,6 +1330,15 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
                     b.Navigation("Document");
                 });
 
+            modelBuilder.Entity("UniversalAIWorkbench.Domain.Entities.EvaluationResult", b =>
+                {
+                    b.HasOne("UniversalAIWorkbench.Domain.Entities.EvaluationRun", null)
+                        .WithMany("Results")
+                        .HasForeignKey("EvaluationRunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("UniversalAIWorkbench.Domain.Entities.Incident", b =>
                 {
                     b.HasOne("UniversalAIWorkbench.Domain.Entities.Customer", "Customer")
@@ -1221,6 +1387,15 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("UniversalAIWorkbench.Domain.Entities.RunFeedback", b =>
+                {
+                    b.HasOne("UniversalAIWorkbench.Domain.Entities.WorkflowExecution", null)
+                        .WithMany()
+                        .HasForeignKey("WorkflowExecutionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("UniversalAIWorkbench.Domain.Entities.WorkflowStep", b =>
                 {
                     b.HasOne("UniversalAIWorkbench.Domain.Entities.WorkflowExecution", null)
@@ -1243,6 +1418,11 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("UniversalAIWorkbench.Domain.Entities.Document", b =>
                 {
                     b.Navigation("Versions");
+                });
+
+            modelBuilder.Entity("UniversalAIWorkbench.Domain.Entities.EvaluationRun", b =>
+                {
+                    b.Navigation("Results");
                 });
 
             modelBuilder.Entity("UniversalAIWorkbench.Domain.Entities.Order", b =>

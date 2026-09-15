@@ -3,6 +3,8 @@ using FluentAssertions;
 using Xunit;
 using Xunit.Abstractions;
 
+using UniversalAIWorkbench.Application.Evaluation;
+
 namespace UniversalAIWorkbench.AIEvaluationTests;
 
 /// <summary>

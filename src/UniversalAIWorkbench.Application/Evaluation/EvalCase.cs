@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace UniversalAIWorkbench.AIEvaluationTests;
+namespace UniversalAIWorkbench.Application.Evaluation;
 
 /// <summary>
 /// One golden case.

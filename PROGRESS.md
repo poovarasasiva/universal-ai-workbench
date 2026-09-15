@@ -1839,3 +1839,84 @@ Resuming a run that is not paused returns **409**.
 `Paused = 6` is a new enum value rather than a reworking, so every row written before this keeps its
 meaning, and the claim query matches only `Pending` and lapsed-lease `Running` - a paused row is
 invisible to workers without the query knowing the value exists.
+
+
+## Evolution plan, Stage 6 - evaluation platform  `[~]`
+
+The storage and comparison half. `EvalRunner` driving cases from the API, the advisory judge,
+retrieval recall@k, inspect-replay and the nightly CI job are **not** done.
+
+### The problem
+
+A score was a number a test printed and then lost. "Is this prompt better than the one we had?"
+could only be answered from memory, and comparing two changes meant comparing two people's
+recollections of two console outputs.
+
+### The scorer moved to Application
+
+`EvalCase`, `EvalRun` and `EvalScorer` lived in the test project, so the platform could not use its
+own definition of what passes. They are now in Application and the test harness references them -
+one definition, two callers, rather than a second scorer that agrees until it does not.
+
+### A score without its conditions is not a measurement
+
+A stored run carries the subject, its version, the **hash of the instructions it actually ran**, the
+model per role and the embedding version. That is the same reasoning the JSONL baseline already used
+for its `measuredWith` block; this puts it somewhere two runs can be compared programmatically.
+
+The prompt hash is what makes a comparison trustworthy. A version is written by hand and a config
+edit does not move it, so two runs can claim the same version while measuring different prompts -
+exactly the case somebody runs an evaluation to settle.
+
+### Warnings rather than refusals
+
+`GET /api/evals/compare?a=&b=` reports what moved, worst regression first, and says when the two runs
+are not really comparable:
+
+| Situation | Why it is worth saying |
+|---|---|
+| Different datasets | The scores are measuring different things |
+| Different subjects | Not a before-and-after of one thing |
+| **The same prompt hash on both sides** | The interesting null result - the prompt did not change, so the difference is variation |
+| A case present in the earlier run only | The average moved for a reason unrelated to the change |
+| **A run that never completed** | Its stored score is zero, so the comparison reports a change the size of the other run's score |
+
+Warnings rather than refusals because comparing across a model change is sometimes exactly what
+somebody wants. Doing it *without noticing* is the failure.
+
+The last row was found by a test of my own that was wrong: it asserted a score change while leaving
+both stored scores at zero. The test was at fault, but it exposed a real case - an incomplete run
+compared against a finished one silently reports the other run's whole score as a movement.
+
+### Datasets stay in Git
+
+The plan said to import the JSONL into Postgres and keep the JSONL as the source. Runs and results
+are stored; the cases are not. A golden case that could be edited through an API is a golden case
+that quietly stops being golden - they are reviewed like code, and that is the point of them.
+
+### Feedback
+
+`POST /api/workflows/{id}/feedback` records whether an answer was helpful, with an optional reason.
+Binary rather than a five-point scale, which invites a middle nobody can act on. One verdict per
+person per run, replaced rather than accumulated - "I changed my mind" should not become two
+contradictory opinions from the same person, and a replacement clears the promotion flag so an
+administrator looks again before it counts as a golden case.
+
+Anyone who can see a run can rate it. Restricting feedback to administrators would collect it from
+the people least likely to be surprised by an answer.
+
+### Reading runs needs admin.manage
+
+A run records which model and which prompt a deployment uses and how well they work. That is
+operational detail rather than something every authenticated caller should see.
+
+### Not done in this stage
+
+- `EvalRunner` executing cases from the API. Runs can be stored and compared; nothing yet writes one
+  except a caller doing it by hand.
+- The advisory LLM judge. The `JudgeScore` column exists and is always null, which is the one thing
+  the brief was explicit about - it is recorded beside the deterministic verdict and never folded
+  into pass or fail.
+- Retrieval recall@k / MRR evaluators.
+- Inspect-replay in the run detail page.
+- The nightly CI job. PR CI is unchanged, as the brief asked.

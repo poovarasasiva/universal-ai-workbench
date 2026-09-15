@@ -112,10 +112,56 @@ A separate **stop reason** does:
 | Workflow | Does | Pauses |
 |---|---|---|
 | `general-assistant` | Single-agent chat with tools | no |
+| `knowledge-rag` | Answers from indexed documents, with citations | no |
 | `order-status` | Looks up a record and explains it | no |
 | `incident-investigation` | Searches incidents, correlates, summarises | no |
 | `order-action` | Acts on an order — cancellation | **yes** |
 | `deep-research` | Plans searches, fetches sources, synthesises with citations | no |
+| `goal` | Plans its own steps towards a goal, and replans when one fails | no |
+
+## 🧭 Planning, and replanning
+
+Every workflow above except `goal` is **straight-line**: a person decided the steps in advance and
+wrote them down. That is the right default — a fixed sequence is easier to read, to test and to
+predict, and most work has a known shape.
+
+`goal` is for the case where it does not. The model proposes the steps; the platform decides whether
+they are allowed and runs them.
+
+```text
+🎯 Goal
+     ↓
+🧠 Planner proposes steps          ← model
+     ↓
+✅ Validator accepts or refuses      ← deterministic code
+     ↓
+⚙️ Executor runs the ready steps    ← the ordinary capability gate
+     ↓
+👁️ Evaluate — did it work?
+     ↓            ↘ no
+🔁 Replan                        → back to the validator
+```
+
+### The validator is the point
+
+A plan arrives as model output, which means it can be nonsense. It is refused **before anything
+runs** if it is empty, too long, depends on itself, depends on a step that does not exist, reuses a
+step id, or contains a cycle.
+
+The cycle check returns the **actual path** rather than the word "cycle", because a person reading
+"there is a cycle somewhere" cannot act on it.
+
+:::note Steps are not a new kind of privilege
+A planned step is executed through exactly the same capability gate as everything else: authorize,
+tenant policy, approval, timeout, audit. Planning changes **which** capability is asked for. It
+never changes **whether** the caller may have it.
+:::
+
+:::tip Found by running it, not by reading it
+`WorkflowContext` originally held a single "current step". Under parallel execution two steps both
+numbered themselves 2 and one stayed `Running` for ever. An explicit step scope with a serialised
+sequence assignment fixed it — but only running it in parallel ever showed the problem.
+:::
 
 ## Deep dive
 

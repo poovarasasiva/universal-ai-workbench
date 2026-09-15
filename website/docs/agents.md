@@ -90,6 +90,32 @@ deserialised to `false`, **silently discarding a correctly-read source**.
 The input check publishes an activity event, so a progress display does not jump from "sent" to
 "refused" and make it look like the model's verdict.
 
+## 🖼️ Images
+
+Accepted properly, or refused honestly. There is no third option where an image is half-accepted and
+fails later somewhere confusing.
+
+**Off by default, and the default is honest rather than cautious.** The local profile has no vision
+model, so accepting an image would mean failing at the model call — which surfaces as a provider
+error the caller cannot act on. Refusing up front gives them a reason instead.
+
+### Every check runs on the bytes, never on the label
+
+A declared media type is a **claim made by the caller**, and it travels straight into a provider
+request. So the platform reads the decoded bytes and checks them against what was claimed.
+
+| Check | Why it is done this way |
+|---|---|
+| Magic numbers must match the declared type | Trusting the label is how something that is not an image reaches a decoder |
+| Size measured **after** decoding | base64 inflates by about a third, so a limit on the encoded string quietly admits a third more data than it advertises |
+| Allow-list of types | Not a deny-list — a deny-list is a guess about what is dangerous |
+| A count limit | One request should not carry an album |
+
+:::note Why SVG is not an accepted image
+It is a document, not an image: it can carry script and external references. No vision model needs
+it, so nothing is lost by refusing it and something real is gained.
+:::
+
 ## 👁️ Showing the work
 
 The platform publishes what it is doing, over server-sent events:

@@ -1106,7 +1106,9 @@ worth for most deployments, and is as much of the reason it is off by default as
 
 ### Still open after Phase 6
 
-- The planner and image support are in `PROGRESS.md` and in code, but have **no page on the
-  documentation site** yet. `run_code` does.
+- Documentation now covers all three: `run_code` in `capabilities.md`, the planner in
+  `workflows.md`, images in `agents.md`. Checked against the **live registry** rather than against
+  memory, which found two more errors: the workflow table was missing `knowledge-rag` entirely, and
+  the permission count was stale in four places.
 - Step-level checkpointing remains open. It is now a **cost** problem rather than a safety one:
   a resumed approval re-runs from the top, and no un-gated write precedes an approval point today.

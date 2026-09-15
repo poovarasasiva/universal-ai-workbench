@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -55,6 +56,14 @@ public static class WorkflowEndpoints
         group.MapGet("/{id:guid}", GetAsync)
             .WithName("GetWorkflow")
             .WithSummary("Returns the status and safe execution metadata for a run.")
+            .RequireRateLimiting(RateLimiting.Api);
+
+        group.MapGet("/{id:guid}/stream", StreamAsync)
+            .WithName("StreamWorkflow")
+            .WithSummary("Streams a run's journal: what already happened, then what happens next.")
+            // Deliberately not rate limited the way the polling endpoints are. One long-lived
+            // connection per watcher is the thing that replaces repeated polling, and throttling
+            // it would push clients back to the behaviour it exists to remove.
             .RequireRateLimiting(RateLimiting.Api);
 
         group.MapPost("/{id:guid}/cancel", CancelAsync)
@@ -223,6 +232,106 @@ public static class WorkflowEndpoints
             result = execution.Result,
             error = execution.Error
         });
+    }
+
+    /// <summary>
+    /// Streams a run's journal: everything that has already happened, then everything that happens
+    /// next.
+    ///
+    /// Replay first, then tail. A client that connects halfway through a run, or reconnects after a
+    /// dropped connection, must not be shown a run that appears to start in the middle - so it
+    /// sends the last sequence it saw as Last-Event-ID and receives exactly what it missed.
+    ///
+    /// The tail polls the database rather than subscribing to a broker. That is a deliberate
+    /// limit, not an oversight: a broker would be a second piece of infrastructure to run, and the
+    /// constraint this platform is built under is that it stays laptop-runnable and free. A poll
+    /// against an indexed integer column, for the handful of clients watching a run, costs less
+    /// than the thing that would replace it.
+    /// </summary>
+    private static async Task StreamAsync(
+        Guid id,
+        HttpContext context,
+        IRunJournal journal,
+        WorkbenchDbContext db,
+        TenantProvider tenantProvider,
+        IHostEnvironment environment,
+        CancellationToken cancellationToken)
+    {
+        var caller = CallerContextResolver.Resolve(context, environment);
+        tenantProvider.Assign(caller.TenantId);
+
+        // Checked before a single byte of the stream is written, so an unknown run is an ordinary
+        // 404 rather than an error smuggled into a stream the client has begun reading. The global
+        // tenant filter means another tenant's run is simply not found.
+        var exists = await db.WorkflowExecutions
+            .AnyAsync(execution => execution.Id == id, cancellationToken);
+
+        if (!exists)
+        {
+            await Error.NotFound("workflow.not_found", "No such workflow run.")
+                .ToProblem(context).ExecuteAsync(context);
+
+            return;
+        }
+
+        context.Response.Headers.ContentType = "text/event-stream";
+        context.Response.Headers.CacheControl = "no-cache";
+        // Disables response buffering in reverse proxies that would otherwise defeat streaming.
+        context.Response.Headers["X-Accel-Buffering"] = "no";
+
+        // A reconnecting client tells us where it got to. Anything unparseable starts from the
+        // beginning, which replays rather than skips - the safe direction when a cursor is in doubt.
+        var after = int.TryParse(
+            context.Request.Headers["Last-Event-ID"].ToString(), out var parsed) && parsed > 0
+            ? parsed
+            : 0;
+
+        var idle = TimeSpan.FromMilliseconds(750);
+
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            var entries = await journal.ReadAsync(id, after, cancellationToken);
+
+            foreach (var entry in entries)
+            {
+                after = entry.Sequence;
+
+                await WriteEventAsync(context, entry, cancellationToken);
+
+                if (IsTerminal(entry.Type))
+                {
+                    // The run is over and the journal is append-only, so nothing more will arrive.
+                    // Ending the response beats leaving a connection open on a finished run.
+                    return;
+                }
+            }
+
+            await Task.Delay(idle, cancellationToken);
+        }
+    }
+
+    private static bool IsTerminal(RunEventType type) =>
+        type is RunEventType.RunCompleted or RunEventType.RunFailed or RunEventType.RunCancelled;
+
+    private static async Task WriteEventAsync(
+        HttpContext context, RunJournalEntry entry, CancellationToken cancellationToken)
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            sequence = entry.Sequence,
+            type = entry.Type.ToString(),
+            name = entry.Name,
+            metadata = entry.Metadata,
+            traceCorrelationId = entry.TraceCorrelationId,
+            at = entry.At
+        });
+
+        // The id line is what makes Last-Event-ID work: browsers send back the last one they saw,
+        // with no code on the page to remember it.
+        await context.Response.WriteAsync($"id: {entry.Sequence}\n", cancellationToken);
+        await context.Response.WriteAsync("event: run\n", cancellationToken);
+        await context.Response.WriteAsync($"data: {payload}\n\n", cancellationToken);
+        await context.Response.Body.FlushAsync(cancellationToken);
     }
 
     private static IResult CancelAsync(

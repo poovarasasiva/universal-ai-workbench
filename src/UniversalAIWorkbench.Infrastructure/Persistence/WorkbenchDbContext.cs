@@ -26,6 +26,8 @@ public sealed class WorkbenchDbContext : DbContext
     public DbSet<Conversation> Conversations => Set<Conversation>();
     public DbSet<ConversationMessage> ConversationMessages => Set<ConversationMessage>();
     public DbSet<ExecutionTraceEntry> ExecutionTraces => Set<ExecutionTraceEntry>();
+    public DbSet<RunEvent> RunEvents => Set<RunEvent>();
+    public DbSet<RunCheckpoint> RunCheckpoints => Set<RunCheckpoint>();
     public DbSet<CapabilityExecution> CapabilityExecutions => Set<CapabilityExecution>();
 
     protected override void OnModelCreating(ModelBuilder builder)
@@ -380,6 +382,50 @@ public sealed class WorkbenchDbContext : DbContext
 
     private void ConfigureTraces(ModelBuilder builder)
     {
+        builder.Entity<RunEvent>(entity =>
+        {
+            entity.HasKey(record => record.Id);
+
+            entity.Property(record => record.TenantId).HasMaxLength(64).IsRequired();
+            entity.Property(record => record.Name).HasMaxLength(256);
+            entity.Property(record => record.TraceCorrelationId).HasMaxLength(64);
+            entity.Property(record => record.Type).HasConversion<int>();
+
+            // Unique per run. Two events claiming position 4 would make the stream's cursor
+            // ambiguous, and a reconnecting client would either replay one twice or skip one -
+            // which is exactly the bug that made parallel workflow steps share a number.
+            entity.HasIndex(record => new { record.WorkflowExecutionId, record.Sequence }).IsUnique();
+
+            entity.HasOne<WorkflowExecution>()
+                .WithMany()
+                .HasForeignKey(record => record.WorkflowExecutionId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasQueryFilter(record => _tenantProvider.TenantId == null
+                || record.TenantId == _tenantProvider.TenantId);
+        });
+
+        builder.Entity<RunCheckpoint>(entity =>
+        {
+            entity.HasKey(record => record.Id);
+
+            entity.Property(record => record.TenantId).HasMaxLength(64).IsRequired();
+            entity.Property(record => record.State).IsRequired();
+
+            // One per run, replaced as it advances. A unique index rather than a convention,
+            // because two checkpoints for one run would mean a resume had to guess which was
+            // current - and guessing wrong repeats work that already happened.
+            entity.HasIndex(record => record.WorkflowExecutionId).IsUnique();
+
+            entity.HasOne<WorkflowExecution>()
+                .WithMany()
+                .HasForeignKey(record => record.WorkflowExecutionId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasQueryFilter(record => _tenantProvider.TenantId == null
+                || record.TenantId == _tenantProvider.TenantId);
+        });
+
         builder.Entity<ExecutionTraceEntry>(entity =>
         {
             entity.HasKey(trace => trace.Id);

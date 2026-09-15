@@ -1231,3 +1231,109 @@ meaning something.
 `./scripts/verify.ps1` green: **433 backend + 175 frontend + 47 evals**, 5/5 mutations caught, each
 by a named test. Migration `RunProvenanceAndStepTokens` adds three nullable columns, so existing rows
 keep working.
+
+
+## Evolution plan, Stage 3 - run journal, checkpoint/resume, run stream  `[~]`
+
+Implements most of Stage 3 of `docs/implementation-brief.md`. The acceptance criterion that mattered
+- kill the API mid-run and have it resume without repeating completed steps - is met and proved
+live. Pause/resume endpoints and the frontend wiring are not done.
+
+### What was built
+
+| Piece | Shape |
+|---|---|
+| `RunEvents` | Append-only journal, sequence unique per run, **no payloads** |
+| `RunCheckpoints` | One row per run, replaced as it advances, cleared on completion |
+| `GET /api/workflows/{id}/stream` | SSE: replay from `Last-Event-ID`, then tail |
+
+Events are emitted from `WorkflowContext`, not by each workflow, so every existing workflow gained a
+history without being edited - and one written tomorrow cannot forget to record itself.
+
+### The journal holds no payloads
+
+Metadata carries counts, names, reason codes and durations. Prompts, arguments, tool results and
+retrieved text stay in the opt-in, self-expiring trace store, and an event points at them by
+correlation id. A reader following that pointer may find nothing, because traces expire and the
+journal does not - which is the honest outcome, and better than the journal keeping its own
+permanent copy of everything a model saw.
+
+There is a test asserting the exact property list of a journal entry, because the moment a payload
+field is added is the moment this stops being true and nothing else would notice.
+
+### Two bugs that only running it could have found
+
+**Every journal write was failing silently.** The connection is configured with
+`EnableRetryOnFailure`, and `NpgsqlRetryingExecutionStrategy` refuses a user-initiated transaction
+outright - it cannot replay half of one. `AppendAsync` threw on `BeginTransactionAsync` every single
+time, and the deliberate best-effort catch swallowed it. The runs looked perfectly healthy; the
+journal table was empty.
+
+The design decision was right - a run that produced a good answer must not fail because its history
+could not be written - but it hid a total failure. Fixed by going through
+`Database.CreateExecutionStrategy()`, which also makes the unique sequence index safe under
+concurrency: two steps finishing together can read the same maximum, and the loser retries with a
+fresh number.
+
+**Checkpointing per batch lost work.** The first kill test resumed, correctly skipped planning, and
+then re-ran a lookup it had already done. The plan's two steps were independent, so they ran in one
+parallel batch, and the checkpoint was only written after the whole batch finished - so the only
+state on disk still said every step was pending. Now saved as each step completes, serialised by a
+semaphore so two parallel saves cannot tear the same plan into a mixture of two moments.
+
+### Live evidence
+
+Killed the API with two steps done, restarted, and read the journal back:
+
+```
+ 1 RunStarted    goal
+ 2 StepStarted   Plan the work
+ 3 StepCompleted -
+ 4 PlanRevised   Initial plan
+ 5 StepStarted   Get customer details for CUST-1001
+ 6 StepStarted   Get the status of the most recent orders for CUST-1001
+ 7 StepCompleted Get the status of the most recent orders for CUST-1001
+--- process killed ---
+ 8 RunResumed    goal
+ 9 StepStarted   Get customer details for CUST-1001
+10 StepCompleted Get customer details for CUST-1001
+11 RunCompleted  goal
+```
+
+Three things in that trace are the acceptance:
+
+- **`RunResumed`, not a second `RunStarted`.** A run showing two starts reads as having been run
+  twice, which is the thing checkpointing exists to prevent.
+- **No second "Plan the work".** Planning is a model call; it was not repeated.
+- **The orders step never reappears.** It had succeeded, so it was not attempted again. The customer
+  step does reappear, correctly - it was still running when the process died, so it never completed.
+
+The checkpoint row read `CompletedSteps = 1` before the restart and was gone after completion.
+
+SSE, against that run:
+
+```
+Last-Event-ID: 9  ->  stream resumes at id 10, skipping 1-9
+another tenant    ->  HTTP 404
+```
+
+### A reporting bug the resume exposed
+
+`MarkCompletedAsync` assigned `execution.StepCount` from the resumed attempt's context, which counts
+only that attempt's steps - so a run that survived a restart reported doing less work than its own
+step rows showed. Now takes the larger of the two, for steps and tool calls both.
+
+### Not done in this stage
+
+- `POST /api/workflows/{id}/pause|resume`. Cancel exists; pause does not.
+- The frontend run view still polls. The endpoint it needs is live and tested with curl, but the
+  Angular side is not wired to it, so "the browser run view updates live without polling" is
+  **not** met.
+- Checkpointing is in `PlanExecutor`, so it covers `goal`. The straight-line workflows do not
+  checkpoint - they have no intermediate state worth resuming from, but an approval-gated one will
+  when Stage 7 adds interrupts.
+
+### Verification
+
+`./scripts/verify.ps1` green: **451 backend + 175 frontend + 47 evals**, 5/5 mutations caught.
+Migration `RunJournalAndCheckpoints` adds two new tables and touches nothing existing.

@@ -6,6 +6,7 @@ using UniversalAIWorkbench.Application.Configuration;
 using UniversalAIWorkbench.Application.Planning;
 using UniversalAIWorkbench.Application.Workflows;
 using UniversalAIWorkbench.Domain.Common;
+using UniversalAIWorkbench.Domain.Entities;
 
 namespace UniversalAIWorkbench.AI.Planning;
 
@@ -38,15 +39,21 @@ public sealed class PlanExecutor
 {
     private readonly Planner _planner;
     private readonly IOptionsMonitor<PlanningOptions> _options;
+    private readonly IRunCheckpointStore _checkpoints;
+    private readonly IRunJournal _journal;
     private readonly ILogger<PlanExecutor> _logger;
 
     public PlanExecutor(
         Planner planner,
         IOptionsMonitor<PlanningOptions> options,
+        IRunCheckpointStore checkpoints,
+        IRunJournal journal,
         ILogger<PlanExecutor> logger)
     {
         _planner = planner;
         _options = options;
+        _checkpoints = checkpoints;
+        _journal = journal;
         _logger = logger;
     }
 
@@ -64,26 +71,67 @@ public sealed class PlanExecutor
     {
         var options = _options.CurrentValue;
 
-        if (!await context.BeginStepAsync("Planner", "Plan the work", cancellationToken))
-        {
-            return Error.Workflow("workflow.step_limit", "The workflow reached its step limit.");
-        }
+        // A checkpoint from an earlier attempt, if this run has been here before. The plan already
+        // carries each step's status and result, so it is the checkpoint - there is no second
+        // representation of progress to keep in step with the first.
+        var resumed = await _checkpoints
+            .LoadAsync<Plan>(context.ExecutionId, cancellationToken)
+            .ConfigureAwait(false);
 
-        var planned = await _planner.PlanAsync(goal, capabilities, cancellationToken).ConfigureAwait(false);
-
-        if (!planned.IsSuccess)
-        {
-            await context.FailStepAsync(planned.Error!.Message, cancellationToken);
-            return Result<PlanExecution>.Failure(planned.Error!);
-        }
-
-        var plan = planned.Value;
-
-        await context.CompleteStepAsync(
-            $"Planned {plan.Steps.Count} step(s): {string.Join("; ", plan.Steps.Select(s => s.Description))}",
-            cancellationToken);
-
+        Plan plan;
         var replans = 0;
+
+        if (resumed is not null)
+        {
+            plan = resumed;
+
+            var done = plan.Steps.Count(step => step.Status == PlanStepStatus.Succeeded);
+
+            // Any step recorded as Running belonged to the attempt that died. It never completed,
+            // so it must run again - left as Running it would block every step depending on it and
+            // the plan would stall with nothing runnable.
+            foreach (var step in plan.Steps.Where(step => step.Status == PlanStepStatus.Running))
+            {
+                step.Status = PlanStepStatus.Pending;
+            }
+
+            _logger.LogInformation(
+                "Resuming run {ExecutionId} from a checkpoint: {Done} of {Total} step(s) already done.",
+                context.ExecutionId, done, plan.Steps.Count);
+
+            // The step rows for the completed steps already exist from the first attempt, so no
+            // new ones are begun for them. That is the visible proof of resumption: the run's step
+            // count does not grow by re-doing work.
+        }
+        else
+        {
+            if (!await context.BeginStepAsync("Planner", "Plan the work", cancellationToken))
+            {
+                return Error.Workflow("workflow.step_limit", "The workflow reached its step limit.");
+            }
+
+            var planned = await _planner
+                .PlanAsync(goal, capabilities, cancellationToken).ConfigureAwait(false);
+
+            if (!planned.IsSuccess)
+            {
+                await context.FailStepAsync(planned.Error!.Message, cancellationToken);
+                return Result<PlanExecution>.Failure(planned.Error!);
+            }
+
+            plan = planned.Value;
+
+            await context.CompleteStepAsync(
+                $"Planned {plan.Steps.Count} step(s): {string.Join("; ", plan.Steps.Select(s => s.Description))}",
+                cancellationToken);
+
+            await _journal
+                .AppendAsync(context.ExecutionId, RunEventType.PlanRevised, cancellationToken,
+                    "Initial plan", new { steps = plan.Steps.Count, replans = 0 })
+                .ConfigureAwait(false);
+
+            await SaveAsync(plan, context, cancellationToken).ConfigureAwait(false);
+        }
 
         while (!plan.IsComplete())
         {
@@ -111,8 +159,20 @@ public sealed class PlanExecutor
             // holds a model conversation and a local runtime serving several completes none faster.
             var batch = ready.Take(options.MaxParallelSteps).ToList();
 
-            var outcomes = await Task.WhenAll(batch.Select(step =>
-                    RunOneAsync(step, plan, context, runStep, cancellationToken)))
+            // Checkpointed as each step finishes, not after the batch. Saving per batch looked
+            // right and was not: independent steps run together, so a kill partway through a batch
+            // lost every step that had already succeeded in it. That is precisely what happened -
+            // a resumed run skipped planning, correctly, and then re-ran a lookup it had already
+            // done, because the only checkpoint on disk still said every step was pending.
+            var outcomes = await Task.WhenAll(batch.Select(async step =>
+                {
+                    var outcome = await RunOneAsync(step, plan, context, runStep, cancellationToken)
+                        .ConfigureAwait(false);
+
+                    await SaveAsync(plan, context, cancellationToken).ConfigureAwait(false);
+
+                    return outcome;
+                }))
                 .ConfigureAwait(false);
 
             if (outcomes.Any(outcome => outcome == StepOutcome.OutOfBudget))
@@ -168,6 +228,46 @@ public sealed class PlanExecutor
         }
 
         return Result<PlanExecution>.Success(new PlanExecution(plan, replans));
+    }
+
+    /// <summary>
+    /// Writes the plan as the run's checkpoint.
+    ///
+    /// Best effort, like the journal. A checkpoint that fails to save costs a resumed run some
+    /// repeated work; a checkpoint that fails a run that is working costs the answer.
+    /// </summary>
+    /// <summary>
+    /// Serialises checkpoint writes.
+    ///
+    /// Steps run in parallel and all write the same plan object. Without this, two saves can
+    /// serialise the same graph while a third mutates it, and the row that lands is a mixture of
+    /// two moments - which is a worse thing to resume from than either of them.
+    /// </summary>
+    private readonly SemaphoreSlim _checkpointGate = new(1, 1);
+
+    private async Task SaveAsync(
+        Plan plan, IWorkflowContext context, CancellationToken cancellationToken)
+    {
+        await _checkpointGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            var done = plan.Steps.Count(step => step.Status == PlanStepStatus.Succeeded);
+
+            await _checkpoints
+                .SaveAsync(context.ExecutionId, plan, done, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(
+                ex, "Could not checkpoint run {ExecutionId}; a resume would repeat work.",
+                context.ExecutionId);
+        }
+        finally
+        {
+            _checkpointGate.Release();
+        }
     }
 
     private enum StepOutcome

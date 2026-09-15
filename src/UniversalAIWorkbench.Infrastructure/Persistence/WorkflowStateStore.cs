@@ -127,8 +127,12 @@ public sealed class WorkflowStateStore : IWorkflowStateStore
         {
             execution.Status = WorkflowStatus.Completed;
             execution.Result = result;
-            execution.StepCount = stepCount;
-            execution.ToolCallCount = toolCallCount;
+
+            // The larger of what this attempt did and what the run already showed. A resumed run's
+            // context counts only the steps of that attempt, so assigning it directly would report
+            // a run that survived a restart as having done less work than its own step rows show.
+            execution.StepCount = Math.Max(execution.StepCount, stepCount);
+            execution.ToolCallCount = Math.Max(execution.ToolCallCount, toolCallCount);
 
             // Left alone when the provider reported nothing, rather than written as zero. A run
             // whose cost is unknown and a run that cost nothing are different facts, and only one

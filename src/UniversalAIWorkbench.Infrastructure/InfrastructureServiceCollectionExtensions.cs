@@ -172,6 +172,8 @@ public static class InfrastructureServiceCollectionExtensions
         // fixed at boot would ignore a change to it.
         services.AddScoped<IExecutionTraceSink, ExecutionTraceSink>();
         services.AddScoped<IWorkflowQueue, WorkflowQueue>();
+        services.AddScoped<IRunJournal, RunJournalStore>();
+        services.AddScoped<IRunCheckpointStore, RunCheckpointStore>();
         services.AddScoped<ICapabilityIdempotencyStore, CapabilityIdempotencyStore>();
 
         // Registered whether or not code execution is enabled. The runner decides per call from

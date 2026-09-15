@@ -53,6 +53,8 @@ public sealed class WorkflowEngine
     private readonly CapabilityToolProvider _toolProvider;
     private readonly IWorkflowStateStore _stateStore;
     private readonly IOptionsMonitor<WorkflowOptions> _options;
+    private readonly IRunJournal _journal;
+    private readonly IRunCheckpointStore _checkpoints;
     private readonly ILogger<WorkflowEngine> _logger;
 
     public WorkflowEngine(
@@ -60,12 +62,16 @@ public sealed class WorkflowEngine
         CapabilityToolProvider toolProvider,
         IWorkflowStateStore stateStore,
         IOptionsMonitor<WorkflowOptions> options,
+        IRunJournal journal,
+        IRunCheckpointStore checkpoints,
         ILogger<WorkflowEngine> logger)
     {
         _registry = registry;
         _toolProvider = toolProvider;
         _stateStore = stateStore;
         _options = options;
+        _journal = journal;
+        _checkpoints = checkpoints;
         _logger = logger;
     }
 
@@ -103,6 +109,7 @@ public sealed class WorkflowEngine
         var context = new WorkflowContext(
             _toolProvider.CreateFor(caller, definition, executionId, limits.MaxToolCalls),
             _stateStore,
+            _journal,
             executionId,
             limits.MaxSteps,
             limits.MaxToolCalls,
@@ -123,6 +130,23 @@ public sealed class WorkflowEngine
 
         await _stateStore
             .MarkRunningAsync(executionId, cancellationToken)
+            .ConfigureAwait(false);
+
+        // Resumed rather than started when a checkpoint survives from an earlier attempt. Worth
+        // distinguishing in the history: a run with two RunStarted events reads as having been
+        // run twice, which is exactly the thing checkpointing exists to stop.
+        var resuming = await _checkpoints
+            .LoadAsync<object>(executionId, cancellationToken)
+            .ConfigureAwait(false) is not null;
+
+        await _journal
+            .AppendAsync(
+                executionId,
+                resuming ? RunEventType.RunResumed : RunEventType.RunStarted,
+                cancellationToken,
+                definition.Name,
+                new { attempt = resuming ? "resume" : "first" },
+                caller.CorrelationId)
             .ConfigureAwait(false);
 
         try
@@ -146,6 +170,11 @@ public sealed class WorkflowEngine
                     .MarkFailedAsync(executionId, result.Error!.Message, cancellationToken)
                     .ConfigureAwait(false);
 
+                await _journal
+                    .AppendAsync(executionId, RunEventType.RunFailed, cancellationToken,
+                        definition.Name, new { code = result.Error.Code })
+                    .ConfigureAwait(false);
+
                 return result;
             }
 
@@ -155,6 +184,11 @@ public sealed class WorkflowEngine
                 // different process after a human decides - approvals routinely outlive a request.
                 await _stateStore
                     .MarkWaitingForApprovalAsync(executionId, cancellationToken)
+                    .ConfigureAwait(false);
+
+                await _journal
+                    .AppendAsync(executionId, RunEventType.InterruptRaised, cancellationToken,
+                        definition.Name, new { kind = "approval" })
                     .ConfigureAwait(false);
 
                 _logger.LogInformation(
@@ -177,6 +211,21 @@ public sealed class WorkflowEngine
                     runOutput)
                 .ConfigureAwait(false);
 
+            await _journal
+                .AppendAsync(executionId, RunEventType.RunCompleted, cancellationToken,
+                    definition.Name,
+                    new
+                    {
+                        steps = context.StepCount,
+                        toolCalls = context.ToolCallCount,
+                        durationMs = stopwatch.ElapsedMilliseconds
+                    })
+                .ConfigureAwait(false);
+
+            // A finished run cannot be resumed, so its checkpoint is only a copy of state waiting
+            // to be misread.
+            await _checkpoints.ClearAsync(executionId, CancellationToken.None).ConfigureAwait(false);
+
             _logger.LogInformation(
                 "Workflow {Workflow} completed in {Elapsed}ms using {Steps} step(s).",
                 definition.Name, stopwatch.ElapsedMilliseconds, context.StepCount);
@@ -188,6 +237,12 @@ public sealed class WorkflowEngine
             // The caller cancelled. Recorded as cancelled, not failed - the distinction matters
             // when reading run history.
             await _stateStore.MarkCancelledAsync(executionId, CancellationToken.None).ConfigureAwait(false);
+
+            await _journal
+                .AppendAsync(executionId, RunEventType.RunCancelled, CancellationToken.None,
+                    definition.Name)
+                .ConfigureAwait(false);
+
             return Error.Timeout("workflow.cancelled", "The workflow was cancelled.");
         }
         catch (OperationCanceledException)

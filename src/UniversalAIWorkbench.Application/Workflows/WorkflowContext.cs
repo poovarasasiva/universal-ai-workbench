@@ -31,6 +31,7 @@ internal sealed class WorkflowContext : IWorkflowContext
 {
     private readonly WorkflowToolSet _toolSet;
     private readonly IWorkflowStateStore _stateStore;
+    private readonly IRunJournal _journal;
     private readonly Guid _executionId;
     private readonly int _maxSteps;
     private readonly int _maxToolCalls;
@@ -48,6 +49,7 @@ internal sealed class WorkflowContext : IWorkflowContext
     public WorkflowContext(
         WorkflowToolSet toolSet,
         IWorkflowStateStore stateStore,
+        IRunJournal journal,
         Guid executionId,
         int maxSteps,
         int maxToolCalls,
@@ -55,11 +57,14 @@ internal sealed class WorkflowContext : IWorkflowContext
     {
         _toolSet = toolSet;
         _stateStore = stateStore;
+        _journal = journal;
         _executionId = executionId;
         _maxSteps = maxSteps;
         _maxToolCalls = maxToolCalls;
         _logger = logger;
     }
+
+    public Guid ExecutionId => _executionId;
 
     public IList<AITool> Tools => _toolSet.Tools;
 
@@ -97,6 +102,14 @@ internal sealed class WorkflowContext : IWorkflowContext
             .BeginStepAsync(_executionId, StepCount, actor, name, cancellationToken)
             .ConfigureAwait(false);
 
+        // Journalled here, not by the workflow. Every workflow already calls BeginStepAsync, so
+        // they all gain a history without being edited - and a workflow written tomorrow cannot
+        // forget to record itself.
+        await _journal
+            .AppendAsync(_executionId, RunEventType.StepStarted, cancellationToken,
+                name, new { actor, sequence = StepCount })
+            .ConfigureAwait(false);
+
         return true;
     }
 
@@ -106,16 +119,29 @@ internal sealed class WorkflowContext : IWorkflowContext
     public Task FailStepAsync(string reason, CancellationToken cancellationToken) =>
         FinishStepAsync("failed", reason, cancellationToken);
 
-    private Task FinishStepAsync(string status, string summary, CancellationToken cancellationToken)
+    private async Task FinishStepAsync(
+        string status, string summary, CancellationToken cancellationToken)
     {
         if (_currentStepId is not { } id)
         {
-            return Task.CompletedTask;
+            return;
         }
 
         var (input, output) = _currentStepStart.Since(Ledger.Read());
 
-        return _stateStore.CompleteStepAsync(id, status, summary, cancellationToken, input, output);
+        await _stateStore
+            .CompleteStepAsync(id, status, summary, cancellationToken, input, output)
+            .ConfigureAwait(false);
+
+        // Counts and a status, never the summary's subject matter beyond what a step name already
+        // says. The journal holds no payloads.
+        await _journal
+            .AppendAsync(
+                _executionId,
+                status == "completed" ? RunEventType.StepCompleted : RunEventType.StepFailed,
+                cancellationToken,
+                metadata: new { sequence = StepCount, inputTokens = input, outputTokens = output })
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -155,7 +181,13 @@ internal sealed class WorkflowContext : IWorkflowContext
                 .BeginStepAsync(_executionId, StepCount, actor, name, cancellationToken)
                 .ConfigureAwait(false);
 
-            return new WorkflowStepScope(_stateStore, stepId);
+            await _journal
+                .AppendAsync(_executionId, RunEventType.StepStarted, cancellationToken,
+                    name, new { actor, sequence = StepCount })
+                .ConfigureAwait(false);
+
+            return new WorkflowStepScope(
+                _stateStore, _journal, _executionId, stepId, name, StepCount);
         }
         finally
         {

@@ -151,6 +151,15 @@ public interface IWorkflowContext
     /// </summary>
     Task<WorkflowStepScope?> BeginConcurrentStepAsync(
         string actor, string name, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The run this context belongs to.
+    ///
+    /// Exposed because checkpointing needs it: a plan is saved against its run, and the executor
+    /// receives the context rather than the request. It is read-only and identifies work that is
+    /// already authorized - nothing is granted by knowing it.
+    /// </summary>
+    Guid ExecutionId { get; }
 }
 
 /// <summary>
@@ -159,17 +168,62 @@ public interface IWorkflowContext
 public sealed class WorkflowStepScope
 {
     private readonly IWorkflowStateStore _store;
+    private readonly IRunJournal _journal;
+    private readonly Guid _executionId;
     private readonly Guid _stepId;
+    private readonly string _name;
+    private readonly int _sequence;
 
-    public WorkflowStepScope(IWorkflowStateStore store, Guid stepId)
+    /// <summary>
+    /// The token ledger reading when this step began.
+    ///
+    /// Held per scope rather than per context, which is the whole reason this type exists. Two
+    /// steps running at once each measure the window between their own two readings; sharing one
+    /// reading would have both claim everything the run spent in that period.
+    /// </summary>
+    private readonly RunTokenReading _start;
+
+    public WorkflowStepScope(
+        IWorkflowStateStore store,
+        IRunJournal journal,
+        Guid executionId,
+        Guid stepId,
+        string name,
+        int sequence)
     {
         _store = store;
+        _journal = journal;
+        _executionId = executionId;
         _stepId = stepId;
+        _name = name;
+        _sequence = sequence;
+        _start = AmbientRunTokens.Current?.Read() ?? default;
     }
 
     public Task CompleteAsync(string summary, CancellationToken cancellationToken) =>
-        _store.CompleteStepAsync(_stepId, "completed", summary, cancellationToken);
+        FinishAsync("completed", summary, cancellationToken);
 
     public Task FailAsync(string reason, CancellationToken cancellationToken) =>
-        _store.CompleteStepAsync(_stepId, "failed", reason, cancellationToken);
+        FinishAsync("failed", reason, cancellationToken);
+
+    private async Task FinishAsync(
+        string status, string summary, CancellationToken cancellationToken)
+    {
+        var (input, output) = _start.Since(AmbientRunTokens.Current?.Read() ?? default);
+
+        await _store
+            .CompleteStepAsync(_stepId, status, summary, cancellationToken, input, output)
+            .ConfigureAwait(false);
+
+        await _journal
+            .AppendAsync(
+                _executionId,
+                status == "completed"
+                    ? Domain.Entities.RunEventType.StepCompleted
+                    : Domain.Entities.RunEventType.StepFailed,
+                cancellationToken,
+                _name,
+                new { sequence = _sequence, inputTokens = input, outputTokens = output })
+            .ConfigureAwait(false);
+    }
 }

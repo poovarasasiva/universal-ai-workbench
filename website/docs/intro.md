@@ -19,7 +19,7 @@ where every action the AI takes is one a person was already allowed to take.
 <div class="card-tile"><div class="tile-title">📚 AI knowledge</div><p>Ask questions and generate insights from your documents, with citations you can check.</p></div>
 <div class="card-tile"><div class="tile-title">🔄 Multi-step workflows</div><p>Execute complex tasks across multiple steps, agents and systems.</p></div>
 <div class="card-tile"><div class="tile-title">👤 Human approval</div><p>Pause sensitive actions for human review before anything changes.</p></div>
-<div class="card-tile"><div class="tile-title">🔑 Real authorization</div><p>13 permissions across 5 roles, enforced in the backend — never by the UI alone.</p></div>
+<div class="card-tile"><div class="tile-title">🔑 Real authorization</div><p>14 permissions across 5 roles, enforced in the backend — never by the UI alone.</p></div>
 <div class="card-tile"><div class="tile-title">🔌 MCP</div><p>Connect external AI clients to the same capabilities, under the same rules.</p></div>
 </div>
 

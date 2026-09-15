@@ -31,7 +31,7 @@ does not exist, so it would differ from Admin in no observable way.
 
 | # | Scenario | What to do | Expected |
 |---|---|---|---|
-| 1 | Sign in | Sign in as `acme` / `alice` / Admin | Lands on Chat; sidebar shows "13 permissions"; top bar shows ACME and the role |
+| 1 | Sign in | Sign in as `acme` / `alice` / Admin | Lands on Chat; sidebar shows "14 permissions"; top bar shows ACME and the role |
 | 2 | Sign out actually signs out | From Chat, click Sign out | Lands on `/sign-in`; shell gone; going back to `/chat` bounces you to sign-in again |
 | 3 | Unknown tenant | Sign in with tenant `does-not-exist` | The development issuer accepts it and mints a token. You see an empty workspace, not an error — tenants are not pre-registered. Worth knowing rather than assuming a bug |
 | 4 | Empty field | Clear the Tenant field | Sign in button is disabled; no request is sent |

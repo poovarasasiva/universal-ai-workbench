@@ -22,7 +22,7 @@ description, a JSON schema, a required permission, and a risk level.
 </ol>
 </div>
 
-## The nine capabilities
+## The ten capabilities
 
 | Capability | Risk | Permission | MCP |
 |---|---|---|---|
@@ -35,11 +35,61 @@ description, a JSON schema, a required permission, and a risk level.
 | `web_search` | <span class="badge-pill badge-read">read</span> | `research.execute` | ❌ |
 | `fetch_page` | <span class="badge-pill badge-read">read</span> | `research.execute` | ❌ |
 | `cancel_order` | <span class="badge-pill badge-danger">high risk</span> | `order.write` | ❌ |
+| `run_code` | <span class="badge-pill badge-write">low-risk write</span> | `code.execute` | ❌ |
 
-:::note Why three are not on MCP
+:::note Why four are not on MCP
 An external MCP client is a **different trust context** from a signed-in user in the product.
 `cancel_order` changes data; `web_search` and `fetch_page` spend money and point this deployment's
-network position at destinations chosen from a model's reading.
+network position at destinations chosen from a model's reading. `run_code` is the one
+capability that executes something a model wrote rather than something a person wrote, and it
+is the last one to hand to an external client.
+:::
+
+## 🧪 `run_code` — the sandbox, and why it is off by default
+
+Every other capability is a fixed piece of C# that the model may ask for **by name**. `run_code`
+is the exception: it runs a Python program the model itself wrote. That is a genuinely different
+kind of thing, so it is switched off unless three separate decisions are made.
+
+**Why have it at all.** Some questions are arithmetic, and a language model is a poor calculator.
+Computed fields solve that where the question is known in advance (see below); this is the same
+answer where it is not.
+
+**Three locks, all of which must be opened deliberately:**
+
+| Lock | Default |
+|---|---|
+| `CodeExecution:Enabled` in configuration | `false` |
+| The caller must hold `code.execute` | Admin only |
+| A Docker daemon must be reachable | not assumed |
+
+**What the sandbox actually enforces.** Each of these is verified by a test that runs against a
+real Docker daemon rather than a mock — a mocked runner would only prove the flag was passed:
+
+| Property | How | Proven by |
+|---|---|---|
+| No network | `--network none` | a snippet opening a socket fails |
+| Nothing written to disk | `--read-only` | a snippet writing `/` fails |
+| Scratch space still works | `--tmpfs /tmp` (in memory, counted against the memory cap) | a snippet writing `/tmp` succeeds |
+| Not root | `--user 65534:65534` | `os.getuid()` returns `65534` |
+| Bounded memory | `--memory` **and** `--memory-swap` | a 1.6 GB allocation is killed |
+| Bounded processes | `--pids-limit` | a fork loop is refused at the cap |
+| Bounded time | wall clock, enforced by us | a 60 s sleep is killed at its deadline |
+| Bounded output | capped while reading | a printing loop does not fill the API's memory |
+
+:::tip The detail that matters most
+The program travels to Docker **on stdin, never on a command line**. Every argument is fixed in
+code or comes from configuration. If model output could reach the argument list, a snippet could
+rewrite the very flags meant to contain it — mount the host filesystem, restore the network,
+remove the memory cap — and the sandbox would be a suggestion rather than a boundary.
+:::
+
+:::note Honest about the limits
+Wall clock is measured **including container start**, so a one-line program still takes a second
+or two. And running this at all requires the API process to reach a Docker daemon; in a
+containerised deployment that means mounting the socket, which hands the container control of the
+host daemon. That is a larger grant than the feature is worth for most deployments — which is as
+much of the reason it is off by default as anything else.
 :::
 
 ## Defining one

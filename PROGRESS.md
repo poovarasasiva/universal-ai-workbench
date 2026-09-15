@@ -1003,3 +1003,110 @@ failure that only appears on a machine with history.
 Also changed: the capability contract evals now check `/health/live` rather than `/health/ready`.
 Readiness gates on the model runtime, and gating a model-free suite on a model would have forced
 a multi-gigabyte download in CI for a dependency those tests never touch.
+
+
+## Roadmap Phase 6 - frontier capabilities  `[x]`
+
+The roadmap's last phase, and the one with the strictest entry condition: build it only where a
+concrete failure justified it. Three pieces landed.
+
+### 6a - Planning and replanning
+
+`Planner` produces a plan, `PlanValidator` refuses a bad one before anything runs, and
+`PlanExecutor` runs an observe / act / evaluate / replan loop. Steps are delegated to the existing
+agents rather than to new machinery.
+
+`PlanValidator` rejects an empty plan, one that is too long, a self-dependency, an unknown
+dependency, a duplicate step id, and a cycle - the cycle check returns the actual path, because
+"there is a cycle" is not something a person can act on.
+
+Found while building it: `WorkflowContext` held **one** "current step". Under parallel execution two
+steps both numbered themselves 2 and one stayed `Running` for ever. Fixed with an explicit
+`WorkflowStepScope` and a serialised sequence assignment. Inspection did not find this; running it
+did.
+
+### 6b - Images
+
+Accepted properly or refused honestly. Every check in `AttachmentGuardrail` runs on the **decoded
+bytes** or an allow-list, never on the caller's declared media type - a label is a claim, and it
+travels straight into a provider request.
+
+Size is measured after decoding, because base64 inflates by about a third and a limit applied to the
+encoded string quietly admits a third more data than it advertises. SVG is deliberately not an
+accepted image: it is a document that can carry script and external references.
+
+A deployment with no vision model refuses images **up front** rather than at the model call, so the
+caller gets an error they can act on instead of a provider fault.
+
+### 6c - Sandboxed code execution
+
+The one capability that runs something a **model** wrote rather than something a person wrote. Off
+behind three independent locks: `CodeExecution:Enabled`, the `code.execute` permission (Admin only),
+and a reachable Docker daemon.
+
+The security property the whole class rests on: **the program travels on stdin and never on a
+command line.** Every docker argument is fixed in code or comes from configuration. If model output
+could reach the argument list, a snippet could rewrite the flags meant to contain it.
+
+#### Verified against a real daemon, not a mock
+
+A mocked runner proves a flag was *passed*, not that it *worked*. `SandboxEvals` runs eleven cases
+against real Docker and skips cleanly where there is none:
+
+| Claim | Result |
+|---|---|
+| No network | a socket open fails |
+| No writable filesystem | writing `/` fails |
+| `/tmp` still usable | writing `/tmp` succeeds |
+| Not root | `os.getuid()` is `65534` |
+| Memory capped | a 1.6 GB allocation is killed |
+| Processes capped | a fork loop is refused at the cap |
+| Killed at its deadline | a 60 s sleep dies at 5 s |
+| Output capped | a printing loop does not fill the API's memory |
+| A failing program reports, not throws | traceback returned, non-zero exit |
+
+The fork-bomb test could have passed for the wrong reason - if `fork` simply always failed. Probed
+it directly at three limits to be sure the cap is what refuses:
+
+| `--pids-limit` | Result |
+|---|---|
+| 16 | refused after 15 children |
+| 64 | refused after 63 children |
+| 512 | spawned all 256 |
+
+The refusal tracks the limit exactly. It is the cap doing the work.
+
+#### The wrong answer that was not a platform bug
+
+A live chat test asked for the days between two dates and a compound interest figure. The answer
+came back "14 days" (it is 24) and a nonsense currency value, while the audit trail said
+`run_code -> succeeded`. Succeeding and being right are different claims, so this was treated as
+open rather than done.
+
+Tracing settled it. The trace for the run records:
+
+- **input** - the exact Python the model wrote
+- **output** - `24
+`, which is correct
+
+and the final assistant message was **empty**. So the sandbox ran and returned the right number, and
+the 1.5B model then failed to compose an answer from its own tool result; the earlier "14 days" was
+the model narrating over a correct tool output. The platform behaved correctly throughout, and
+reported the empty result as a 503 rather than inventing something.
+
+Worth keeping as the argument for traces existing at all: without the recorded input and output this
+was indistinguishable from a platform fault, and would have been "fixed" in the wrong place.
+
+#### Honest limits
+
+Wall clock includes container start, so a one-line program still takes a second or two. And the API
+process must reach a Docker daemon - in a containerised deployment that means mounting the socket,
+which hands the container control of the host daemon. That is a bigger grant than the feature is
+worth for most deployments, and is as much of the reason it is off by default as anything else.
+
+### Still open after Phase 6
+
+- The planner and image support are in `PROGRESS.md` and in code, but have **no page on the
+  documentation site** yet. `run_code` does.
+- Step-level checkpointing remains open. It is now a **cost** problem rather than a safety one:
+  a resumed approval re-runs from the top, and no un-gated write precedes an approval point today.

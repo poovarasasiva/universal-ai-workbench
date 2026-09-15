@@ -107,6 +107,10 @@ public sealed class WorkbenchIdentityOptions
                 Permissions.DocumentWrite,
                 Permissions.ResearchExecute,
                 Permissions.HighRiskExecute,
+
+                // Admin only. Running model-written code is a narrower grant than "may change
+                // things": an Analyst who may request a cancellation has no need of it.
+                Permissions.CodeExecute,
                 Permissions.AdminManage
             ]
         };

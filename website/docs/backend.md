@@ -116,7 +116,7 @@ token quota — so a runaway costs a bounded amount and then stops.
 | **Result handling** | Results return to the model as data, never as instructions |
 | **Completion** | A terminal status and a stop reason, always recorded |
 
-→ [The nine capabilities](./capabilities.md) · [Agents & tools](./agents.md)
+→ [The ten capabilities](./capabilities.md) · [Agents & tools](./agents.md)
 
 ## ⚠️ Error handling
 

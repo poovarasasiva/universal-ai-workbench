@@ -148,6 +148,7 @@ public static class InfrastructureServiceCollectionExtensions
 
         services.AddScoped<ICapability, WebSearchCapability>();
         services.AddScoped<ICapability, FetchPageCapability>();
+        services.AddScoped<ICapability, RunCodeCapability>();
 
         // Quotas. Scoped because they reach the database; the pipeline resolves them per call
         // through a scope factory, since it is itself a singleton.
@@ -170,6 +171,11 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IExecutionTraceSink, ExecutionTraceSink>();
         services.AddScoped<IWorkflowQueue, WorkflowQueue>();
         services.AddScoped<ICapabilityIdempotencyStore, CapabilityIdempotencyStore>();
+
+        // Registered whether or not code execution is enabled. The runner decides per call from
+        // the options monitor, so switching it on does not need a restart - and a registration
+        // fixed at boot would ignore the setting it is supposed to obey.
+        services.AddSingleton<Application.Execution.ISandboxedCodeRunner, Execution.DockerCodeRunner>();
 
         // Scoped alongside its store: it holds no state of its own, but the store it wraps owns a
         // DbContext factory and belongs to the request.

@@ -32,7 +32,7 @@ flowchart TD
     W --> T["🔧 Tools"]
     M --> M1["Routing<br/>Abstraction"]
     A --> A1["Planning<br/>Multi-step"]
-    T --> T1["9 capabilities<br/>APIs · MCP"]
+    T --> T1["10 capabilities<br/>APIs · MCP"]
     M1 --> K["📚 Knowledge / RAG"]
     A1 --> K
     T1 --> K
@@ -172,7 +172,7 @@ flowchart TD
 question are given **different tool sets** — the model is never shown a capability the caller may
 not use.
 
-### The nine capabilities
+### The ten capabilities
 
 | Capability | Risk | Does |
 |---|---|---|
@@ -185,6 +185,7 @@ not use.
 | `web_search` | <span class="badge-pill badge-read">read</span> | External search — costs money, so gated |
 | `fetch_page` | <span class="badge-pill badge-read">read</span> | Fetch a page the search returned |
 | `cancel_order` | <span class="badge-pill badge-danger">high risk</span> | **Changes data. Always needs approval** |
+| `run_code` | <span class="badge-pill badge-write">low-risk write</span> | Runs a model-written program in a sandbox — **off by default** |
 
 → [Full capability detail](./capabilities.md)
 

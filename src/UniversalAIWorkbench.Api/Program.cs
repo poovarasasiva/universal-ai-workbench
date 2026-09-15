@@ -24,6 +24,7 @@ using UniversalAIWorkbench.AI.Middleware;
 using UniversalAIWorkbench.Api.HealthChecks;
 using UniversalAIWorkbench.Api.Infrastructure;
 using UniversalAIWorkbench.Application.Chat;
+using UniversalAIWorkbench.Application.Execution;
 using UniversalAIWorkbench.Application.Configuration;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -73,6 +74,9 @@ builder.Services.AddOptions<ApprovalOptions>()
     .ValidateDataAnnotations().ValidateOnStart();
 builder.Services.AddOptions<ModelCapabilityOptions>()
     .Bind(builder.Configuration.GetSection(ModelCapabilityOptions.SectionName));
+builder.Services.AddOptions<CodeExecutionOptions>()
+    .Bind(builder.Configuration.GetSection(CodeExecutionOptions.SectionName))
+    .ValidateDataAnnotations().ValidateOnStart();
 builder.Services.AddOptions<MultimodalOptions>()
     .Bind(builder.Configuration.GetSection(MultimodalOptions.SectionName))
     .ValidateDataAnnotations().ValidateOnStart();

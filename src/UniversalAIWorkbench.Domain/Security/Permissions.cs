@@ -22,6 +22,16 @@ public static class Permissions
     /// the second one carries the deployment's network position with it.
     /// </summary>
     public const string ResearchExecute = "research.execute";
+
+    /// <summary>
+    /// May run code that a model wrote, in a sandbox.
+    ///
+    /// Its own permission rather than folded into research or admin, because it is its own
+    /// decision. The sandbox has no network and no writable filesystem, so the residual risk is
+    /// consumption and whatever a container escape would be worth - which is small but not nothing,
+    /// and not something to grant by implication.
+    /// </summary>
+    public const string CodeExecute = "code.execute";
     public const string HighRiskExecute = "highrisk.execute";
     public const string AdminManage = "admin.manage";
 }

@@ -15,7 +15,7 @@ Nothing in the application tests a role directly.
 <div class="takeaways-title">Key takeaways</div>
 <ol>
 <li><b>Roles are given to people; permissions are checked by code.</b> Nothing tests a role directly.</li>
-<li><b>Five roles, 13 permissions</b>, each role a superset of the one above.</li>
+<li><b>Five roles, 14 permissions</b>, each role a superset of the one above.</li>
 <li><b>Request and approve are different permissions</b> — that split is the heart of the model.</li>
 <li><b>The UI mirrors checks but never enforces them.</b></li>
 <li><b>A boundary is explained, not hidden</b> — "you may not see this" is different from "this does not exist".</li>
@@ -42,7 +42,7 @@ check in the system is a claim test — there is no role logic anywhere else.
 | 👤 **User** | `workflow.execute`, `knowledge.read` | **4** | Can I use the assistant? |
 | 🛟 **Support** | `incident.read`, `document.read` | **6** | Can I see incidents and documents? |
 | 📊 **Analyst** | `incident.write`, `document.write`, `order.write`, `research.execute` | **10** | Can I *request* a change, and research? |
-| 🛡️ **Admin** | `customer.write`, `highrisk.execute`, `admin.manage` | **13** | Can I *permit* it, and govern the platform? |
+| 🛡️ **Admin** | `customer.write`, `highrisk.execute`, `admin.manage`, `code.execute` | **14** | Can I *permit* it, and govern the platform? |
 
 Each role is a superset of the one above it — a ladder, not a lattice. That is deliberate:
 overlapping roles are harder to reason about, and nothing here has needed one yet.
@@ -68,7 +68,7 @@ exists in the code.** The table above is generated from
 Collapse those two permissions into one and the approval gate becomes a way *around* the
 permission it exists to reinforce.
 
-## All 13 permissions
+## All 14 permissions
 
 | Permission | Grants |
 |---|---|
@@ -81,6 +81,7 @@ permission it exists to reinforce.
 | `research.execute` | Web search and page fetch — **costs money per call** |
 | `highrisk.execute` | Approve a high-risk action |
 | `admin.manage` | Capability policy, audit, platform settings |
+| `code.execute` | Run a model-written program in the sandbox — **off unless the deployment enables it** |
 
 <details>
 <summary><strong>How a check actually works, in code</strong></summary>

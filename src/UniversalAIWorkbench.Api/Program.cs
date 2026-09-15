@@ -73,6 +73,9 @@ builder.Services.AddOptions<ApprovalOptions>()
     .ValidateDataAnnotations().ValidateOnStart();
 builder.Services.AddOptions<ModelCapabilityOptions>()
     .Bind(builder.Configuration.GetSection(ModelCapabilityOptions.SectionName));
+builder.Services.AddOptions<MultimodalOptions>()
+    .Bind(builder.Configuration.GetSection(MultimodalOptions.SectionName))
+    .ValidateDataAnnotations().ValidateOnStart();
 builder.Services.AddOptions<PlanningOptions>()
     .Bind(builder.Configuration.GetSection(PlanningOptions.SectionName))
     .ValidateDataAnnotations().ValidateOnStart();
@@ -93,6 +96,7 @@ builder.Services.AddOptions<FeatureOptions>()
 // ---- AI ------------------------------------------------------------------
 builder.Services.AddWorkbenchAi(builder.Configuration);
 builder.Services.AddSingleton<InputGuardrail>();
+builder.Services.AddSingleton<AttachmentGuardrail>();
 builder.Services.AddSingleton<ChatService>();
 builder.Services.AddScoped<CapabilityToolFactory>();
 builder.Services.AddScoped<GroundedAnswerService>();

@@ -34,6 +34,14 @@ public sealed record ChatRequest
     /// </summary>
     public Guid? ConversationId { get; init; }
 
+    /// <summary>
+    /// Images to consider alongside the message.
+    ///
+    /// Refused unless the deployment has a vision model configured - and refused before any model
+    /// call, so a caller learns why rather than receiving a provider error.
+    /// </summary>
+    public IReadOnlyList<ImageAttachment> Images { get; init; } = [];
+
     /// <summary>Optional override of the default model role, e.g. "Fast" for cheap classification.</summary>
     public string? ModelRole { get; init; }
 }

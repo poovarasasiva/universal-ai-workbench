@@ -23,17 +23,20 @@ public sealed class ChatService
 {
     private readonly IModelRouter _router;
     private readonly InputGuardrail _guardrail;
+    private readonly AttachmentGuardrail _attachments;
     private readonly IOptionsMonitor<AiOptions> _aiOptions;
     private readonly ILogger<ChatService> _logger;
 
     public ChatService(
         IModelRouter router,
         InputGuardrail guardrail,
+        AttachmentGuardrail attachments,
         IOptionsMonitor<AiOptions> aiOptions,
         ILogger<ChatService> logger)
     {
         _router = router;
         _guardrail = guardrail;
+        _attachments = attachments;
         _aiOptions = aiOptions;
         _logger = logger;
     }
@@ -225,10 +228,27 @@ public sealed class ChatService
                 "Checking the request");
         }
 
+        // Images are checked before anything else costs a model call, and before the role is
+        // resolved - because their presence decides the role.
+        var images = _attachments.Validate(request.Images);
+
+        if (!images.IsSuccess)
+        {
+            return Result<(List<ChatMessage>, ModelRole)>.Failure(images.Error!);
+        }
+
         if (!TryParseRole(request.ModelRole, out var role))
         {
             return Result<(List<ChatMessage>, ModelRole)>.Failure(
                 Error.Validation("chat.unknown_model_role", $"Unknown model role '{request.ModelRole}'."));
+        }
+
+        // A request with an image needs a model that can see one, whatever role the caller asked
+        // for. Honouring a caller's "Fast" here would send an image to a text model, which either
+        // errors or - worse - silently answers from the words alone.
+        if (images.Value.Count > 0)
+        {
+            role = ModelRole.Vision;
         }
 
         if (!_router.Supports(role))
@@ -255,7 +275,21 @@ public sealed class ChatService
             messages.Add(new ChatMessage(chatRole, turn.Text));
         }
 
-        messages.Add(new ChatMessage(ChatRole.User, request.Message));
+        if (images.Value.Count == 0)
+        {
+            messages.Add(new ChatMessage(ChatRole.User, request.Message));
+        }
+        else
+        {
+            // Text and images in one turn, text first. A model reads the instruction before the
+            // thing it is an instruction about.
+            var contents = new List<AIContent> { new TextContent(request.Message) };
+
+            contents.AddRange(images.Value.Select(image =>
+                new DataContent(image.Bytes, image.MediaType)));
+
+            messages.Add(new ChatMessage(ChatRole.User, contents));
+        }
 
         return Result<(List<ChatMessage>, ModelRole)>.Success((messages, role));
     }

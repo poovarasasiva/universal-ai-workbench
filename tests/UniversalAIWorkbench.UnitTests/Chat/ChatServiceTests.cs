@@ -202,7 +202,10 @@ public class ChatServiceTests
         received.Should().Be(1);
     }
 
-    private static ChatService CreateService(FakeChatClient client, int maxPromptCharacters = 32_000)
+    private static ChatService CreateService(
+        FakeChatClient client,
+        int maxPromptCharacters = 32_000,
+        MultimodalOptions? multimodal = null)
     {
         var security = new SecurityOptions { MaxPromptCharacters = maxPromptCharacters };
         var guardrail = new InputGuardrail(new StaticOptionsMonitor<SecurityOptions>(security));
@@ -212,6 +215,9 @@ public class ChatServiceTests
         return new ChatService(
             new FakeModelRouter(client),
             guardrail,
+            // Images off unless a test asks for them, which is the production default too.
+            new AttachmentGuardrail(
+                new StaticOptionsMonitor<MultimodalOptions>(multimodal ?? new MultimodalOptions())),
             new StaticOptionsMonitor<AiOptions>(ai),
             NullLogger<ChatService>.Instance);
     }

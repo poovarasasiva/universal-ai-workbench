@@ -38,6 +38,12 @@ internal sealed class WorkflowContext : IWorkflowContext
 
     private Guid? _currentStepId;
 
+    /// <summary>
+    /// Serialises step registration. Not the step itself - two steps still run at once - only the
+    /// moment they take a sequence number and a row.
+    /// </summary>
+    private readonly SemaphoreSlim _stepGate = new(1, 1);
+
     public WorkflowContext(
         WorkflowToolSet toolSet,
         IWorkflowStateStore stateStore,
@@ -97,6 +103,41 @@ internal sealed class WorkflowContext : IWorkflowContext
         _currentStepId is { } id
             ? _stateStore.CompleteStepAsync(id, "failed", reason, cancellationToken)
             : Task.CompletedTask;
+
+    public async Task<WorkflowStepScope?> BeginConcurrentStepAsync(
+        string actor, string name, CancellationToken cancellationToken)
+    {
+        // Only the recording is serialised, not the work. The store derives a step's sequence from
+        // the highest already stored, so two concurrent starts would read the same number and both
+        // claim it - which is exactly what happened: two steps numbered 2, one of them never
+        // completed. Holding the gate across one short database write costs nothing and makes the
+        // numbering mean something.
+        await _stepGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            if (StepCount >= _maxSteps)
+            {
+                _logger.LogWarning(
+                    "Workflow {ExecutionId} reached its {MaxSteps}-step limit; refusing step '{Step}'.",
+                    _executionId, _maxSteps, name);
+
+                return null;
+            }
+
+            StepCount++;
+
+            var stepId = await _stateStore
+                .BeginStepAsync(_executionId, StepCount, actor, name, cancellationToken)
+                .ConfigureAwait(false);
+
+            return new WorkflowStepScope(_stateStore, stepId);
+        }
+        finally
+        {
+            _stepGate.Release();
+        }
+    }
 }
 
 /// <summary>Durable workflow state. Implemented over PostgreSQL in Infrastructure.</summary>

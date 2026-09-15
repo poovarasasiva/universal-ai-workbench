@@ -140,6 +140,41 @@ public sealed class RagOptions
 }
 
 /// <summary>
+/// Goal decomposition and replanning.
+///
+/// Bounded on every axis that a model could otherwise run away with. A planner that can replan
+/// without limit is an agent that never finishes, and "it is still thinking" is indistinguishable
+/// from "it is stuck" from outside.
+/// </summary>
+public sealed class PlanningOptions
+{
+    public const string SectionName = "Planning";
+
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>
+    /// Steps one plan may contain. Small on purpose: a long plan from a small model is usually a
+    /// list of restatements rather than a decomposition, and each step costs a model round trip.
+    /// </summary>
+    [Range(1, 20)] public int MaxSteps { get; set; } = 6;
+
+    /// <summary>
+    /// How many times a plan may be revised after a step fails.
+    ///
+    /// Replanning is the difference between an agent and a script, and it is also the fastest way
+    /// to burn a token budget in a loop: the model fails, replans something similar, fails again.
+    /// Two attempts is enough to route around a genuinely unlucky step and not enough to grind.
+    /// </summary>
+    [Range(0, 5)] public int MaxReplans { get; set; } = 2;
+
+    /// <summary>
+    /// Steps that may run at once. Parallelism is why a plan is a graph, but each step holds a
+    /// model conversation and a local runtime serving several slows all of them.
+    /// </summary>
+    [Range(1, 8)] public int MaxParallelSteps { get; set; } = 2;
+}
+
+/// <summary>
 /// Human-in-the-loop policy.
 /// </summary>
 public sealed class ApprovalOptions

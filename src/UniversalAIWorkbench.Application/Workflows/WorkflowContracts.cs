@@ -113,4 +113,40 @@ public interface IWorkflowContext
     Task CompleteStepAsync(string summary, CancellationToken cancellationToken);
 
     Task FailStepAsync(string reason, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Begins a step whose completion is tracked on its own handle, for a workflow that runs
+    /// several steps at once.
+    ///
+    /// The sequential methods above keep one "current step" on the context. That is correct and
+    /// simpler for a hand-written sequence, and quietly wrong under concurrency: the second step to
+    /// start overwrites the first, so completing one completes the wrong row and the other stays
+    /// Running for ever. Not a theoretical race - it is what the first parallel plan actually did,
+    /// leaving two steps numbered 2 and one of them never finished.
+    ///
+    /// Returns null when the step budget is exhausted, which the caller must treat as "stop".
+    /// </summary>
+    Task<WorkflowStepScope?> BeginConcurrentStepAsync(
+        string actor, string name, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// One running step, identified independently of any others in flight.
+/// </summary>
+public sealed class WorkflowStepScope
+{
+    private readonly IWorkflowStateStore _store;
+    private readonly Guid _stepId;
+
+    public WorkflowStepScope(IWorkflowStateStore store, Guid stepId)
+    {
+        _store = store;
+        _stepId = stepId;
+    }
+
+    public Task CompleteAsync(string summary, CancellationToken cancellationToken) =>
+        _store.CompleteStepAsync(_stepId, "completed", summary, cancellationToken);
+
+    public Task FailAsync(string reason, CancellationToken cancellationToken) =>
+        _store.CompleteStepAsync(_stepId, "failed", reason, cancellationToken);
 }

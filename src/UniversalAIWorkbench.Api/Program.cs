@@ -73,6 +73,9 @@ builder.Services.AddOptions<ApprovalOptions>()
     .ValidateDataAnnotations().ValidateOnStart();
 builder.Services.AddOptions<ModelCapabilityOptions>()
     .Bind(builder.Configuration.GetSection(ModelCapabilityOptions.SectionName));
+builder.Services.AddOptions<PlanningOptions>()
+    .Bind(builder.Configuration.GetSection(PlanningOptions.SectionName))
+    .ValidateDataAnnotations().ValidateOnStart();
 builder.Services.AddOptions<PricingOptions>()
     .Bind(builder.Configuration.GetSection(PricingOptions.SectionName))
     .ValidateDataAnnotations().ValidateOnStart();
@@ -105,6 +108,7 @@ builder.Services.AddScoped<IWorkflow, OrderStatusWorkflow>();
 builder.Services.AddScoped<IWorkflow, IncidentInvestigationWorkflow>();
 builder.Services.AddScoped<IWorkflow, OrderActionWorkflow>();
 builder.Services.AddScoped<IWorkflow, DeepResearchWorkflow>();
+builder.Services.AddScoped<IWorkflow, GoalWorkflow>();
 builder.Services.AddSingleton<BackgroundWorkflowRunner>();
 builder.Services.AddSingleton<IBackgroundWorkflowRunner>(sp => sp.GetRequiredService<BackgroundWorkflowRunner>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<BackgroundWorkflowRunner>());

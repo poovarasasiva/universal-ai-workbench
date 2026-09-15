@@ -25,6 +25,10 @@ public static class AiServiceCollectionExtensions
         services.AddMetrics();
         services.AddSingleton<TokenUsageTracker>();
 
+        // Planning. Scoped, because the executor works against one run's workflow context.
+        services.AddScoped<Planning.Planner>();
+        services.AddScoped<Planning.PlanExecutor>();
+
         // Singleton: what a provider can do is a property of the deployment, not of a request, and
         // learning it per request would learn it repeatedly.
         services.AddSingleton<UniversalAIWorkbench.Application.Configuration.IModelCapabilityRegistry,

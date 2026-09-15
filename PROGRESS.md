@@ -1703,3 +1703,93 @@ holds.
 - **Episodic memories** are modelled (`MemoryKind.Episode`) but nothing derives one from a completed
   run yet. The scope exists; the writer does not.
 - No UI panel. The endpoints are there and unused by the frontend.
+
+
+## Evolution plan, Stage 5 - retrieval v2  `[~]`
+
+Hybrid retrieval, now actually hybrid. `IReranker`, query rewriting, async ingestion, the re-index
+job, `ITokenCounter` and `ContextBuilder` remain undone.
+
+### It called itself hybrid and was not
+
+Candidates came from the vector search alone and were then **re-scored** lexically over that same
+set. So a chunk matching an error code or an order number exactly, but not making the dense top-30,
+was never seen at all.
+
+That is precisely the case dense retrieval is weakest on and lexical retrieval exists for, and
+re-ranking cannot recover a candidate that was never a candidate. The docstring described a pipeline
+the code did not implement.
+
+Now there are two genuinely separate candidate sets - Qdrant and PostgreSQL full text - searched in
+parallel and fused by rank. A chunk found by only one side still scores; it gets one RRF term instead
+of two, which is the behaviour that makes hybrid worth having.
+
+### A second copy of the chunk text, and why
+
+Keyword search has to live where keyword search works, so chunk text is now in Postgres as well as
+Qdrant. The duplication has a real cost - ingestion writes twice, and a re-index has to keep both in
+step - so both sides carry the same `TenantId`, `EmbeddingVersion`, `IsCurrent` and ACL. A mismatch
+then shows up as nothing returned rather than as something wrong returned.
+
+### Domain stays dependency-free
+
+The obvious implementation is a stored `tsvector` column, which means an `NpgsqlTsVector` property on
+the entity - and the entity lives in Domain, which references **nothing**, a rule `LayeringTests`
+asserts.
+
+So the index is a GIN expression index over `to_tsvector('english', "Content")`, created in the
+migration, and the query uses exactly that expression. The searchable form cannot drift from the
+content because it is computed from it, by the database, every time.
+
+### The bug that would have shipped looking finished
+
+The first implementation used `plainto_tsquery`. It takes plain text, handles stop words and stemming
+itself, and reads exactly right.
+
+It also **ANDs every term**:
+
+```
+plainto_tsquery('english', 'What does error code ZX88291 mean?')
+  ->  'error' & 'code' & 'zx88291' & 'mean'
+```
+
+A runbook containing the first three but not "mean" does not satisfy that. The lexical side returned
+**zero candidates for every natural-language question**, while the code, the tests and the logs all
+looked like a working hybrid search - the dense side answered, so nothing failed.
+
+Found by reading the candidate counts in a live run: `30 dense, 0 lexical`, twice.
+
+AND is right for a filter and wrong for a search. A candidate set wants documents matching *some* of
+the question, ranked by how well - and `ts_rank` already does the ranking. Terms are now OR-ed, and
+reduced to letters and digits first so nothing a caller types can reach tsquery's own syntax, where
+an unbalanced `(` is an exception rather than a bad search.
+
+### Live evidence
+
+After the fix, the same question:
+
+```
+30 dense, 2 lexical     (Admin)
+30 dense, 1 lexical     (Support)
+```
+
+And the ACL acceptance, using a question only the restricted document answers:
+
+```
+Admin   asks about confidential salary bands  ->  1 lexical candidate
+Support asks the same                         ->  0 lexical candidates
+```
+
+The restricted document is excluded from the **candidate set**, not from the results. Filtering
+afterwards would mean a caller spends their candidate budget on chunks they may not read - quietly
+degrading their own results, and leaking the document's existence through how many came back.
+
+### What is still not proved
+
+The plan's other acceptance - "a keyword-heavy retrieval eval set shows improved recall over the
+current baseline" - is **not** demonstrated. The eval cases for it were not written, so the
+improvement is argued from the mechanism rather than measured. The mechanism is sound and the ACL
+half is proved; the recall number is not.
+
+Citations stayed empty in these runs (`grounding: Uncited`). That is the 1.5B model declining to
+cite, not a retrieval failure - the candidate counts show the context was there.

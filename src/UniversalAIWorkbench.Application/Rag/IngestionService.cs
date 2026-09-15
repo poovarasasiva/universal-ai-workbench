@@ -68,6 +68,7 @@ public interface IDocumentStore
 public sealed class IngestionService
 {
     private readonly IVectorStore _vectorStore;
+    private readonly ILexicalIndexWriter _lexicalIndex;
     private readonly IDocumentStore _documentStore;
     private readonly IEmbeddingGenerator<string, Embedding<float>> _embeddings;
     private readonly IOptionsMonitor<RagOptions> _ragOptions;
@@ -76,6 +77,7 @@ public sealed class IngestionService
 
     public IngestionService(
         IVectorStore vectorStore,
+        ILexicalIndexWriter lexicalIndex,
         IDocumentStore documentStore,
         IEmbeddingGenerator<string, Embedding<float>> embeddings,
         IOptionsMonitor<RagOptions> ragOptions,
@@ -83,6 +85,7 @@ public sealed class IngestionService
         ILogger<IngestionService> logger)
     {
         _vectorStore = vectorStore;
+        _lexicalIndex = lexicalIndex;
         _documentStore = documentStore;
         _embeddings = embeddings;
         _ragOptions = ragOptions;
@@ -163,6 +166,16 @@ public sealed class IngestionService
             var vectors = await EmbedAsync(texts, cancellationToken).ConfigureAwait(false);
 
             await _vectorStore.UpsertAsync(chunks, vectors, cancellationToken).ConfigureAwait(false);
+
+            // The same chunks into the keyword index. Both sides carry the same tenant, embedding
+            // version, current-version flag and ACL, because retrieval fuses their two rankings and
+            // a filter applied on one side only would let a chunk reach an answer through the other.
+            //
+            // Written after the vectors and before the old version is removed, so the two indexes
+            // are never both empty for a document that used to be searchable.
+            await _lexicalIndex
+                .IndexAsync(documentId, version, chunks, cancellationToken)
+                .ConfigureAwait(false);
 
             // Only now is the old version removed: the new one is already searchable.
             if (supersededVersion is { } superseded)

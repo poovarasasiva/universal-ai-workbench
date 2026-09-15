@@ -174,6 +174,13 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IExecutionTraceSink, ExecutionTraceSink>();
         services.AddScoped<IWorkflowQueue, WorkflowQueue>();
         services.AddScoped<IMemoryStore, MemoryStore>();
+
+        // One class, two ports. They are separate interfaces because reading and writing the
+        // keyword index have different callers and different failure consequences, but there is no
+        // second implementation of either and pretending otherwise would be ceremony.
+        services.AddScoped<LexicalSearchStore>();
+        services.AddScoped<ILexicalSearch>(services => services.GetRequiredService<LexicalSearchStore>());
+        services.AddScoped<ILexicalIndexWriter>(services => services.GetRequiredService<LexicalSearchStore>());
         services.AddScoped<ICapability, RememberCapability>();
         services.AddScoped<ICapability, ForgetCapability>();
         services.AddScoped<IRunJournal, RunJournalStore>();

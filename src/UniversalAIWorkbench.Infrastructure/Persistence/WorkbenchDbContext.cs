@@ -27,6 +27,7 @@ public sealed class WorkbenchDbContext : DbContext
     public DbSet<ConversationMessage> ConversationMessages => Set<ConversationMessage>();
     public DbSet<ExecutionTraceEntry> ExecutionTraces => Set<ExecutionTraceEntry>();
     public DbSet<Domain.Entities.Memory> Memories => Set<Domain.Entities.Memory>();
+    public DbSet<DocumentChunkIndex> DocumentChunkIndex => Set<DocumentChunkIndex>();
     public DbSet<RunEvent> RunEvents => Set<RunEvent>();
     public DbSet<RunCheckpoint> RunCheckpoints => Set<RunCheckpoint>();
     public DbSet<CapabilityExecution> CapabilityExecutions => Set<CapabilityExecution>();
@@ -403,6 +404,31 @@ public sealed class WorkbenchDbContext : DbContext
 
             entity.HasQueryFilter(record => _tenantProvider.TenantId == null
                 || record.TenantId == _tenantProvider.TenantId);
+        });
+
+        builder.Entity<DocumentChunkIndex>(entity =>
+        {
+            entity.HasKey(chunk => chunk.Id);
+
+            entity.Property(chunk => chunk.TenantId).HasMaxLength(64).IsRequired();
+            entity.Property(chunk => chunk.ChunkKey).HasMaxLength(128).IsRequired();
+            entity.Property(chunk => chunk.DocumentName).HasMaxLength(512).IsRequired();
+            entity.Property(chunk => chunk.EmbeddingVersion).HasMaxLength(32).IsRequired();
+            entity.Property(chunk => chunk.Content).IsRequired();
+            entity.Property(chunk => chunk.SourceUri).HasMaxLength(1_024);
+            entity.Property(chunk => chunk.Visibility).HasConversion<int>();
+
+            // The filter every search applies before it matches anything.
+            entity.HasIndex(chunk => new
+            {
+                chunk.TenantId, chunk.EmbeddingVersion, chunk.IsCurrent
+            });
+
+            // Re-index and supersede both work a document version at a time.
+            entity.HasIndex(chunk => new { chunk.DocumentId, chunk.DocumentVersionNumber });
+
+            entity.HasQueryFilter(chunk => _tenantProvider.TenantId == null
+                || chunk.TenantId == _tenantProvider.TenantId);
         });
 
         builder.Entity<RunEvent>(entity =>

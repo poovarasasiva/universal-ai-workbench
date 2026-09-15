@@ -9,16 +9,25 @@ namespace UniversalAIWorkbench.Application.Rag;
 /// <summary>
 /// Turns a question into grounded context plus citations.
 ///
-/// The pipeline is: embed, vector search for candidates, lexical scoring over the same candidates,
-/// reciprocal-rank fusion, threshold, then pack into a size-bounded context block.
+/// The pipeline is: embed, search two indexes in parallel - dense vectors and PostgreSQL full text -
+/// fuse the two rankings, threshold, then pack into a size-bounded context block.
 ///
 /// Hybrid retrieval is not decoration. Dense vectors are strong on paraphrase and weak on exact
 /// identifiers - an error code or an order number is precisely the sort of token a customer quotes
-/// verbatim and an embedding blurs. Lexical scoring covers that case; fusion keeps both.
+/// verbatim and an embedding blurs.
+///
+/// **This used to only half work, and the half that was missing was the important one.** Candidates
+/// came from the vector search alone and were then re-scored lexically, so a chunk that matched an
+/// identifier exactly but did not make the dense top-K was never seen. Re-ranking cannot recover a
+/// candidate that was never a candidate, which is exactly the case lexical retrieval exists for.
+///
+/// Now the two are genuinely separate candidate sets, fused by rank. Both apply the same tenant,
+/// embedding-version, current-version and ACL filters inside their own query.
 /// </summary>
 public sealed class Retriever
 {
     private readonly IVectorStore _vectorStore;
+    private readonly ILexicalSearch _lexical;
     private readonly IEmbeddingGenerator<string, Embedding<float>> _embeddings;
     private readonly IOptionsMonitor<RagOptions> _options;
     private readonly IOptionsMonitor<AiOptions> _aiOptions;
@@ -26,12 +35,14 @@ public sealed class Retriever
 
     public Retriever(
         IVectorStore vectorStore,
+        ILexicalSearch lexical,
         IEmbeddingGenerator<string, Embedding<float>> embeddings,
         IOptionsMonitor<RagOptions> options,
         IOptionsMonitor<AiOptions> aiOptions,
         ILogger<Retriever> logger)
     {
         _vectorStore = vectorStore;
+        _lexical = lexical;
         _embeddings = embeddings;
         _options = options;
         _aiOptions = aiOptions;
@@ -77,19 +88,33 @@ public sealed class Retriever
             .GenerateVectorAsync(question, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
 
-        var candidates = await _vectorStore
-            .SearchAsync(embedding, query, cancellationToken)
-            .ConfigureAwait(false);
+        var dense = _vectorStore.SearchAsync(embedding, query, cancellationToken);
 
-        if (candidates.Count == 0)
+        // Run together rather than one after the other. They hit different stores and neither
+        // depends on the other's result, so serialising them would add the slower one's latency to
+        // every retrieval for nothing.
+        var lexical = options.HybridSearchEnabled
+            ? _lexical.SearchAsync(query, query.CandidateCount, cancellationToken)
+            : Task.FromResult<IReadOnlyList<SearchHit>>([]);
+
+        await Task.WhenAll(dense, lexical).ConfigureAwait(false);
+
+        var denseHits = await dense.ConfigureAwait(false);
+        var lexicalHits = await lexical.ConfigureAwait(false);
+
+        if (denseHits.Count == 0 && lexicalHits.Count == 0)
         {
             _logger.LogInformation("Retrieval found no candidates for tenant {TenantId}.", tenantId);
             return GroundingContext.Empty;
         }
 
+        _logger.LogDebug(
+            "Retrieval candidates: {Dense} dense, {Lexical} lexical.",
+            denseHits.Count, lexicalHits.Count);
+
         var ranked = options.HybridSearchEnabled
-            ? Fuse(candidates, question)
-            : candidates;
+            ? Fuse(denseHits, lexicalHits)
+            : denseHits;
 
         // Applied after fusion so a chunk that is weak on vector score but an exact lexical match
         // is judged on its fused rank rather than discarded on the dense score alone.
@@ -105,7 +130,7 @@ public sealed class Retriever
             // gets manufactured.
             _logger.LogInformation(
                 "Retrieval found {Count} candidates but none above the {Threshold} threshold.",
-                candidates.Count, query.ScoreThreshold);
+                ranked.Count, query.ScoreThreshold);
 
             return GroundingContext.Empty;
         }
@@ -114,46 +139,62 @@ public sealed class Retriever
     }
 
     /// <summary>
-    /// Reciprocal-rank fusion of the dense ranking with a lexical ranking over the same candidates.
+    /// Reciprocal-rank fusion of two independent rankings.
     ///
-    /// RRF is used rather than a weighted score blend because the two scores are not on a shared
-    /// scale, and any fixed weighting would need retuning whenever the embedding model changed.
-    /// Ranks are stable across models; raw scores are not.
+    /// RRF rather than a weighted score blend because the two scores are not on a shared scale and
+    /// never will be: one is a cosine similarity, the other a PostgreSQL text rank. Any fixed
+    /// weighting between them would need retuning whenever the embedding model changed. Ranks are
+    /// stable across models; raw scores are not.
+    ///
+    /// A chunk found by only one side still scores - it simply gets one term instead of two. That
+    /// is the behaviour that makes hybrid worth having: an exact identifier match the vectors missed
+    /// entirely can still reach the answer.
     /// </summary>
-    private static List<SearchHit> Fuse(IReadOnlyList<SearchHit> candidates, string question)
+    private static List<SearchHit> Fuse(
+        IReadOnlyList<SearchHit> dense, IReadOnlyList<SearchHit> lexical)
     {
         // Standard RRF damping constant: large enough that the top few ranks do not dominate
         // outright, small enough that deep results still fall away.
         const double K = 60.0;
 
-        var terms = Tokenize(question);
-        if (terms.Count == 0)
+        var denseRank = dense
+            .Select((hit, index) => (hit, index))
+            .ToDictionary(pair => pair.hit.Chunk.Id, pair => pair.index, StringComparer.Ordinal);
+
+        var lexicalRank = lexical
+            .Select((hit, index) => (hit, index))
+            .ToDictionary(pair => pair.hit.Chunk.Id, pair => pair.index, StringComparer.Ordinal);
+
+        // One entry per distinct chunk. A chunk both sides found must be counted once with two
+        // rank terms, not twice with one each - otherwise agreement between the indexes would
+        // produce a duplicate in the answer rather than a higher rank.
+        var byId = new Dictionary<string, SearchHit>(StringComparer.Ordinal);
+
+        foreach (var hit in dense.Concat(lexical))
         {
-            return candidates.ToList();
+            byId.TryAdd(hit.Chunk.Id, hit);
         }
 
-        var denseRank = candidates
-            .Select((hit, index) => (hit, index))
-            .ToDictionary(pair => pair.hit.Chunk.Id, pair => pair.index);
+        // The best possible fused value, used to rescale into [0,1] so the result stays comparable
+        // to a threshold expressed on the original similarity scale.
+        var best = 2.0 / (K + 1);
 
-        var lexicalRank = candidates
-            .Select(hit => (hit, score: LexicalScore(hit.Chunk.Content, terms)))
-            .OrderByDescending(pair => pair.score)
-            .Select((pair, index) => (pair.hit, index))
-            .ToDictionary(pair => pair.hit.Chunk.Id, pair => pair.index);
-
-        return candidates
+        return byId.Values
             .Select(hit =>
             {
-                var fused =
-                    (1.0 / (K + denseRank[hit.Chunk.Id] + 1)) +
-                    (1.0 / (K + lexicalRank[hit.Chunk.Id] + 1));
+                var score = 0.0;
 
-                // Rescaled so the result stays comparable to the configured threshold, which is
-                // expressed on the original similarity scale.
-                var normalised = fused / (2.0 / (K + 1));
+                if (denseRank.TryGetValue(hit.Chunk.Id, out var denseAt))
+                {
+                    score += 1.0 / (K + denseAt + 1);
+                }
 
-                return hit with { Score = Math.Min(1.0, normalised * hit.Score + (1 - hit.Score) * normalised * 0.5) };
+                if (lexicalRank.TryGetValue(hit.Chunk.Id, out var lexicalAt))
+                {
+                    score += 1.0 / (K + lexicalAt + 1);
+                }
+
+                return hit with { Score = Math.Min(1.0, score / best) };
             })
             .OrderByDescending(hit => hit.Score)
             .ToList();

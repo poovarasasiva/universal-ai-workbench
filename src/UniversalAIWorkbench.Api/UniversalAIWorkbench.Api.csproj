@@ -23,4 +23,11 @@
     <PackageReference Include="Azure.Extensions.AspNetCore.Configuration.Secrets" />
     <PackageReference Include="Azure.Identity" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The evaluation datasets, so the API can run one on request. They live in
+         tests/evals and are reviewed like code - copied rather than duplicated, so
+         there is one set of golden cases rather than two that drift. -->
+    <None Include="..\..\tests\evals\*.jsonl"
+          CopyToOutputDirectory="PreserveNewest" LinkBase="evals" />
+  </ItemGroup>
 </Project>

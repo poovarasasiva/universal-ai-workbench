@@ -53,7 +53,7 @@ internal sealed class CapabilityFunction : AIFunction
     protected override async ValueTask<object?> InvokeCoreAsync(
         AIFunctionArguments arguments, CancellationToken cancellationToken)
     {
-        if (!_budget.TryConsume())
+        if (!_budget.TryConsume(_descriptor.Name))
         {
             _logger.LogWarning(
                 "Tool-call budget exhausted for correlation {CorrelationId} at capability {Capability}.",

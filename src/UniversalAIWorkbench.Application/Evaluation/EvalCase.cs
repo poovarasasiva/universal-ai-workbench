@@ -85,9 +85,16 @@ public static class EvalDataset
     /// JSONL rather than one JSON array, because a dataset grows by appending and diffs stay
     /// readable: adding a case is one new line rather than a reformatted block.
     /// </summary>
-    public static IReadOnlyList<EvalCase> Load(string name)
+    public static IReadOnlyList<EvalCase> Load(string name) => Load(name, "evals");
+
+    /// <param name="directory">
+    /// Where the datasets are, relative to the application's base directory. Configurable because
+    /// the API and the test project have different output layouts, and a wrong guess would surface
+    /// as "no such dataset" rather than as a path problem.
+    /// </param>
+    public static IReadOnlyList<EvalCase> Load(string name, string directory)
     {
-        var path = Path.Combine(AppContext.BaseDirectory, "evals", $"{name}.jsonl");
+        var path = Path.Combine(AppContext.BaseDirectory, directory, $"{name}.jsonl");
 
         if (!File.Exists(path))
         {

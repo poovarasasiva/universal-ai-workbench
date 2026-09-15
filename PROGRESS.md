@@ -1920,3 +1920,87 @@ operational detail rather than something every authenticated caller should see.
 - Retrieval recall@k / MRR evaluators.
 - Inspect-replay in the run detail page.
 - The nightly CI job. PR CI is unchanged, as the brief asked.
+
+
+## Stage 6 continued - EvalRunner, and a measurement that was measuring nothing
+
+`POST /api/evals/runs` runs a dataset against this deployment and stores the result, so the compare
+endpoint has something to compare.
+
+### It drives the same path a request takes
+
+The real chat service or the real agent, the real tool set built for a real caller, the real
+capability gate. A harness that called services directly or bypassed authorization to make the cases
+simpler would be measuring a system nobody uses.
+
+Cases run one at a time. In parallel would be faster and would measure something different: on a
+laptop the model runtime serves one request well and several badly, so a parallel suite mostly
+measures contention.
+
+### Two bugs, both found by actually running it
+
+**The background work captured a dead scope.** `StartAsync` spawned the run and used its own scoped
+services - but the request scope is disposed the moment the endpoint returns 202, so the first case
+died with `ObjectDisposedException: IServiceProvider`. The run sat incomplete.
+
+It was *visible* rather than silent, because the comparison endpoint already warns about a run that
+never completed - the guard added earlier in this stage caught its own first real case. Fixed by
+splitting start from execute: the endpoint owns the background scope, because it is the only layer
+that can assign the tenant. `TenantProvider` is in Infrastructure and the AI project must not
+reference it, which `LayeringTests` enforces.
+
+**The run recorded a prompt hash it had not used.** Worse than the first, and it looked like it
+worked. `RunCaseAsync` called the chat service for every case regardless of the `subject`, so the
+agent's instructions never influenced anything - while the run dutifully recorded the agent's prompt
+hash as a condition of the measurement.
+
+Found by doing exactly what the acceptance criterion asks:
+
+```
+run A: hash 169b8f27...  score 0.833
+edit the agent's instructions, no version bump
+run B: hash 53b94675...  score 0.833      <- identical
+```
+
+Two different hashes, the same score, because the prompt was never used. **A recorded condition that
+did not influence the measurement is worse than no condition at all** - it makes a comparison look
+authoritative while measuring nothing. The runner now builds the named agent and runs the case
+through it, falling back to plain chat only when the subject is not an agent.
+
+### The acceptance, after the fix
+
+```
+BASELINE: 8/9 fully passed   score 0.889   hash 169b8f27...
+DEGRADED: 3/9 fully passed   score 0.444   hash 28bbca0d...   version still v1
+```
+
+The baseline also moved from 0.833 to 0.889 once the agent was actually driving the run, which is
+the same bug showing from the other side.
+
+The compare report:
+
+```
+scoreChange: -0.444
+warnings:    0
+regressions:
+  customer-search-by-name:            1 -> 0     (-1)
+  incident-by-component:              1 -> 0     (-1)
+  incident-yesterday-calendar-window: 1 -> 0     (-1)
+  order-no-delivery-estimate:         1 -> 0.5   (-0.5)
+  order-not-found:                    1 -> 0.5   (-0.5)
+```
+
+Zero warnings is correct here: same dataset, same subject, different prompt hashes, same case set,
+both runs completed. The warnings exist for when one of those is not true.
+
+The version stayed `v1` across both, which is the whole argument for hashing the rendered
+instructions rather than trusting a number somebody has to remember to change.
+
+### Also
+
+`ToolCallBudget` now records which capabilities ran, not just how many. It is the one place a tool
+call is admitted, so the list cannot disagree with the count - and a tool-selection dataset asks
+whether the right tool ran, which a model's own account of what it called cannot answer.
+
+The datasets are copied into the API's output from `tests/evals`, so there is one set of golden cases
+rather than two that drift.

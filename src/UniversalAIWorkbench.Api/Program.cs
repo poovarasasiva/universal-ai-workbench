@@ -78,6 +78,9 @@ builder.Services.AddOptions<ApprovalOptions>()
     .ValidateDataAnnotations().ValidateOnStart();
 builder.Services.AddOptions<ModelCapabilityOptions>()
     .Bind(builder.Configuration.GetSection(ModelCapabilityOptions.SectionName));
+builder.Services.AddOptions<UniversalAIWorkbench.AI.Evaluation.EvaluationOptions>()
+    .Bind(builder.Configuration.GetSection(
+        UniversalAIWorkbench.AI.Evaluation.EvaluationOptions.SectionName));
 builder.Services.AddOptions<UniversalAIWorkbench.Application.Memory.MemoryOptions>()
     .Bind(builder.Configuration.GetSection(
         UniversalAIWorkbench.Application.Memory.MemoryOptions.SectionName))
@@ -159,6 +162,7 @@ builder.Services.AddScoped<IWorkflow, GoalWorkflow>();
 // configuration and run it" true rather than aspirational.
 builder.Services.AddScoped<IWorkflow, AgentRunWorkflow>();
 builder.Services.AddScoped<AgentRuntime>();
+builder.Services.AddScoped<UniversalAIWorkbench.AI.Evaluation.EvalRunner>();
 
 // Deterministic checks, available to any agent that names them. Registered as a set so a module
 // can contribute its own without this list being edited.

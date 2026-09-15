@@ -61,12 +61,34 @@ public sealed class ToolCallBudget
 {
     private int _remaining;
 
+    private readonly List<string> _invoked = [];
+    private readonly Lock _invokedGate = new();
+
     public ToolCallBudget(int maxCalls) => _remaining = maxCalls;
 
     public int Remaining => Volatile.Read(ref _remaining);
 
+    /// <summary>
+    /// Which capabilities actually ran, in order.
+    ///
+    /// Recorded here because this is the one place a tool call is admitted, so the list cannot
+    /// disagree with the count. It exists for evaluation: a tool-selection dataset asks whether the
+    /// right tool ran, and a model's own account of what it called is exactly the thing that cannot
+    /// be trusted to answer that.
+    /// </summary>
+    public IReadOnlyList<string> Invoked
+    {
+        get
+        {
+            lock (_invokedGate)
+            {
+                return _invoked.ToList();
+            }
+        }
+    }
+
     /// <summary>Thread-safe: parallel tool calls within a single turn share one budget.</summary>
-    public bool TryConsume()
+    public bool TryConsume(string? capability = null)
     {
         while (true)
         {
@@ -78,6 +100,14 @@ public sealed class ToolCallBudget
 
             if (Interlocked.CompareExchange(ref _remaining, current - 1, current) == current)
             {
+                if (capability is not null)
+                {
+                    lock (_invokedGate)
+                    {
+                        _invoked.Add(capability);
+                    }
+                }
+
                 return true;
             }
         }

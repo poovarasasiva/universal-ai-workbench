@@ -44,6 +44,18 @@ jobs:
           --logger "trx;LogFileName=unit.trx"
           --results-directory artifacts/test-results
 
+      # Against a real PostgreSQL, started by Testcontainers. The rules these
+      # cover are enforced by the schema - a unique index decides that two
+      # approvers must be two different people - so an in-memory provider would
+      # pass while the constraint was missing. The GitHub runner has a Docker
+      # daemon, so this needs no service container of its own.
+      - name: Integration tests
+        run: >
+          dotnet test tests/UniversalAIWorkbench.IntegrationTests
+          --no-build --configuration Release
+          --logger "trx;LogFileName=integration.trx"
+          --results-directory artifacts/test-results
+
       # Dataset hygiene runs here rather than with the evals: it needs nothing
       # running, and a malformed dataset or a case that asserts nothing should
       # fail in the fast job rather than after the slow one has spun up.

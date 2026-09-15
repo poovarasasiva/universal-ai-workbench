@@ -33,6 +33,10 @@ function Invoke-Stage([string]$name, [scriptblock]$action) {
 }
 
 Invoke-Stage 'Build' { dotnet build --nologo -v q }
+# Every test project in the solution, including the integration tests. Those start their own
+# PostgreSQL through Testcontainers, so they need the Docker daemon running - not the compose
+# stack, just Docker itself. Without it they fail with a connection error rather than a test
+# failure, which reads as broken code.
 Invoke-Stage 'Backend tests' { dotnet test --nologo -v q --no-build }
 
 if (-not (Test-Path 'frontend/node_modules')) {

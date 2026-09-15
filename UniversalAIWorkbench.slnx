@@ -9,6 +9,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/UniversalAIWorkbench.AIEvaluationTests/UniversalAIWorkbench.AIEvaluationTests.csproj" />
+    <Project Path="tests/UniversalAIWorkbench.IntegrationTests/UniversalAIWorkbench.IntegrationTests.csproj" />
     <Project Path="tests/UniversalAIWorkbench.UnitTests/UniversalAIWorkbench.UnitTests.csproj" />
   </Folder>
 </Solution>

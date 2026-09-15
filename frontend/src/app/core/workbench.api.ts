@@ -13,6 +13,7 @@ import {
   ChatTurn,
   GroundedAnswer,
   PendingApproval,
+  PolicyRule,
   StartedWorkflow,
   WorkflowDefinition,
   WorkflowRun,
@@ -168,14 +169,23 @@ export class WorkbenchApi {
     );
   }
 
+  /**
+   * Replaces a capability's policy.
+   *
+   * `rules` is always sent, never omitted. The endpoint treats an absent list as "no rules", so a
+   * caller that left it out while toggling availability would silently delete the tenant's rules -
+   * which is exactly what this method used to do.
+   */
   updateCapabilityPolicy(
     name: string,
     enabled: boolean,
     allowedRoles: string[],
+    rules: PolicyRule[],
   ): Observable<unknown> {
     return this.http.put(`${API_BASE}/api/capabilities/policies/${encodeURIComponent(name)}`, {
       enabled,
       allowedRoles,
+      rules,
     });
   }
 

@@ -201,6 +201,29 @@ export interface DocumentSummary {
 }
 
 /** One capability with the tenant's stored policy for it. */
+/** One condition of a policy rule. An unknown field never matches, so a typo makes a rule inert. */
+export interface PolicyCondition {
+  field: string;
+  operator: 'Equals' | 'NotEquals' | 'GreaterThan' | 'LessThan' | 'Contains' | 'Has';
+  value: string;
+}
+
+/**
+ * A conditional policy rule.
+ *
+ * `Allow` does not grant anything - it means this rule has no objection. Nothing here can loosen
+ * what the permission check and the role list already decided.
+ */
+export interface PolicyRule {
+  name: string;
+  conditions: PolicyCondition[];
+  effect: 'Allow' | 'RequireApproval' | 'Escalate' | 'Deny';
+  approverRole: string | null;
+  approvalsRequired: number;
+  /** Never approves. A timeout is the absence of a decision. */
+  timeoutAction: 'Reject' | 'Escalate' | 'Cancel';
+}
+
 export interface CapabilityPolicyRow {
   name: string;
   description: string;
@@ -211,6 +234,10 @@ export interface CapabilityPolicyRow {
   enabled: boolean;
   /** Empty means no role restriction: the permission check alone governs. */
   allowedRoles: string[];
+  /** Conditional rules. Always sent in full on save - a partial update cannot delete the last one. */
+  rules: PolicyRule[];
+  /** Bumped by the server on every save, and recorded against decisions made under these rules. */
+  version: number;
   updatedBy: string | null;
   updatedAt: string | null;
   /** False when nothing has been stored - the row is showing defaults, not a decision. */

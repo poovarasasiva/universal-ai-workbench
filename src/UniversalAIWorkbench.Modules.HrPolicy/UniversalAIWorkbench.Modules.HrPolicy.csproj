@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    A module references Application and nothing else.
+
+    Not Infrastructure, not AI, not Api. That is the boundary the whole exercise is about: a module
+    describes what it can do in terms the platform already defines, and the platform decides how any
+    of it happens. An architecture test asserts this reference list, because a boundary nothing
+    checks is a convention.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\UniversalAIWorkbench.Application\UniversalAIWorkbench.Application.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Options" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+</Project>

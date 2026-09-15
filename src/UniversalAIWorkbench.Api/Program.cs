@@ -24,6 +24,9 @@ using UniversalAIWorkbench.AI.Middleware;
 using UniversalAIWorkbench.Api.HealthChecks;
 using UniversalAIWorkbench.Api.Infrastructure;
 using UniversalAIWorkbench.Application.Chat;
+using UniversalAIWorkbench.Application.Modules;
+using UniversalAIWorkbench.Application.Security;
+using UniversalAIWorkbench.Modules.HrPolicy;
 using UniversalAIWorkbench.Application.Execution;
 using UniversalAIWorkbench.Application.Configuration;
 
@@ -89,6 +92,28 @@ builder.Services.AddOptions<PricingOptions>()
 builder.Services.AddOptions<UniversalAIWorkbench.Application.Agents.AgentOptions>()
     .Bind(builder.Configuration.GetSection(UniversalAIWorkbench.Application.Agents.AgentOptions.SectionName))
     .ValidateDataAnnotations().ValidateOnStart();
+// ---- Modules -------------------------------------------------------------------------------
+//
+// Everything a module contributes - capabilities, permissions, agents - arrives through here. The
+// acceptance test for the whole idea is that adding one changes no file in core, so this list is
+// the single place a deployment names the modules it wants.
+IWorkbenchModule[] modules = [new HrPolicyModule()];
+
+foreach (var module in modules)
+{
+    builder.Services.AddSingleton(module);
+
+    // Each module registers its own services - capabilities above all - into the same container
+    // everything else uses. By the time anything invokes one, a module's capability is
+    // indistinguishable from a first-party one, which is the whole point.
+    module.ConfigureServices(builder.Services);
+}
+
+builder.Services.AddSingleton<ModuleRegistry>();
+builder.Services.AddSingleton<IPermissionSource, CorePermissions>();
+builder.Services.AddSingleton<IPermissionSource, ModulePermissionSource>();
+builder.Services.AddSingleton<PermissionRegistry>();
+
 builder.Services.AddSingleton<UniversalAIWorkbench.Application.Agents.AgentRegistry>();
 
 // Stateless: it resolves a definition and renders it. The per-run provenance it reports to is
@@ -421,6 +446,37 @@ app.MapHealthChecks("/health", new()
 // It never prevents startup. An unreachable server is logged and skipped inside ConnectAsync.
 await app.Services.GetRequiredService<McpCapabilitySource>()
     .ConnectAsync(app.Lifetime.ApplicationStopping);
+
+// Every capability and workflow must require a permission somebody actually defines.
+//
+// A capability declaring 'oder.read' used to register perfectly happily and then refuse every
+// caller for ever - no role grants a permission nobody has heard of - so the symptom was a
+// capability that silently never ran, with no error anywhere, caused by a transposed letter.
+//
+// After the MCP connect, because external tools are capabilities too and carry a configured
+// permission that is just as capable of being misspelled.
+using (var validation = app.Services.CreateScope())
+{
+    var permissions = validation.ServiceProvider.GetRequiredService<PermissionRegistry>();
+
+    var declarations = validation.ServiceProvider
+        .GetRequiredService<UniversalAIWorkbench.Application.Capabilities.CapabilityRegistry>()
+        .Descriptors
+        .Select(descriptor => ($"capability {descriptor.Name}", descriptor.RequiredPermission))
+        .Concat(validation.ServiceProvider
+            .GetRequiredService<UniversalAIWorkbench.Application.Workflows.WorkflowRegistry>()
+            .Definitions
+            .Select(definition => ($"workflow {definition.Name}", definition.RequiredPermission)));
+
+    // Throws, which fails startup. A deployment whose permissions do not line up is not one that
+    // should accept traffic and discover it a request at a time.
+    permissions.Validate(declarations);
+
+    app.Logger.LogInformation(
+        "{Permissions} permission(s) defined across the platform and {Modules} module(s).",
+        permissions.All.Count,
+        validation.ServiceProvider.GetRequiredService<ModuleRegistry>().Modules.Count);
+}
 
 app.Run();
 

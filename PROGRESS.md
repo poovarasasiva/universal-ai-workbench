@@ -1357,3 +1357,96 @@ fast as the event loop allowed. There is now a one-second pause before any recon
 
 `./scripts/verify.ps1` green: **451 backend + 175 frontend + 47 evals**, 5/5 mutations caught.
 Migration `RunJournalAndCheckpoints` adds two new tables and touches nothing existing.
+
+
+## Evolution plan, Stage 2 - core vs modules  `[~]`
+
+Most of Stage 2. The module boundary exists, is enforced by a test, and is demonstrated by a real
+module in its own project. The Commerce and Operations extraction is **not** done - orders,
+customers and incidents are still core capabilities.
+
+### What was built
+
+| Piece | Shape |
+|---|---|
+| `IWorkbenchModule` | Name, permissions, agents, `ConfigureServices` |
+| `PermissionRegistry` | Composed from core + modules; unknown permission fails startup |
+| `IntentCatalog` | Routing destinations from the workflow registry (done earlier in this stage) |
+| Ports moved | `ITenantProvider`, `IDocumentStorage` now in Application |
+| `UniversalAIWorkbench.Modules.HrPolicy` | A sample module in its own project |
+| `LayeringTests` | Asserts both directions of the boundary |
+
+### Permissions: a registry that validates constants rather than replacing them
+
+The brief asked for `PermissionRegistry` to *replace* the domain permission constants. It does not,
+and the reason is worth recording: there are 83 references to `Permissions.*` across the codebase,
+and replacing them with string lookups would trade a typo that fails the build for one that fails at
+runtime. For the strings that decide who may do what, that is the wrong direction.
+
+What the registry adds is the thing constants cannot do - knowing the **set**. That buys the
+behaviour the brief actually wanted:
+
+```
+Unknown permissions were declared:
+  - 'capability get_order_status' requires permission 'oder.read', which no module
+    defines. Did you mean order.read, order.write?
+```
+
+Before this, a capability with a misspelled permission registered happily and then refused every
+caller for ever, because no role grants a permission nobody has heard of. A capability that silently
+never runs, no error anywhere, one transposed letter.
+
+The suggestion is part of the fix rather than a flourish. A bare "unknown permission" sends somebody
+to read a list; naming the near misses usually ends the search.
+
+### Declaring is not granting
+
+A module's permission exists when the module is installed. Nobody holds it. The capability is
+invisible to every caller until a role is granted it in configuration.
+
+This was verified rather than assumed, and the first live check *failed* in exactly the right way:
+`lookup_hr_policy` was missing from `/api/capabilities` for an Admin. Not a bug - the module was
+loaded (`15 permission(s) defined ... 1 module(s)`), and the capability was correctly hidden because
+no role held `hr.policy.read`. Granting it by configuration made it appear.
+
+A module that granted its own permission on installation would mean installing one silently widened
+what people could do, which is the property a permission system exists to prevent.
+
+### The boundary is enforced, not described
+
+A module references Application and Domain, nothing else. Core references no module at all.
+
+Both are asserted against the **compiled assemblies** rather than by reading project files, because a
+project reference nothing uses is harmless and one acquired transitively is still real.
+
+### The honest asterisk on "zero core edits"
+
+Adding a module takes one line in the composition root naming it. That is a deliberate choice over
+assembly scanning, which would make the platform's surface depend on what happened to be in the
+output directory - and the set of things a model can ask for should not be decided by a build
+artefact.
+
+So: **no platform logic changes** - nothing in Application, AI or Infrastructure knows the module
+exists - plus two deployment decisions, the line naming it and a configuration grant.
+
+### Live evidence
+
+| Check | Result |
+|---|---|
+| Startup validation | `15 permission(s) defined across the platform and 1 module(s)` |
+| `lookup_hr_policy` before the grant | absent from `/api/capabilities` |
+| after the grant | present, risk `Read` |
+| invoked from chat | audit: `lookup_hr_policy -> succeeded`, risk `Read` |
+| a Viewer | does not see it |
+
+### Still not done in this stage
+
+- **Commerce and Operations are still core.** Orders, customers and incidents remain first-party
+  capabilities. The mechanism to move them now exists and is proved by a module that uses it, but
+  the extraction itself is a large mechanical change and has not been made.
+- `GoalWorkflow` still takes its step agent and capability set from code rather than from an agent
+  definition.
+
+### Verification
+
+`./scripts/verify.ps1` green: **461 backend + 179 frontend + 47 evals**, 5/5 mutations caught.

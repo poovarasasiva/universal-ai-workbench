@@ -83,5 +83,6 @@ public class AgentInstructionsTests
 
     private static AgentRegistry Create() =>
         new(new StaticOptionsMonitor<AgentOptions>(new AgentOptions()),
+            new UniversalAIWorkbench.Application.Modules.ModuleRegistry([]),
             NullLogger<AgentRegistry>.Instance);
 }

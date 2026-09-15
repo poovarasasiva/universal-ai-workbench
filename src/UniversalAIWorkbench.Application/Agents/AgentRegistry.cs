@@ -18,11 +18,16 @@ namespace UniversalAIWorkbench.Application.Agents;
 public sealed class AgentRegistry
 {
     private readonly IOptionsMonitor<AgentOptions> _options;
+    private readonly Modules.ModuleRegistry _modules;
     private readonly ILogger<AgentRegistry> _logger;
 
-    public AgentRegistry(IOptionsMonitor<AgentOptions> options, ILogger<AgentRegistry> logger)
+    public AgentRegistry(
+        IOptionsMonitor<AgentOptions> options,
+        Modules.ModuleRegistry modules,
+        ILogger<AgentRegistry> logger)
     {
         _options = options;
+        _modules = modules;
         _logger = logger;
     }
 
@@ -31,6 +36,14 @@ public sealed class AgentRegistry
     {
         var merged = new Dictionary<string, AgentDefinition>(
             BuiltInAgents.Definitions, StringComparer.OrdinalIgnoreCase);
+
+        // Modules sit between the built-ins and configuration: a module may ship an agent the
+        // platform does not have, and a deployment may still override it by name without editing
+        // the module. Three layers, each able to replace the one beneath it.
+        foreach (var definition in _modules.Modules.SelectMany(module => module.Agents))
+        {
+            merged[definition.Name] = definition;
+        }
 
         foreach (var definition in _options.CurrentValue.Definitions)
         {

@@ -2,6 +2,7 @@
   <ItemGroup>
     <ProjectReference Include="..\UniversalAIWorkbench.AI\UniversalAIWorkbench.AI.csproj" />
     <ProjectReference Include="..\UniversalAIWorkbench.Infrastructure\UniversalAIWorkbench.Infrastructure.csproj" />
+    <ProjectReference Include="..\UniversalAIWorkbench.Modules.HrPolicy\UniversalAIWorkbench.Modules.HrPolicy.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />

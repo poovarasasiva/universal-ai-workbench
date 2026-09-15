@@ -66,6 +66,38 @@ public class LayeringTests
             .Should().NotContain("UniversalAIWorkbench.Infrastructure");
     }
 
+    [Fact]
+    public void AModuleDependsOnApplicationOnly()
+    {
+        // The boundary the module system is for. A module describes what it can do in terms the
+        // platform already defines; it must not reach into persistence, the model pipeline, or the
+        // API. A reference to any of those would mean a module could only run inside this exact
+        // deployment, which is the opposite of the point.
+        Referenced(typeof(Modules.HrPolicy.HrPolicyModule).Assembly)
+            .Should().BeEquivalentTo(
+                ["UniversalAIWorkbench.Application", "UniversalAIWorkbench.Domain"],
+                because: "a module must not depend on Infrastructure, AI or the API");
+    }
+
+    [Fact]
+    public void CoreDoesNotDependOnAnyModule()
+    {
+        // The direction that actually matters. If Application or AI referenced a module, removing
+        // that module would break the platform - and "the platform works without this domain" is
+        // the claim the whole exercise exists to make true.
+        foreach (var assembly in new[]
+                 {
+                     typeof(Application.Capabilities.ICapability).Assembly,
+                     typeof(AI.Agents.IntentRouter).Assembly,
+                     typeof(Infrastructure.Persistence.WorkbenchDbContext).Assembly
+                 })
+        {
+            Referenced(assembly).Should().NotContain(
+                name => name.Contains("Modules.", StringComparison.Ordinal),
+                because: $"{assembly.GetName().Name} must work with no modules installed");
+        }
+    }
+
     /// <summary>
     /// Assemblies from this solution that the given one references.
     ///

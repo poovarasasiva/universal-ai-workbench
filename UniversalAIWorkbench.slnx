@@ -5,6 +5,7 @@
     <Project Path="src/UniversalAIWorkbench.Application/UniversalAIWorkbench.Application.csproj" />
     <Project Path="src/UniversalAIWorkbench.Domain/UniversalAIWorkbench.Domain.csproj" />
     <Project Path="src/UniversalAIWorkbench.Infrastructure/UniversalAIWorkbench.Infrastructure.csproj" />
+    <Project Path="src/UniversalAIWorkbench.Modules.HrPolicy/UniversalAIWorkbench.Modules.HrPolicy.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/UniversalAIWorkbench.AIEvaluationTests/UniversalAIWorkbench.AIEvaluationTests.csproj" />

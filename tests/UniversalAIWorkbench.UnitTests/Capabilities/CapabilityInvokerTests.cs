@@ -572,6 +572,7 @@ internal sealed class FakeApprovalGate : IApprovalGate
         string expectedEffect,
         int approvalsRequired,
         string? approverRole,
+        PolicyTimeoutAction timeoutAction,
         CancellationToken cancellationToken)
     {
         Requested.Add((capabilityName, approvalsRequired, approverRole));

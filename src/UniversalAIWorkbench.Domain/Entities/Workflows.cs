@@ -298,6 +298,23 @@ public sealed class Approval
 
     /// <summary>After this time the request is treated as expired rather than approved.</summary>
     public DateTimeOffset ExpiresAt { get; set; } = DateTimeOffset.UtcNow.AddHours(24);
+
+    /// <summary>
+    /// What happens when that time passes with nobody having decided.
+    ///
+    /// Comes from the policy rule that demanded the approval. Never approves - see
+    /// <see cref="PolicyTimeoutAction"/>.
+    /// </summary>
+    public PolicyTimeoutAction TimeoutAction { get; set; } = PolicyTimeoutAction.Reject;
+
+    /// <summary>
+    /// When this was escalated, or null.
+    ///
+    /// Present so escalation happens at most once. An approval that re-escalated on every expiry
+    /// would extend its own deadline forever, which is the same as having no deadline - and the
+    /// action would sit approvable indefinitely rather than being refused.
+    /// </summary>
+    public DateTimeOffset? EscalatedAt { get; set; }
 }
 
 /// <summary>

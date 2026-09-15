@@ -42,6 +42,7 @@ public interface IApprovalGate
         string expectedEffect,
         int approvalsRequired,
         string? approverRole,
+        PolicyTimeoutAction timeoutAction,
         CancellationToken cancellationToken);
 
     /// <summary>

@@ -195,6 +195,25 @@ public sealed class ApprovalOptions
     /// visible choice rather than a silent default.
     /// </summary>
     public bool AllowSelfApproval { get; set; }
+
+    /// <summary>
+    /// How long an approval request stays decidable.
+    ///
+    /// A day by default: long enough to survive a weekend request landing on a Friday evening,
+    /// short enough that a stale request is not still actionable after the situation that
+    /// justified it has changed. What happens at the deadline is the policy rule's
+    /// <c>TimeoutAction</c>, and none of its values approve.
+    ///
+    /// Configurable mainly so the timeout path can be exercised: a behaviour that can only be
+    /// observed by waiting a day would never actually be tested, and an untested path that ends
+    /// runs is one worth being able to run deliberately.
+    /// </summary>
+    /// <remarks>
+    /// In minutes rather than hours so the timeout path can actually be exercised. An hour is the
+    /// smallest useful production value and the largest tolerable test one, which means an
+    /// hours-only setting would have left this behaviour permanently unverified.
+    /// </remarks>
+    public int ExpiryMinutes { get; set; } = 24 * 60;
 }
 
 /// <summary>

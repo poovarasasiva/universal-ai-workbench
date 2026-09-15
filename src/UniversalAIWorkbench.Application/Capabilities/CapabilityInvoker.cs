@@ -400,6 +400,7 @@ public sealed class CapabilityInvoker
             descriptor.Description,
             policy.ApprovalsRequired,
             policy.ApproverRole,
+            policy.TimeoutAction,
             cancellationToken).ConfigureAwait(false);
     }
 

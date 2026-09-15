@@ -176,6 +176,10 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<BackgroundWorkflow
 // cannot mark a first instance's live runs as failed when it boots.
 builder.Services.AddHostedService<StaleWorkflowReconciler>();
 
+// Acts on approvals nobody answered. Without it an expired approval left its run waiting for a
+// person who was never coming, indistinguishable in the queue from one still being considered.
+builder.Services.AddHostedService<ApprovalTimeoutService>();
+
 // Runs whether or not tracing is on, so that switching it off clears what was already collected
 // rather than leaving it until somebody switches it back on.
 builder.Services.AddHostedService<TraceRetentionService>();

@@ -60,6 +60,9 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
                     b.Property<string>("DecisionReason")
                         .HasColumnType("text");
 
+                    b.Property<DateTimeOffset?>("EscalatedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("ExpectedEffect")
                         .IsRequired()
                         .HasColumnType("text");
@@ -89,6 +92,9 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
+
+                    b.Property<int>("TimeoutAction")
+                        .HasColumnType("integer");
 
                     b.Property<Guid>("WorkflowExecutionId")
                         .HasColumnType("uuid");

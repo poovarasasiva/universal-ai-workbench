@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using UniversalAIWorkbench.Application.Configuration;
 using UniversalAIWorkbench.Application.Approvals;
 using UniversalAIWorkbench.Application.Audit;
 using UniversalAIWorkbench.Domain.Common;
@@ -20,15 +22,18 @@ public sealed class ApprovalStore : IApprovalGate, IApprovalService
 {
     private readonly IDbContextFactory<WorkbenchDbContext> _factory;
     private readonly IAuditSink _audit;
+    private readonly IOptionsMonitor<ApprovalOptions> _options;
     private readonly ILogger<ApprovalStore> _logger;
 
     public ApprovalStore(
         IDbContextFactory<WorkbenchDbContext> factory,
         IAuditSink audit,
+        IOptionsMonitor<ApprovalOptions> options,
         ILogger<ApprovalStore> logger)
     {
         _factory = factory;
         _audit = audit;
+        _options = options;
         _logger = logger;
     }
 
@@ -78,6 +83,7 @@ public sealed class ApprovalStore : IApprovalGate, IApprovalService
         string expectedEffect,
         int approvalsRequired,
         string? approverRole,
+        PolicyTimeoutAction timeoutAction,
         CancellationToken cancellationToken)
     {
         await using var db = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
@@ -111,6 +117,8 @@ public sealed class ApprovalStore : IApprovalGate, IApprovalService
             ExpectedEffect = expectedEffect,
             ApprovalsRequired = Math.Max(1, approvalsRequired),
             ApproverRole = approverRole,
+            TimeoutAction = timeoutAction,
+            ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(Math.Max(1, _options.CurrentValue.ExpiryMinutes)),
             RequestedBy = caller.UserId,
             Status = ApprovalStatus.Pending
         };

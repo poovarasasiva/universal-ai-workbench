@@ -1323,12 +1323,32 @@ another tenant    ->  HTTP 404
 only that attempt's steps - so a run that survived a restart reported doing less work than its own
 step rows showed. Now takes the larger of the two, for steps and tool calls both.
 
+### The browser view, wired and verified
+
+`RunStream` reads the journal with fetch rather than `EventSource`, for the same reason the chat
+stream does: `EventSource` issues a plain GET and cannot send an `Authorization` header, which would
+mean putting a bearer token in a query string - where it lands in every access log and browser
+history.
+
+Each event triggers a refresh of the run rather than being rendered from directly. The events say
+what happened; the run's row says what it means - result, stop reason, token totals - and one source
+of truth for what is drawn keeps the step list from disagreeing with the status beside it.
+
+**Polling is slowed, not removed** (3s to 20s while streaming). A proxy that buffers, an old browser
+or a network that forbids long connections are all ordinary, and a page that only works with a live
+stream is worse than one that polls.
+
+Verified in Chrome against the running stack: `GET /api/workflows/{id}/stream` returns 200, the run
+detail requests that follow it are event-triggered refreshes rather than timer ticks, and the header
+reads **live** instead of "refreshing every 3s".
+
+A test caught a real defect here by exhausting memory. If the stream closed immediately while the
+run was still active - a proxy with a short idle timeout would do it - the component reconnected as
+fast as the event loop allowed. There is now a one-second pause before any reconnect.
+
 ### Not done in this stage
 
 - `POST /api/workflows/{id}/pause|resume`. Cancel exists; pause does not.
-- The frontend run view still polls. The endpoint it needs is live and tested with curl, but the
-  Angular side is not wired to it, so "the browser run view updates live without polling" is
-  **not** met.
 - Checkpointing is in `PlanExecutor`, so it covers `goal`. The straight-line workflows do not
   checkpoint - they have no intermediate state worth resuming from, but an approval-gated one will
   when Stage 7 adds interrupts.

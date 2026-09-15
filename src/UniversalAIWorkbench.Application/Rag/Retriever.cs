@@ -53,12 +53,18 @@ public sealed class Retriever
         bool currentVersionsOnly = true)
     {
         var options = _options.CurrentValue;
+        var embeddingVersion = _aiOptions.CurrentValue.Models.EmbeddingVersion;
+
+        // Recorded against the run, when there is one. Here rather than in the engine because this
+        // is where the version is actually known, and because a run that never retrieved anything
+        // should not claim an index version it did not consult.
+        Agents.AmbientRunProvenance.Current?.RecordEmbeddingVersion(embeddingVersion);
 
         var query = new RetrievalQuery
         {
             TenantId = tenantId,
             Text = question,
-            EmbeddingVersion = _aiOptions.CurrentValue.Models.EmbeddingVersion,
+            EmbeddingVersion = embeddingVersion,
             TopK = options.TopK,
             CandidateCount = Math.Max(options.CandidateCount, options.TopK),
             ScoreThreshold = options.ScoreThreshold,

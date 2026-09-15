@@ -110,6 +110,17 @@ public sealed class WorkflowEngine
 
         var stopwatch = Stopwatch.StartNew();
 
+        // The ledger rides the asynchronous flow, so every model call this run makes - through any
+        // agent, any workflow, any depth of tool loop - lands on it without the call site knowing.
+        var ledger = new RunTokenLedger();
+        using var tokenScope = AmbientRunTokens.Use(ledger);
+
+        // One collector per run, attached to the flow so every agent built anywhere inside it
+        // reports itself without the workflow having to remember to.
+        var provenance = new Agents.RunProvenanceCollector();
+        using var provenanceScope = Agents.AmbientRunProvenance.Use(provenance);
+
+
         await _stateStore
             .MarkRunningAsync(executionId, cancellationToken)
             .ConfigureAwait(false);
@@ -153,13 +164,17 @@ public sealed class WorkflowEngine
                 return result;
             }
 
+            var (runInput, runOutput) = default(RunTokenReading).Since(ledger.Read());
+
             await _stateStore
                 .MarkCompletedAsync(
                     executionId,
                     result.Value.Answer,
                     context.StepCount,
                     context.ToolCallCount,
-                    cancellationToken)
+                    cancellationToken,
+                    runInput,
+                    runOutput)
                 .ConfigureAwait(false);
 
             _logger.LogInformation(
@@ -216,6 +231,40 @@ public sealed class WorkflowEngine
                 .ConfigureAwait(false);
 
             return Error.Workflow("workflow.failed", "The workflow could not be completed.");
+        }
+        finally
+        {
+            // Every exit path, including the failures. "Which prompt was this running?" is the
+            // first question asked about a bad answer, and a run that failed is exactly the one
+            // somebody will come back to.
+            await RecordProvenanceAsync(executionId, provenance).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Writes what produced this run, if anything was collected.
+    ///
+    /// Best effort by design: provenance is evidence about the run, not part of it, and failing a
+    /// run that already produced an answer because a metadata write failed would trade something
+    /// valuable for something merely useful.
+    /// </summary>
+    private async Task RecordProvenanceAsync(
+        Guid executionId, Agents.RunProvenanceCollector provenance)
+    {
+        try
+        {
+            if (provenance.Snapshot() is not { } snapshot)
+            {
+                return;
+            }
+
+            await _stateStore
+                .RecordProvenanceAsync(executionId, snapshot.ToJson(), CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not record provenance for run {ExecutionId}.", executionId);
         }
     }
 

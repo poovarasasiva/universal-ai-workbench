@@ -1,4 +1,5 @@
 using Microsoft.Extensions.AI;
+using UniversalAIWorkbench.Application.Workflows;
 
 namespace UniversalAIWorkbench.AI.Middleware;
 
@@ -43,6 +44,12 @@ internal sealed class TokenUsageChatClient : DelegatingChatClient
         }
     }
 
-    private void Record(string? modelId, UsageDetails? usage) =>
+    private void Record(string? modelId, UsageDetails? usage)
+    {
         _tracker.Record(modelId ?? "unknown", usage?.InputTokenCount, usage?.OutputTokenCount);
+
+        // Also to the run's ledger, when this call belongs to a run. Null outside one - a chat
+        // request, a startup task - and then there is nothing to attribute the tokens to.
+        AmbientRunTokens.Current?.Add(usage?.InputTokenCount, usage?.OutputTokenCount);
+    }
 }

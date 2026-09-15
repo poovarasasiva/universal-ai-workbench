@@ -37,6 +37,7 @@ internal sealed class WorkflowContext : IWorkflowContext
     private readonly ILogger _logger;
 
     private Guid? _currentStepId;
+    private RunTokenReading _currentStepStart;
 
     /// <summary>
     /// Serialises step registration. Not the step itself - two steps still run at once - only the
@@ -87,6 +88,11 @@ internal sealed class WorkflowContext : IWorkflowContext
 
         StepCount++;
 
+        // Read before the step runs. A step's cost is the difference between two readings, which
+        // means no model call site needs to know which step it is inside - and none reliably does,
+        // since one step can make several round trips through a tool-calling conversation.
+        _currentStepStart = Ledger.Read();
+
         _currentStepId = await _stateStore
             .BeginStepAsync(_executionId, StepCount, actor, name, cancellationToken)
             .ConfigureAwait(false);
@@ -95,14 +101,32 @@ internal sealed class WorkflowContext : IWorkflowContext
     }
 
     public Task CompleteStepAsync(string summary, CancellationToken cancellationToken) =>
-        _currentStepId is { } id
-            ? _stateStore.CompleteStepAsync(id, "completed", summary, cancellationToken)
-            : Task.CompletedTask;
+        FinishStepAsync("completed", summary, cancellationToken);
 
     public Task FailStepAsync(string reason, CancellationToken cancellationToken) =>
-        _currentStepId is { } id
-            ? _stateStore.CompleteStepAsync(id, "failed", reason, cancellationToken)
-            : Task.CompletedTask;
+        FinishStepAsync("failed", reason, cancellationToken);
+
+    private Task FinishStepAsync(string status, string summary, CancellationToken cancellationToken)
+    {
+        if (_currentStepId is not { } id)
+        {
+            return Task.CompletedTask;
+        }
+
+        var (input, output) = _currentStepStart.Since(Ledger.Read());
+
+        return _stateStore.CompleteStepAsync(id, status, summary, cancellationToken, input, output);
+    }
+
+    /// <summary>
+    /// The run's ledger, or an empty one outside a run.
+    ///
+    /// An empty stand-in rather than a null check at every use: it reads the same, and a step that
+    /// saw no reported usage records null either way.
+    /// </summary>
+    private static RunTokenLedger Ledger => AmbientRunTokens.Current ?? Empty;
+
+    private static readonly RunTokenLedger Empty = new();
 
     public async Task<WorkflowStepScope?> BeginConcurrentStepAsync(
         string actor, string name, CancellationToken cancellationToken)
@@ -159,7 +183,18 @@ public interface IWorkflowStateStore
         string result,
         int stepCount,
         int toolCallCount,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        long? inputTokens = null,
+        long? outputTokens = null);
+
+    /// <summary>
+    /// Records what produced this run: agents, instruction hashes, models, embedding version.
+    ///
+    /// Separate from the completion call because provenance is just as worth having on a run that
+    /// failed - arguably more, since "which prompt was it running?" is the first question about a
+    /// bad answer. Called from a finally block, so it survives every exit path.
+    /// </summary>
+    Task RecordProvenanceAsync(Guid executionId, string provenanceJson, CancellationToken cancellationToken);
 
     /// <param name="reason">
     /// Why it stopped. Defaults to Fault, which is what most failures are; a timeout passes
@@ -178,5 +213,11 @@ public interface IWorkflowStateStore
     Task<Guid> BeginStepAsync(
         Guid executionId, int sequence, string actor, string name, CancellationToken cancellationToken);
 
-    Task CompleteStepAsync(Guid stepId, string status, string summary, CancellationToken cancellationToken);
+    Task CompleteStepAsync(
+        Guid stepId,
+        string status,
+        string summary,
+        CancellationToken cancellationToken,
+        long? inputTokens = null,
+        long? outputTokens = null);
 }

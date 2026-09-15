@@ -71,6 +71,18 @@ public sealed class WorkflowExecution : TenantEntity
 
     public long? OutputTokens { get; set; }
 
+    /// <summary>
+    /// What produced this answer: agents and their instruction hashes, models per role, embedding
+    /// version. JSON, because it is read whole and never queried by part.
+    ///
+    /// Identifiers and hashes only - never prompts, arguments or results. Those live in the opt-in,
+    /// self-expiring trace store, which is what lets this be kept for the life of the run.
+    ///
+    /// Null on runs that recorded none, including every run from before provenance existed. Null
+    /// means "not recorded"; it must never be read as "nothing ran".
+    /// </summary>
+    public string? Provenance { get; set; }
+
     // ---- Durable queueing ----------------------------------------------------------------
     //
     // The row is the queue. There was an in-memory channel, and everything in it was lost on
@@ -184,6 +196,20 @@ public sealed class WorkflowStep
     public string? Tool { get; set; }
 
     public long DurationMs { get; set; }
+
+    /// <summary>
+    /// Tokens consumed by this step, when the provider reported them.
+    ///
+    /// The run already carried totals, which answer "what did this cost" but not "which step cost
+    /// it" - and on a run that went wrong those are different questions. A retrieval step that
+    /// quietly packed forty thousand tokens of context is invisible in a total and obvious here.
+    ///
+    /// Null rather than zero when unknown. Not every provider reports usage, and a zero would read
+    /// as a step that cost nothing.
+    /// </summary>
+    public long? InputTokens { get; set; }
+
+    public long? OutputTokens { get; set; }
 
     public DateTimeOffset StartedAt { get; set; } = DateTimeOffset.UtcNow;
 

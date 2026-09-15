@@ -2,6 +2,7 @@ using Microsoft.Extensions.AI;
 using UniversalAIWorkbench.AI.Agents;
 using UniversalAIWorkbench.AI.Prompts;
 using UniversalAIWorkbench.AI.Rag;
+using UniversalAIWorkbench.Application.Agents;
 using UniversalAIWorkbench.Application.Workflows;
 using UniversalAIWorkbench.Domain.Common;
 
@@ -127,9 +128,14 @@ public sealed class KnowledgeRagWorkflow : IWorkflow
 /// </summary>
 public sealed class OrderStatusWorkflow : IWorkflow
 {
-    private readonly WorkbenchAgents _agents;
+    private readonly WorkbenchAgents _factory;
+    private readonly AgentRegistry _agents;
 
-    public OrderStatusWorkflow(WorkbenchAgents agents) => _agents = agents;
+    public OrderStatusWorkflow(WorkbenchAgents factory, AgentRegistry agents)
+    {
+        _factory = factory;
+        _agents = agents;
+    }
 
     public WorkflowDefinition Definition { get; } = new()
     {
@@ -154,9 +160,26 @@ public sealed class OrderStatusWorkflow : IWorkflow
             return Error.Workflow("workflow.step_limit", "The workflow reached its step limit.");
         }
 
-        var agent = _agents.CreateDataAgent(context.Tools);
+        // Resolved through the registry rather than built from a prompt constant, so a deployment
+        // can redefine what "data" means without a build - and so there is exactly one place the
+        // data agent's instructions live.
+        var definition = _agents.Resolve("data");
 
-        var response = await agent
+        if (!definition.IsSuccess)
+        {
+            await context.FailStepAsync(definition.Error!.Message, cancellationToken);
+            return Result<WorkflowResult>.Failure(definition.Error);
+        }
+
+        var agent = _factory.CreateFrom(definition.Value, context.Tools);
+
+        if (!agent.IsSuccess)
+        {
+            await context.FailStepAsync(agent.Error!.Message, cancellationToken);
+            return Result<WorkflowResult>.Failure(agent.Error);
+        }
+
+        var response = await agent.Value
             .RunAsync(request.Input, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
 

@@ -424,7 +424,7 @@ public class CapabilityInvokerTests
         IApprovalGate? gate = null,
         IExecutionTraceSink? trace = null,
         ICapabilityIdempotencyStore? idempotency = null) =>
-        new(new CapabilityRegistry([capability]),
+        new(new CapabilityRegistry([new StaticCapabilitySource([capability])]),
             new CapabilityAuthorizer(new StaticOptionsMonitor<SecurityOptions>(new SecurityOptions())),
             gate ?? new FakeApprovalGate(),
             audit,

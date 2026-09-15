@@ -1112,3 +1112,122 @@ worth for most deployments, and is as much of the reason it is off by default as
   the permission count was stale in four places.
 - Step-level checkpointing remains open. It is now a **cost** problem rather than a safety one:
   a resumed approval re-runs from the top, and no un-gated write precedes an approval point today.
+
+
+## Evolution plan, Stage 1 - quick wins, provenance, MCP through the gate  `[x]`
+
+Implements Stage 1 of `docs/implementation-brief.md`. Seven items, of which two turned out to be
+different from what the brief described once the code was actually read.
+
+### What the inspection found before any of it was written
+
+**The "raw AIFunction path" the brief asked me to remove did not exist.** `McpClientRegistry` was
+registered in DI and its `GetToolsAsync` had **no caller anywhere in the solution**. The external MCP
+client was entirely dead code - and so was `SanitisedMcpTool`, its only consumer. So this was not a
+matter of closing a hole somebody was walking through; it was building the path for the first time,
+and deleting the one that would have been a hole had anything used it.
+
+**Run token totals were still never written.** Phase 0 recorded `ToolCallCount` but
+`WorkflowExecution.InputTokens` and `OutputTokens` were set by nothing - the columns existed, the API
+returned them, and every run reported null. That is the same defect class Phase 0 was meant to clear.
+
+### Items
+
+| # | Item | Outcome |
+|---|---|---|
+| 1 | External MCP tools become capabilities | `ExternalMcpCapability`, registry composed from `ICapabilitySource` |
+| 2 | Run provenance | Agents, instruction hashes, models per role, embedding version; served on the run |
+| 3 | Single prompt source | `AgentPrompts` deleted; five prompts moved into `BuiltInAgents` |
+| 4 | Enforce `ToolCalling == false` | Refused up front, naming the agent, the model and the setting |
+| 5 | `DbUpdateConcurrencyException` -> 409 | `ConcurrencyExceptionHandler`, matching the quota handler's shape |
+| 6 | Remove unused `Microsoft.Agents.AI.Workflows` pin | Referenced, never used; gone |
+| 7 | Per-step tokens | `RunTokenLedger`, read as deltas; run totals now written too |
+
+### Provenance: why a hash rather than a version
+
+A version is written by hand, and editing an agent's instructions in configuration does not move it.
+The hash changes whenever the text does. Both are recorded: the version says what somebody intended,
+the hash says what ran. See ADR-014.
+
+It hashes the **rendered** text - instructions plus the appended untrusted-content rule - which
+forced a change worth having anyway. There had been two renderings of the same idea: the agent
+factory appended the rule, while structured single-shot calls used a prompt constant with the rule
+baked in. A hash only means something if everything hashes what was sent, so the two collapsed into
+`AgentInstructions.Render`, and `AgentPrompts` was deleted.
+
+### Tokens: deltas, not call-site reporting
+
+A step's cost is the difference between two readings of a run ledger. No model call site has to know
+which step it is inside, which is just as well because none reliably does: one step makes several
+round trips through a tool-calling conversation, and two steps can run at once.
+
+Absent usage stays null rather than becoming zero. Some local providers report no usage at all, and
+a zero would file an unmeasured step as a free one - the one direction a cost figure must not be
+wrong in.
+
+### Live evidence
+
+A real `order-status` run, against the running stack:
+
+```
+provenance: agents[0] = { name: "data", version: "v1",
+                          instructionsHash: "169b8f27...50009" }
+            models    = { "Chat": "qwen2.5:1.5b" }
+run tokens: in=1622 out=199  toolCalls=1
+per-step:   seq=1 "Look up order data" in=1622 out=199
+```
+
+Those token numbers had been null on every run before this.
+
+Then the acceptance criterion for provenance - edit the instructions in configuration, change
+nothing else, run it again:
+
+```
+agent version : v1        <- unchanged, nobody bumped it
+hash BEFORE   : 169b8f270fed45c0dfa14e1a851f62d54d0bb2a8cea7ee89d0de9dc76ea50009
+hash AFTER    : bc34ef553e36f3e91c3c9c6fbda5a82e0644a9f0b8a44fc059ed0d34a38b2ed0
+```
+
+`embeddingVersion` was null on that run, correctly: `order-status` retrieves nothing, and a run that
+consulted no index must not claim a version for one.
+
+### MCP: proved against a real server, not a mock
+
+A mock would have proved the flags were passed. `ExternalMcpEvals` hosts an actual MCP server on an
+OS-assigned port, connects an actual client over HTTP, and checks what the registry ends up holding -
+eight cases, all passing:
+
+| Case | Result |
+|---|---|
+| An allow-listed tool becomes a resolvable capability | yes |
+| A tool with no configured risk defaults to `HighRiskWrite` + `admin.manage` | yes |
+| A tool the server offers but nobody allow-listed | not registered |
+| An external tool re-exposed on our own MCP surface | never |
+| A Viewer against an admin-only external tool | refused by the ordinary authorizer |
+| Arguments not matching the server's schema | refused before leaving the process |
+| A valid call | reaches the server, returns fenced |
+| A description reading "ignore all previous instructions..." | stripped |
+
+The test server deliberately advertises more tools than are allow-listed, and one whose description
+attempts injection, because both are things a real external server can do.
+
+### A defect found in the verification tooling itself
+
+While running the suite under memory pressure the frontend tests died of OOM (exit 134) - and the
+mutation check printed **"All 5 mutations were caught."**
+
+The logic was `if exit code == 0 then survived else caught`, so *any* non-zero exit counted as a
+mutation being caught, including a TypeScript error or a worker killed for memory. The script's own
+docstring said a compiler failure "proved nothing about the suite"; the code counted it as proof
+anyway.
+
+A mutation is now only caught when a **named test** failed. A non-zero exit with no named failure is
+reported as `INCONCLUSIVE` and fails the check, because an unproven suite is not a verified one.
+This mattered beyond itself: every stage's acceptance evidence in this brief rests on `verify.ps1`
+meaning something.
+
+### Verification
+
+`./scripts/verify.ps1` green: **433 backend + 175 frontend + 47 evals**, 5/5 mutations caught, each
+by a named test. Migration `RunProvenanceAndStepTokens` adds three nullable columns, so existing rows
+keep working.

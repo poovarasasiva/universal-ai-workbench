@@ -182,6 +182,9 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<ConversationService>();
         services.AddScoped<CapabilityPolicyEvaluator>();
 
+        // Scoped, like the capabilities it holds - most reach the database. The static source is
+        // the DI registrations; external MCP tools arrive through their own singleton source.
+        services.AddScoped<ICapabilitySource, StaticCapabilitySource>();
         services.AddScoped<CapabilityRegistry>();
         services.AddScoped<CapabilityAuthorizer>();
         services.AddScoped<CapabilityInvoker>();

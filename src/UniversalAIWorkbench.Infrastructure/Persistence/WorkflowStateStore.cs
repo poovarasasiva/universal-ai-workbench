@@ -120,15 +120,28 @@ public sealed class WorkflowStateStore : IWorkflowStateStore
         string result,
         int stepCount,
         int toolCallCount,
-        CancellationToken cancellationToken) =>
+        CancellationToken cancellationToken,
+        long? inputTokens = null,
+        long? outputTokens = null) =>
         UpdateAsync(executionId, execution =>
         {
             execution.Status = WorkflowStatus.Completed;
             execution.Result = result;
             execution.StepCount = stepCount;
             execution.ToolCallCount = toolCallCount;
+
+            // Left alone when the provider reported nothing, rather than written as zero. A run
+            // whose cost is unknown and a run that cost nothing are different facts, and only one
+            // of them is ever true of a run that called a model.
+            execution.InputTokens = inputTokens;
+            execution.OutputTokens = outputTokens;
+
             execution.CompletedAt = DateTimeOffset.UtcNow;
         }, cancellationToken);
+
+    public Task RecordProvenanceAsync(
+        Guid executionId, string provenanceJson, CancellationToken cancellationToken) =>
+        UpdateAsync(executionId, execution => execution.Provenance = provenanceJson, cancellationToken);
 
     public Task MarkFailedAsync(
         Guid executionId,
@@ -196,7 +209,12 @@ public sealed class WorkflowStateStore : IWorkflowStateStore
     }
 
     public async Task CompleteStepAsync(
-        Guid stepId, string status, string summary, CancellationToken cancellationToken)
+        Guid stepId,
+        string status,
+        string summary,
+        CancellationToken cancellationToken,
+        long? inputTokens = null,
+        long? outputTokens = null)
     {
         await using var db = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
@@ -212,6 +230,11 @@ public sealed class WorkflowStateStore : IWorkflowStateStore
         step.Summary = Truncate(summary, 2048);
         step.CompletedAt = DateTimeOffset.UtcNow;
         step.DurationMs = (long)(step.CompletedAt.Value - step.StartedAt).TotalMilliseconds;
+
+        // Null when no model call during this step reported usage. Recorded as null rather than
+        // zero so a step whose cost nobody measured is not filed as a step that cost nothing.
+        step.InputTokens = inputTokens;
+        step.OutputTokens = outputTokens;
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }

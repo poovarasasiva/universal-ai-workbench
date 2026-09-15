@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using UniversalAIWorkbench.AI.Agents;
 using UniversalAIWorkbench.AI.Structured;
+using UniversalAIWorkbench.Application.Agents;
 using UniversalAIWorkbench.Application.Capabilities;
 using UniversalAIWorkbench.Application.Configuration;
 using UniversalAIWorkbench.Application.Rag;
@@ -42,6 +43,7 @@ public sealed partial class DeepResearchWorkflow : IWorkflow
     private readonly IWebSearch _search;
     private readonly OutboundUrlPolicy _policy;
     private readonly WorkbenchAgents _agents;
+    private readonly AgentPromptResolver _prompts;
     private readonly StructuredOutputService _structured;
     private readonly IOptionsMonitor<ResearchOptions> _options;
     private readonly ILogger<DeepResearchWorkflow> _logger;
@@ -51,6 +53,7 @@ public sealed partial class DeepResearchWorkflow : IWorkflow
         IWebSearch search,
         OutboundUrlPolicy policy,
         WorkbenchAgents agents,
+        AgentPromptResolver prompts,
         StructuredOutputService structured,
         IOptionsMonitor<ResearchOptions> options,
         ILogger<DeepResearchWorkflow> logger)
@@ -59,6 +62,7 @@ public sealed partial class DeepResearchWorkflow : IWorkflow
         _search = search;
         _policy = policy;
         _agents = agents;
+        _prompts = prompts;
         _structured = structured;
         _options = options;
         _logger = logger;
@@ -261,7 +265,7 @@ public sealed partial class DeepResearchWorkflow : IWorkflow
         _structured.GenerateAsync<ResearchPlan>(
             _agents.AnalysisClient(),
             [
-                new ChatMessage(ChatRole.System, Prompts.AgentPrompts.ResearchPlanner),
+                new ChatMessage(ChatRole.System, _prompts.RenderOrThrow("research-planner")),
                 new ChatMessage(ChatRole.User,
                     $"""
                      Research question:
@@ -465,7 +469,7 @@ public sealed partial class DeepResearchWorkflow : IWorkflow
         _structured.GenerateAsync<SourceAssessment>(
             _agents.AnalysisClient(),
             [
-                new ChatMessage(ChatRole.System, Prompts.AgentPrompts.SourceReader),
+                new ChatMessage(ChatRole.System, _prompts.RenderOrThrow("source-reader")),
                 new ChatMessage(ChatRole.User,
                     $"""
                      QUESTION
@@ -520,7 +524,7 @@ public sealed partial class DeepResearchWorkflow : IWorkflow
         return _structured.GenerateAsync<ResearchSynthesis>(
             _agents.AnalysisClient(),
             [
-                new ChatMessage(ChatRole.System, Prompts.AgentPrompts.ResearchSynthesiser),
+                new ChatMessage(ChatRole.System, _prompts.RenderOrThrow("research-synthesiser")),
                 new ChatMessage(ChatRole.User,
                     $"""
                      QUESTION

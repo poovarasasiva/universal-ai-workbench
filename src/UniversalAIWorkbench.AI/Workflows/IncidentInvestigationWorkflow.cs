@@ -28,17 +28,23 @@ namespace UniversalAIWorkbench.AI.Workflows;
 public sealed class IncidentInvestigationWorkflow : IWorkflow
 {
     private readonly WorkbenchAgents _agents;
+    private readonly AgentRegistry _registry;
+    private readonly AgentPromptResolver _prompts;
     private readonly Retriever _retriever;
     private readonly StructuredOutputService _structured;
     private readonly ILogger<IncidentInvestigationWorkflow> _logger;
 
     public IncidentInvestigationWorkflow(
         WorkbenchAgents agents,
+        AgentRegistry registry,
+        AgentPromptResolver prompts,
         Retriever retriever,
         StructuredOutputService structured,
         ILogger<IncidentInvestigationWorkflow> logger)
     {
         _agents = agents;
+        _registry = registry;
+        _prompts = prompts;
         _retriever = retriever;
         _structured = structured;
         _logger = logger;
@@ -112,7 +118,7 @@ public sealed class IncidentInvestigationWorkflow : IWorkflow
             .GenerateAsync<IncidentAnalysis>(
                 _agents.AnalysisClient(),
                 [
-                    new ChatMessage(ChatRole.System, Prompts.AgentPrompts.Analysis),
+                    new ChatMessage(ChatRole.System, _prompts.RenderOrThrow("analysis")),
                     new ChatMessage(ChatRole.User, evidence)
                 ],
                 cancellationToken)
@@ -186,9 +192,33 @@ public sealed class IncidentInvestigationWorkflow : IWorkflow
             return string.Empty;
         }
 
-        var agent = _agents.CreateDataAgent(context.Tools);
+        var definition = _registry.Resolve("data");
 
-        var response = await agent
+        if (!definition.IsSuccess)
+        {
+            // Logged rather than swallowed. Downstream an empty string reads as "the tools found
+            // nothing", which is a completely different claim from "the agent could not be built"
+            // - and the analysis step would go on to report an honest-looking undetermined cause
+            // for a reason that is actually a configuration fault.
+            _logger.LogError(
+                "Incident investigation could not resolve the data agent: {Error}",
+                definition.Error!.Message);
+
+            return string.Empty;
+        }
+
+        var agent = _agents.CreateFrom(definition.Value, context.Tools);
+
+        if (!agent.IsSuccess)
+        {
+            _logger.LogError(
+                "Incident investigation could not build the data agent: {Error}",
+                agent.Error!.Message);
+
+            return string.Empty;
+        }
+
+        var response = await agent.Value
             .RunAsync(
                 $"""
                  Gather the operational facts relevant to this report. Use the tools available.
@@ -207,7 +237,7 @@ public sealed class IncidentInvestigationWorkflow : IWorkflow
         _structured.GenerateAsync<ValidationVerdict>(
             _agents.ValidationClient(),
             [
-                new ChatMessage(ChatRole.System, Prompts.AgentPrompts.Validation),
+                new ChatMessage(ChatRole.System, _prompts.RenderOrThrow("validation")),
                 new ChatMessage(ChatRole.User,
                     $"""
                      {evidence}

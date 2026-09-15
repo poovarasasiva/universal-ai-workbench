@@ -90,6 +90,10 @@ builder.Services.AddOptions<UniversalAIWorkbench.Application.Agents.AgentOptions
     .Bind(builder.Configuration.GetSection(UniversalAIWorkbench.Application.Agents.AgentOptions.SectionName))
     .ValidateDataAnnotations().ValidateOnStart();
 builder.Services.AddSingleton<UniversalAIWorkbench.Application.Agents.AgentRegistry>();
+
+// Stateless: it resolves a definition and renders it. The per-run provenance it reports to is
+// ambient, so this needs no lifetime of its own.
+builder.Services.AddSingleton<UniversalAIWorkbench.Application.Agents.AgentPromptResolver>();
 builder.Services.AddOptions<ResearchOptions>()
     .Bind(builder.Configuration.GetSection(ResearchOptions.SectionName))
     .ValidateDataAnnotations().ValidateOnStart();
@@ -176,7 +180,12 @@ builder.Services.AddOptions<McpOptions>()
 // The outbound client is registered regardless of the server surface: consuming external MCP
 // tools and publishing our own are independent decisions. It connects lazily, so registering it
 // costs nothing when no servers are configured.
-builder.Services.AddSingleton<McpClientRegistry>();
+// Singleton: it owns live connections to external servers. Registered as a capability source as
+// well as itself, so the scoped registry picks up whatever has connected - and so the one place
+// that answers "what can this platform do" needs no knowledge of MCP.
+builder.Services.AddSingleton<McpCapabilitySource>();
+builder.Services.AddSingleton<UniversalAIWorkbench.Application.Capabilities.ICapabilitySource>(
+    services => services.GetRequiredService<McpCapabilitySource>());
 
 // Gated on the feature flag: a deployment that does not want an MCP surface should not have one
 // listening at all.
@@ -238,6 +247,10 @@ builder.Services.AddProblemDetails();
 
 // Registered before the default handler so an exhausted token budget becomes 429 rather than 500.
 builder.Services.AddExceptionHandler<TokenQuotaExceptionHandler>();
+
+// Registered after the quota handler and before the default. Each handler answers for exactly one
+// condition and returns false for everything else, so order only decides which gets asked first.
+builder.Services.AddExceptionHandler<ConcurrencyExceptionHandler>();
 builder.Services.AddWorkbenchOpenApi();
 
 // ---- Health --------------------------------------------------------------
@@ -395,6 +408,16 @@ app.MapHealthChecks("/health", new()
 {
     ResponseWriter = HealthReportWriter.WriteAsync
 }).AllowAnonymous();
+
+// Connect to allow-listed external MCP servers before serving traffic, so their tools are already
+// capabilities when the first request arrives. Awaited rather than fired and forgotten: a
+// capability that appears at some unpredictable point later would make the platform's surface
+// depend on timing, and the authorization pipeline resolves by name - a tool that has not arrived
+// yet is a 404, not a wait.
+//
+// It never prevents startup. An unreachable server is logged and skipped inside ConnectAsync.
+await app.Services.GetRequiredService<McpCapabilitySource>()
+    .ConnectAsync(app.Lifetime.ApplicationStopping);
 
 app.Run();
 

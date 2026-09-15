@@ -181,6 +181,13 @@ public static class WorkflowEndpoints
                 .OrderByDescending(step => step.Sequence)
                 .Select(step => step.Name)
                 .FirstOrDefault(),
+            toolCallCount = execution.ToolCallCount,
+
+            // Null when the provider reported no usage. Not folded to zero: a run whose cost is
+            // unknown and a run that cost nothing are different facts.
+            inputTokens = execution.InputTokens,
+            outputTokens = execution.OutputTokens,
+
             steps = execution.Steps
                 .OrderBy(step => step.Sequence)
                 .Select(step => new
@@ -190,8 +197,18 @@ public static class WorkflowEndpoints
                     step.Name,
                     step.Status,
                     step.Summary,
-                    step.DurationMs
+                    step.DurationMs,
+                    step.InputTokens,
+                    step.OutputTokens
                 }),
+
+            // What produced this answer: the agents that ran, a hash of the exact instructions each
+            // was given, the model behind every role used, and the index version consulted.
+            //
+            // Null on runs that recorded none, which includes every run from before this existed.
+            // Null means "not recorded" and must not be read as "nothing ran".
+            provenance = RunProvenance.FromJson(execution.Provenance),
+
             result = execution.Result,
             error = execution.Error
         });

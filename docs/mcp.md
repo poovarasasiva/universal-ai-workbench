@@ -71,13 +71,49 @@ Disabled by default. Connecting to an external server is an explicit operator de
       {
         "Name": "weather",
         "Endpoint": "https://example.invalid/mcp",
-        "AllowedTools": [ "get_forecast" ],
-        "TimeoutSeconds": 30
+        "TimeoutSeconds": 30,
+        "Tools": [
+          { "Name": "get_forecast", "Risk": "Read", "RequiredPermission": "research.execute" },
+          { "Name": "raise_alert" }
+        ]
       }
     ]
   }
 }
 ```
+
+`raise_alert` names no risk or permission, so it gets the defaults: **`HighRiskWrite`** and
+**`admin.manage`**. That is deliberate. The platform cannot see what an external tool does, and the
+only safe assumption about an unknown action is that it changes something and that not everyone
+should be able to trigger it. Lowering either is a per-tool decision an operator writes down.
+
+The opposite default - read, available to everyone, unless you say otherwise - would mean a server
+that later added a `delete_everything` tool got it admitted at whatever the blanket setting was.
+
+### An external tool is an ordinary capability
+
+This is the part that changed, and it is the whole point.
+
+External tools used to be handed to agents as raw model functions. A model could call one **without
+passing through `CapabilityInvoker`** - no permission check, no tenant policy, no approval gate, no
+audit entry. The platform's most important property is that there is exactly one path to doing
+something, and an external tool sitting beside that path was a hole in it.
+
+Now an external tool is registered as a capability like any other:
+
+```text
+model asks for mcp_weather_raise_alert
+        v
+CapabilityInvoker   authorize -> tenant policy -> approval -> timeout -> execute -> audit
+        v
+ExternalMcpCapability   validate arguments against the server's schema
+        v
+the external server
+```
+
+It is authorized, policy-checked, possibly approval-gated, timed out and audited by the same code
+that governs `cancel_order`. A caller without the required permission is refused by the ordinary
+authorizer - there is no MCP-specific path to refuse on.
 
 ### An external server is untrusted input
 
@@ -89,10 +125,28 @@ Four controls, none of which depend on the model behaving well:
 |---|---|
 | Server allow-list | No discovery, no dynamic registration |
 | Per-server tool allow-list | A server cannot widen its own surface after approval |
+| Strict defaults | An unreviewed tool is high-risk and admin-only |
+| Argument validation | Arguments are checked against the server's published schema **before** the call leaves the process |
 | Description sanitising | Instruction text stripped, length bounded, source attributed |
 | Name namespacing | `mcp_<server>_<tool>` cannot impersonate a first-party capability |
+| The capability gate | Authorization, policy, approval and audit, identical to a first-party capability |
 
-A server with **no** `AllowedTools` contributes nothing. Failing closed is deliberate: the alternative default hands surface control to the remote party.
+A server with **no** `Tools` contributes nothing. Failing closed is deliberate: the alternative default hands surface control to the remote party.
+
+#### Why arguments are validated locally
+
+Every first-party capability has a typed argument class, so the base class validates for it. An
+external tool has no type - its shape is whatever the server declares at runtime - so the server's
+own JSON Schema is the only contract there is.
+
+Checking it here means a malformed call fails locally, with a message naming what was wrong, rather
+than becoming an opaque remote error. It also means a call missing a field never reaches a server
+that might default it to something nobody intended - and for a tool that defaults to high-risk
+write, that is the difference between a refusal and an action.
+
+A schema that will not compile does **not** block the tool: it was reviewed and allow-listed by an
+operator, and letting a remote party disable an approved capability by publishing bad JSON would be
+the wrong failure direction. The tool runs unvalidated, and the fact is logged.
 
 Results come back fenced and size-capped:
 
@@ -109,7 +163,11 @@ Results come back fenced and size-capped:
 
 Not the sanitiser. A determined injection gets past any pattern list.
 
-What makes a hostile server survivable is that external tools **cannot reach our capabilities, our database, or our authorization decisions**. They return text. That is all they can do.
+What makes a hostile server survivable is that external tools **cannot reach our capabilities, our
+database, or our authorization decisions**. They return text. That is all they can do - and now
+they only get to do it after the same gate every other capability passes through, so a hostile
+result arrives attached to a call somebody was permitted to make and that is written down in the
+audit.
 
 The sanitiser is defence in depth — it raises the cost of the easy attacks and logs the attempt so an operator can look.
 

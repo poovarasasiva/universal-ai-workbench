@@ -1,7 +1,6 @@
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
-using UniversalAIWorkbench.AI.Prompts;
 using UniversalAIWorkbench.AI.Providers;
 using UniversalAIWorkbench.Application.Agents;
 using UniversalAIWorkbench.Application.Configuration;
@@ -27,11 +26,16 @@ namespace UniversalAIWorkbench.AI.Agents;
 public sealed class WorkbenchAgents
 {
     private readonly IModelRouter _router;
+    private readonly IModelCapabilityRegistry _capabilities;
     private readonly ILoggerFactory _loggerFactory;
 
-    public WorkbenchAgents(IModelRouter router, ILoggerFactory loggerFactory)
+    public WorkbenchAgents(
+        IModelRouter router,
+        IModelCapabilityRegistry capabilities,
+        ILoggerFactory loggerFactory)
     {
         _router = router;
+        _capabilities = capabilities;
         _loggerFactory = loggerFactory;
     }
 
@@ -69,20 +73,42 @@ public sealed class WorkbenchAgents
             ? []
             : callerTools.Where(tool => allowed.Contains(tool.Name)).ToList();
 
-        var instructions = string.Join(
-            Environment.NewLine + Environment.NewLine,
-            definition.Instructions,
-            BuiltInAgents.UntrustedContentRule);
+        // A model that cannot call tools, asked to run an agent that needs them, used to fail as a
+        // confusing model error partway through the turn - or worse, answer from memory and look
+        // like it had used the tool. Refused up front instead, naming both the agent and the model,
+        // because this is a configuration mistake and the message is the only thing that will lead
+        // anyone to the setting that caused it.
+        //
+        // Only a definite false refuses. Null means nobody has said, and assuming the worst would
+        // disable tools for every model no operator has got round to describing.
+        if (tools.Count > 0)
+        {
+            var modelId = _router.ResolveModelId(role);
+
+            if (_capabilities.Describe(modelId).ToolCalling == false)
+            {
+                return Result<AIAgent>.Failure(Error.Validation(
+                    "agent.tools_unsupported",
+                    $"Agent '{definition.Name}' needs tools, but model '{modelId}' serving the "
+                    + $"'{role}' role is configured as not supporting tool calling. Either give the "
+                    + $"agent no capabilities, point the role at a model that supports tools, or "
+                    + $"correct ModelCapabilities:Models:{modelId}:ToolCalling."));
+            }
+        }
+
+        var instructions = AgentInstructions.Render(definition);
+
+        // Recorded here rather than by the caller. This is the one place every tool-using agent is
+        // built, so provenance cannot be forgotten by a workflow author. Null outside a run.
+        if (AmbientRunProvenance.Current is { } provenance)
+        {
+            provenance.RecordAgent(definition, instructions);
+            provenance.RecordModel(role.ToString(), _router.ResolveModelId(role));
+        }
 
         return Result<AIAgent>.Success(
             Create(definition.Name, definition.Description, instructions, role, tools));
     }
-
-    /// <summary>Queries approved business data through capability tools only.</summary>
-    public AIAgent CreateDataAgent(IList<AITool> tools) =>
-        Create("DataAgent",
-            "Retrieves and summarises business data using approved data tools.",
-            AgentPrompts.Data, ModelRole.Chat, tools);
 
     /// <summary>
     /// Model client for the analysis step. Reasons over already-collected evidence, so it needs no

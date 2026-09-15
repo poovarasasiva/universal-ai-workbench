@@ -803,6 +803,9 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
                     b.Property<long?>("OutputTokens")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("Provenance")
+                        .HasColumnType("text");
+
                     b.Property<string>("RequestedBy")
                         .IsRequired()
                         .HasMaxLength(128)
@@ -877,10 +880,16 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
                     b.Property<long>("DurationMs")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("InputTokens")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
+
+                    b.Property<long?>("OutputTokens")
+                        .HasColumnType("bigint");
 
                     b.Property<int>("Sequence")
                         .HasColumnType("integer");

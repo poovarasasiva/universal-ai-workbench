@@ -30,3 +30,5 @@ coverage/
 # from it with scripts/docs/md-to-docx.py. Committing both means they drift, and the
 # binary one wins arguments it should not.
 *.docx
+
+docs/sessions/

@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using UniversalAIWorkbench.Domain.Security;
 
 namespace UniversalAIWorkbench.Application.Configuration;
 
@@ -290,13 +291,53 @@ public sealed class McpServerOptions
     public required Uri Endpoint { get; set; }
 
     /// <summary>
-    /// Tools admitted from this server. Empty means none: a server that has not had its tools
-    /// reviewed contributes nothing, rather than everything it happens to advertise.
+    /// Tools admitted from this server, and what each one is allowed to be.
+    ///
+    /// Empty means none. A server that has not had its tools reviewed contributes nothing, rather
+    /// than everything it happens to advertise - the alternative default hands surface control to
+    /// the remote party, who can widen it after approval simply by listing more tools.
     /// </summary>
-    public IList<string> AllowedTools { get; set; } = [];
+    public IList<McpToolOptions> Tools { get; set; } = [];
 
     [Range(1, 300)]
     public int TimeoutSeconds { get; set; } = 30;
+}
+
+/// <summary>
+/// One admitted external tool, and the terms it is admitted on.
+///
+/// The defaults are the important part. An external tool is code somebody else wrote, reached over
+/// a network, doing something this platform cannot inspect - so until an operator says otherwise it
+/// is treated as the most dangerous thing it could be: a high-risk write that only an administrator
+/// may invoke. Lowering either is a deliberate, per-tool decision recorded in configuration.
+///
+/// The opposite default - "read, available to everyone, unless you say otherwise" - would mean a
+/// server that added a delete_everything tool got it admitted at whatever the blanket setting was.
+/// </summary>
+public sealed class McpToolOptions
+{
+    /// <summary>The tool name as the server advertises it.</summary>
+    [Required]
+    public required string Name { get; set; }
+
+    /// <summary>
+    /// Risk class, which decides whether an approval gate applies.
+    ///
+    /// Defaults to HighRiskWrite: the platform cannot see what an external tool does, and the only
+    /// safe assumption about an unknown action is that it changes something.
+    /// </summary>
+    public RiskLevel Risk { get; set; } = RiskLevel.HighRiskWrite;
+
+    /// <summary>
+    /// Permission required to invoke it. Defaults to admin.manage, so an unreviewed tool is not
+    /// reachable by an ordinary user before anybody has decided what it is.
+    /// </summary>
+    [Required]
+    public string RequiredPermission { get; set; } = Permissions.AdminManage;
+
+    /// <summary>Per-tool timeout, falling back to the server's when unset.</summary>
+    [Range(1, 300)]
+    public int? TimeoutSeconds { get; set; }
 }
 
 /// <summary>

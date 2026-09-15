@@ -113,6 +113,7 @@ def failing_tests(output):
 
 def main():
     survivors = []
+    inconclusive = []
 
     for name, relative, original, replacement in MUTATIONS:
         path = os.path.join(ROOT, relative.replace('/', os.sep))
@@ -136,10 +137,37 @@ def main():
             continue
 
         caught = failing_tests(output)
-        first = caught[0] if caught else '(build or test run failed; see output)'
-        print('CAUGHT    {0}\n          by: {1}'.format(name, first))
+
+        if not caught:
+            # Non-zero exit with no named failing test means the suite never reached a verdict:
+            # a TypeScript error, or workers killed for memory. Either way the mutation proved
+            # nothing about the tests.
+            #
+            # This used to be reported as CAUGHT, which is the worst available answer. It meant a
+            # run that died of memory exhaustion printed "All 5 mutations were caught" - the check
+            # said the tests were sound precisely when it had not managed to run them.
+            print(
+                'INCONCLUSIVE {0}\n'
+                '          the run failed without naming a failing test - the suite never\n'
+                '          reached a verdict, so this proves nothing. See the output above.'
+                .format(name))
+
+            inconclusive.append(name)
+            continue
+
+        print('CAUGHT    {0}\n          by: {1}'.format(name, caught[0]))
 
     print()
+
+    if inconclusive:
+        print('INCONCLUSIVE MUTATIONS: {0}'.format(len(inconclusive)))
+        for name in inconclusive:
+            print('  - {0}'.format(name))
+        print()
+        print('The suite did not run to a verdict. Most often this is memory: stop the stack')
+        print('(./scripts/stop.ps1) and try again. This is reported as a failure rather than a')
+        print('pass because an unproven test suite is not a verified one.')
+        return 1
 
     if survivors:
         print('UNCAUGHT MUTATIONS: {0}'.format(len(survivors)))

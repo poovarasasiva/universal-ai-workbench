@@ -111,6 +111,11 @@ public sealed class WorkbenchIdentityOptions
                 // Admin only. Running model-written code is a narrower grant than "may change
                 // things": an Analyst who may request a cancellation has no need of it.
                 Permissions.CodeExecute,
+
+                // Granted to Admin only for now. Memory is off by default anyway, and a deployment
+                // that turns it on should decide who gets it rather than inherit a default.
+                Permissions.MemoryWrite,
+
                 Permissions.AdminManage
             ]
         };

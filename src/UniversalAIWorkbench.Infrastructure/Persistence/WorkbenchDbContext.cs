@@ -26,6 +26,7 @@ public sealed class WorkbenchDbContext : DbContext
     public DbSet<Conversation> Conversations => Set<Conversation>();
     public DbSet<ConversationMessage> ConversationMessages => Set<ConversationMessage>();
     public DbSet<ExecutionTraceEntry> ExecutionTraces => Set<ExecutionTraceEntry>();
+    public DbSet<Domain.Entities.Memory> Memories => Set<Domain.Entities.Memory>();
     public DbSet<RunEvent> RunEvents => Set<RunEvent>();
     public DbSet<RunCheckpoint> RunCheckpoints => Set<RunCheckpoint>();
     public DbSet<CapabilityExecution> CapabilityExecutions => Set<CapabilityExecution>();
@@ -382,6 +383,28 @@ public sealed class WorkbenchDbContext : DbContext
 
     private void ConfigureTraces(ModelBuilder builder)
     {
+        builder.Entity<Domain.Entities.Memory>(entity =>
+        {
+            entity.HasKey(record => record.Id);
+
+            entity.Property(record => record.TenantId).HasMaxLength(64).IsRequired();
+            entity.Property(record => record.UserId).HasMaxLength(256).IsRequired();
+            entity.Property(record => record.AgentName).HasMaxLength(64);
+            entity.Property(record => record.Content).HasMaxLength(2_000).IsRequired();
+            entity.Property(record => record.Scope).HasConversion<int>();
+            entity.Property(record => record.Kind).HasConversion<int>();
+
+            // The recall path: this tenant, this user, not expired. The index matches the query
+            // that runs on every chat turn when memory is on.
+            entity.HasIndex(record => new { record.TenantId, record.UserId, record.ExpiresAt });
+
+            // The retention sweep deletes by expiry across tenants.
+            entity.HasIndex(record => record.ExpiresAt);
+
+            entity.HasQueryFilter(record => _tenantProvider.TenantId == null
+                || record.TenantId == _tenantProvider.TenantId);
+        });
+
         builder.Entity<RunEvent>(entity =>
         {
             entity.HasKey(record => record.Id);

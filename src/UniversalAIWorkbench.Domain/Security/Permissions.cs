@@ -32,6 +32,15 @@ public static class Permissions
     /// and not something to grant by implication.
     /// </summary>
     public const string CodeExecute = "code.execute";
+    /// <summary>
+    /// May have the platform remember things about them between conversations.
+    ///
+    /// Its own permission because memory changes what a deployment is: it starts keeping statements
+    /// about people between sessions. Folding it into an existing grant would mean somebody already
+    /// holding that grant acquired this one without anybody deciding to give it.
+    /// </summary>
+    public const string MemoryWrite = "memory.write";
+
     public const string HighRiskExecute = "highrisk.execute";
     public const string AdminManage = "admin.manage";
 }

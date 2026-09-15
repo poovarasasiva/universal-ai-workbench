@@ -8,6 +8,7 @@ using UniversalAIWorkbench.Application.Storage;
 using UniversalAIWorkbench.Application.Documents;
 using UniversalAIWorkbench.Application.Capabilities;
 using UniversalAIWorkbench.Application.Chat;
+using UniversalAIWorkbench.Application.Memory;
 using UniversalAIWorkbench.Application.Tracing;
 using UniversalAIWorkbench.Application.Capabilities.Business;
 using UniversalAIWorkbench.Application.Configuration;
@@ -172,6 +173,9 @@ public static class InfrastructureServiceCollectionExtensions
         // fixed at boot would ignore a change to it.
         services.AddScoped<IExecutionTraceSink, ExecutionTraceSink>();
         services.AddScoped<IWorkflowQueue, WorkflowQueue>();
+        services.AddScoped<IMemoryStore, MemoryStore>();
+        services.AddScoped<ICapability, RememberCapability>();
+        services.AddScoped<ICapability, ForgetCapability>();
         services.AddScoped<IRunJournal, RunJournalStore>();
         services.AddScoped<IRunCheckpointStore, RunCheckpointStore>();
         services.AddScoped<ICapabilityIdempotencyStore, CapabilityIdempotencyStore>();

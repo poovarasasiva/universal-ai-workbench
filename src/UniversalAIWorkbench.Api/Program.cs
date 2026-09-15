@@ -78,6 +78,10 @@ builder.Services.AddOptions<ApprovalOptions>()
     .ValidateDataAnnotations().ValidateOnStart();
 builder.Services.AddOptions<ModelCapabilityOptions>()
     .Bind(builder.Configuration.GetSection(ModelCapabilityOptions.SectionName));
+builder.Services.AddOptions<UniversalAIWorkbench.Application.Memory.MemoryOptions>()
+    .Bind(builder.Configuration.GetSection(
+        UniversalAIWorkbench.Application.Memory.MemoryOptions.SectionName))
+    .ValidateDataAnnotations().ValidateOnStart();
 builder.Services.AddOptions<CodeExecutionOptions>()
     .Bind(builder.Configuration.GetSection(CodeExecutionOptions.SectionName))
     .ValidateDataAnnotations().ValidateOnStart();
@@ -433,6 +437,7 @@ app.MapApprovalEndpoints();
 app.MapAuditEndpoints();
 app.MapTraceEndpoints();
 app.MapAgentEndpoints();
+app.MapMemoryEndpoints();
 app.MapDocumentEndpoints();
 app.MapCapabilityPolicyEndpoints();
 

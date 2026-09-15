@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Threading.Channels;
+using UniversalAIWorkbench.Application.Memory;
 using UniversalAIWorkbench.Application.Activity;
 using Microsoft.AspNetCore.Mvc;
 using UniversalAIWorkbench.AI.Chat;
@@ -35,6 +36,44 @@ public static class ChatEndpoints
         return routes;
     }
 
+    /// <summary>
+    /// What the platform remembers about this caller, for this turn.
+    ///
+    /// Returns nothing when memory is off or the caller cannot use it, so the ordinary path costs a
+    /// disabled check rather than a query. Failures are swallowed: a chat turn must not fail
+    /// because recall did, and the worst case is an answer that does not remember something.
+    /// </summary>
+    private static async Task<IReadOnlyList<string>?> RecallAsync(
+        IMemoryStore memories,
+        IOptionsMonitor<MemoryOptions> options,
+        CallerContext caller,
+        ChatRequest request,
+        CancellationToken cancellationToken)
+    {
+        var settings = options.CurrentValue;
+
+        if (!settings.Enabled || !caller.Has(Permissions.MemoryWrite))
+        {
+            return null;
+        }
+
+        try
+        {
+            var recalled = await memories.RecallAsync(
+                caller,
+                request.Message,
+                request.ConversationId,
+                settings.RecallLimit,
+                cancellationToken);
+
+            return recalled.Count == 0 ? null : recalled.Select(item => item.Content).ToList();
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
     private static async Task<IResult> CompleteAsync(
         [FromBody] ChatRequest request,
         HttpContext context,
@@ -43,6 +82,8 @@ public static class ChatEndpoints
         TenantProvider tenantProvider,
         ActivityRecorder activity,
         ConversationService conversations,
+        IMemoryStore memoryStore,
+        IOptionsMonitor<MemoryOptions> memoryOptions,
         IOptionsMonitor<WorkflowOptions> limits,
         IHostEnvironment environment,
         CancellationToken cancellationToken)
@@ -67,7 +108,10 @@ public static class ChatEndpoints
         var budget = new ToolCallBudget(limits.CurrentValue.MaxToolCalls);
         var tools = toolFactory.CreateTools(caller, new CapabilityInvocationContext(), budget);
 
-        var result = await chatService.CompleteAsync(request, caller, cancellationToken, tools, activity);
+        var memories = await RecallAsync(memoryStore, memoryOptions, caller, request, cancellationToken);
+
+        var result = await chatService.CompleteAsync(
+            request, caller, cancellationToken, tools, activity, memories);
 
         if (!result.IsSuccess)
         {
@@ -139,6 +183,8 @@ public static class ChatEndpoints
         TenantProvider tenantProvider,
         ActivityRecorder activity,
         ConversationService conversations,
+        IMemoryStore memoryStore,
+        IOptionsMonitor<MemoryOptions> memoryOptions,
         IOptionsMonitor<WorkflowOptions> limits,
         IHostEnvironment environment,
         ILoggerFactory loggerFactory,
@@ -207,12 +253,16 @@ public static class ChatEndpoints
         var answer = new System.Text.StringBuilder();
         var faulted = false;
 
+        // Recalled before the stream opens, so a slow query delays the first token rather than
+        // arriving after the model has already answered without it.
+        var memories = await RecallAsync(memoryStore, memoryOptions, caller, request, cancellationToken);
+
         var generate = Task.Run(async () =>
         {
             try
             {
                 await foreach (var chunk in chatService
-                    .StreamAsync(request, caller, cancellationToken, tools, activity)
+                    .StreamAsync(request, caller, cancellationToken, tools, activity, memories)
                     .ConfigureAwait(false))
                 {
                     var payload = chunk.IsSuccess

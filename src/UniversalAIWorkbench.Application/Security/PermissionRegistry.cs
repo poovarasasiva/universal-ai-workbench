@@ -52,6 +52,8 @@ public sealed class CorePermissions : IPermissionSource
             "Search the web and fetch pages. Costs money per call and carries this deployment's network position."),
         new(Domain.Security.Permissions.CodeExecute,
             "Run a model-written program in the sandbox."),
+        new(Domain.Security.Permissions.MemoryWrite,
+            "Let the platform remember facts and preferences between conversations."),
         new(Domain.Security.Permissions.HighRiskExecute, "Approve a high-risk action."),
         new(Domain.Security.Permissions.AdminManage, "Capability policy, audit and platform settings.")
     ];

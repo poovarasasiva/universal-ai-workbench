@@ -23,6 +23,7 @@ using UniversalAIWorkbench.Infrastructure.Persistence;
 using UniversalAIWorkbench.AI.Middleware;
 using UniversalAIWorkbench.Api.HealthChecks;
 using UniversalAIWorkbench.Api.Infrastructure;
+using UniversalAIWorkbench.Application.Agents;
 using UniversalAIWorkbench.Application.Chat;
 using UniversalAIWorkbench.Application.Modules;
 using UniversalAIWorkbench.Application.Security;
@@ -149,6 +150,16 @@ builder.Services.AddScoped<IWorkflow, IncidentInvestigationWorkflow>();
 builder.Services.AddScoped<IWorkflow, OrderActionWorkflow>();
 builder.Services.AddScoped<IWorkflow, DeepResearchWorkflow>();
 builder.Services.AddScoped<IWorkflow, GoalWorkflow>();
+
+// One workflow that runs any configured agent, which is what makes "define an agent in
+// configuration and run it" true rather than aspirational.
+builder.Services.AddScoped<IWorkflow, AgentRunWorkflow>();
+builder.Services.AddScoped<AgentRuntime>();
+
+// Deterministic checks, available to any agent that names them. Registered as a set so a module
+// can contribute its own without this list being edited.
+builder.Services.AddSingleton<IAgentEvaluator, NonEmptyAnswerEvaluator>();
+builder.Services.AddSingleton<IAgentEvaluator, GroundedAnswerEvaluator>();
 builder.Services.AddSingleton<BackgroundWorkflowRunner>();
 builder.Services.AddSingleton<IBackgroundWorkflowRunner>(sp => sp.GetRequiredService<BackgroundWorkflowRunner>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<BackgroundWorkflowRunner>());

@@ -22,7 +22,7 @@ namespace UniversalAIWorkbench.AI.Planning;
 /// happens. A step says "find the orders still open"; the agent executing it chooses the capability,
 /// and the invoker still gates it.
 /// </summary>
-public sealed class Planner
+public sealed class Planner : IPlanner
 {
     private readonly StructuredOutputService _structured;
     private readonly IModelRouter _router;

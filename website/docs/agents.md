@@ -48,6 +48,95 @@ flowchart TD
     A2 --> F["💬 Final answer"]
 ```
 
+## ⚙️ An agent is data, not a class
+
+An agent used to be a C# class that composed a prompt, some tools and a loop. A new one meant
+editing the product, and the three that existed each implemented their own version of the same
+structure.
+
+Now a definition chooses which shape of one structure applies:
+
+| Mode | Shape | For |
+|---|---|---|
+| `SingleTurn` | One model call, **no tools** | Summarising, classifying, reviewing - work where the answer must not depend on anything the agent went and found |
+| `ToolLoop` | A call that may use tools, looping until it answers | Most work. The model decides what it needs; the platform decides whether it may have it |
+| `PlanAndExecute` | Decompose, run, evaluate, replan | Goals with real structure - several things to establish, some depending on others |
+
+Choosing wrongly is expensive rather than dangerous: plan-and-execute on a question one lookup would
+answer spends several model calls to reach the same place.
+
+### Defined entirely in configuration
+
+```json
+{
+  "Agents": { "Definitions": [{
+    "Name": "order-investigator",
+    "Mode": "PlanAndExecute",
+    "ModelRole": "Chat",
+    "Instructions": "You investigate orders using the tools provided.",
+    "Capabilities": ["get_order_status", "get_customer"],
+    "Evaluators": ["non-empty", "grounded"],
+    "Budget": { "MaxTokens": 2500 }
+  }]}
+}
+```
+
+Then `POST /api/agents/order-investigator/runs` with a goal. No code, no deployment.
+
+### It runs on the workflow engine
+
+An agent run **is** a workflow run. That is the design, not an implementation detail: authorization,
+the caller-bound tool set, step and tool-call ceilings, the timeout, persistence per transition, the
+journal, checkpointing and one capability gate all apply without being re-implemented.
+
+A runtime with its own loop would have to earn every one of those again, and would drift from them.
+
+## 💰 Budgets only tighten
+
+Every value in a budget is a ceiling, and the engine takes the smaller of it and the deployment's
+own limit. That direction is the whole point: budgets live in configuration, and configuration is
+what somebody edits when a run keeps stopping short - so a budget that could raise a platform limit
+would be a platform limit with an override written next to it.
+
+Tokens are checked **between steps**, never mid-call. A model call cannot be stopped halfway and
+refunded, so a boundary is the only honest place to stop.
+
+A run that crosses the line keeps what it established:
+
+```
+- Get the status of order ORD-1001.: <full order detail>
+- Get the other orders of the customer: not reached
+
+This run stopped at its budget. Everything above was established before it did.
+```
+
+:::note Stopping is not failing
+A budget interrupt is the platform working. The work up to that point is still good, and discarding
+it would make the budget punish the user for a setting they may not have chosen.
+:::
+
+## ✅ Evaluators
+
+Checks that run on an answer before it is returned. **Deterministic ones run first and decide the
+outcome**; a model-based critic runs after them, and only when one is configured.
+
+That order is the same reasoning that keeps an LLM judge out of the CI gate: a check that can be
+talked out of its conclusion is not a gate, and running it first would let it overrule one that
+cannot.
+
+| Evaluator | Catches |
+|---|---|
+| `non-empty` | The run works, every step succeeds, and the final composition comes back empty - which returned as an answer looks like a very short one |
+| `grounded` | A run that established nothing and answered as though it had |
+
+`grounded` is deliberately weak, and the weakness is the point. It does not try to decide whether an
+answer is *true* - nothing deterministic can. It stays quiet whenever evidence exists, because
+judging whether an answer follows from its evidence is exactly the job a deterministic check cannot
+do and a critic can.
+
+An evaluator says whether an answer is acceptable. **It never edits one.** An evaluator that could
+rewrite the answer would be a second author with none of the first one's evidence.
+
 ## 🔑 Tools are bound per request, not per application
 
 ```csharp

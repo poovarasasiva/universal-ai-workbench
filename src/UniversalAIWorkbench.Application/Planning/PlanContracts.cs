@@ -3,6 +3,26 @@ using System.ComponentModel.DataAnnotations;
 
 namespace UniversalAIWorkbench.Application.Planning;
 
+/// <summary>
+/// Error codes the plan executor itself reacts to.
+///
+/// A step normally fails on its own and the plan carries on around it - that is what a dependency
+/// graph is for. These are the failures that mean the plan should stop rather than continue, and
+/// they are named constants because the alternative is the executor matching on a string somebody
+/// else chose, which drifts silently the first time anyone rewords it.
+/// </summary>
+public static class PlanErrors
+{
+    /// <summary>
+    /// The run has spent its budget. Every remaining step would fail the same way.
+    ///
+    /// Returning this rather than an ordinary failure is what stops the executor attempting each
+    /// remaining step in turn - which it did, producing a step row, a journal entry and an
+    /// interrupt event for every one of them, all saying the same thing.
+    /// </summary>
+    public const string BudgetExhausted = "agent.budget_exhausted";
+}
+
 /// <summary>What happened to one step.</summary>
 public enum PlanStepStatus
 {

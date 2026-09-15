@@ -68,6 +68,96 @@ public sealed class AgentDefinition
     /// </summary>
     [StringLength(32)]
     public string Version { get; set; } = "v1";
+
+    /// <summary>
+    /// How this agent works: one turn, a tool loop, or plan-and-execute.
+    ///
+    /// The shape of the run, not a hint. A <c>SingleTurn</c> agent gets one model call and no
+    /// chance to act on what comes back; a <c>PlanAndExecute</c> agent decomposes the goal first.
+    /// Choosing wrongly is expensive rather than dangerous - plan-and-execute on a question that
+    /// needed one lookup spends several model calls to arrive at the same place.
+    /// </summary>
+    public AgentMode Mode { get; set; } = AgentMode.ToolLoop;
+
+    /// <summary>
+    /// What this agent may spend. Null means the deployment's own limits apply unchanged.
+    ///
+    /// A budget can only tighten. An agent cannot raise a ceiling the platform set, whatever its
+    /// definition says - which matters because a definition is configuration, and configuration is
+    /// the thing somebody edits when they want a run to go further.
+    /// </summary>
+    public AgentBudget? Budget { get; set; }
+
+    /// <summary>
+    /// Checks to run on the answer before it is returned, by name.
+    ///
+    /// Deterministic ones run first and decide the outcome. An agent with no evaluators is not
+    /// unchecked - the platform's own guardrails still apply - it simply has nothing specific to
+    /// prove beyond them.
+    /// </summary>
+    public IList<string> Evaluators { get; set; } = [];
+}
+
+/// <summary>
+/// How an agent run is shaped.
+///
+/// Three, and deliberately not more. Each is a genuinely different execution structure rather than a
+/// tuning knob, and a fourth would need to earn its place by being something the other three cannot
+/// express.
+/// </summary>
+public enum AgentMode
+{
+    /// <summary>
+    /// One model call, no tools, no loop.
+    ///
+    /// For agents that reason over what they were handed - a summariser, a classifier, a reviewer.
+    /// Cheapest, and the only mode where the answer cannot depend on anything the agent went and
+    /// found, which is sometimes exactly the property wanted.
+    /// </summary>
+    SingleTurn = 0,
+
+    /// <summary>
+    /// A model call that may use tools, looping until it answers or hits its budget.
+    ///
+    /// The default, and right for most work: the model decides what it needs, the platform decides
+    /// whether it may have it.
+    /// </summary>
+    ToolLoop = 1,
+
+    /// <summary>
+    /// Decompose the goal into steps, run them, evaluate, replan on failure.
+    ///
+    /// For goals with genuine structure - several things to establish, some depending on others.
+    /// It costs a planning call before any work starts, so it is a poor choice for anything a
+    /// single lookup would answer.
+    /// </summary>
+    PlanAndExecute = 2
+}
+
+/// <summary>
+/// What an agent run may spend.
+///
+/// Every value is a ceiling and every one only tightens: the engine takes the smaller of this and
+/// the deployment's own limit. That direction is the whole point. Budgets live in configuration, and
+/// configuration is what somebody edits when a run keeps stopping short - so a budget that could
+/// raise a platform limit would be a platform limit with an override written next to it.
+/// </summary>
+public sealed class AgentBudget
+{
+    [Range(1, 100)] public int? MaxSteps { get; set; }
+
+    [Range(1, 200)] public int? MaxToolCalls { get; set; }
+
+    /// <summary>
+    /// Total tokens across the run, input and output.
+    ///
+    /// Checked between steps rather than mid-call, because a model call cannot be stopped halfway
+    /// and refunded. A run that crosses the line stops with what it has, which is why the interrupt
+    /// carries a partial answer rather than an error.
+    /// </summary>
+    [Range(1, 10_000_000)] public long? MaxTokens { get; set; }
+
+    [Range(1, 3600)] public int? MaxDurationSeconds { get; set; }
 }
 
 /// <summary>

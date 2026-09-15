@@ -1450,3 +1450,123 @@ exists - plus two deployment decisions, the line naming it and a configuration g
 ### Verification
 
 `./scripts/verify.ps1` green: **461 backend + 179 frontend + 47 evals**, 5/5 mutations caught.
+
+
+## Evolution plan, Stage 4 - generic agent runtime  `[~]`
+
+An agent is now data. Before this, "an agent" meant a C# class that composed a prompt, some tools and
+a loop - so a new one meant editing the product, and the three that existed each implemented their
+own version of the same structure.
+
+### What was built
+
+| Piece | Shape |
+|---|---|
+| `AgentMode` | `SingleTurn`, `ToolLoop`, `PlanAndExecute` |
+| `AgentBudget` | Steps, tool calls, tokens, duration - **only tightens** |
+| `IAgentEvaluator` | Deterministic checks first, a critic after |
+| `AgentRuntime` | One structure, three shapes, evaluation and interrupts |
+| `AgentRunWorkflow` | Hosts any agent as a workflow |
+| `POST /api/agents/{name}/runs` | Starts one |
+
+### It runs on the engine, not beside it
+
+`AgentRunWorkflow` is an ordinary workflow, so an agent run is a workflow run. Everything the engine
+already guarantees applies unchanged: authorization, the caller-bound tool set, step and tool-call
+ceilings, the timeout, persistence per transition, the journal, checkpointing and one capability
+gate.
+
+A runtime that owned its own loop would have to re-earn all of that, and would eventually differ
+from it in some small way nobody noticed.
+
+### Only the fields that are used
+
+The brief listed seven new `AgentDefinition` fields. Three were added - `Mode`, `Budget`,
+`Evaluators` - because those are the ones Stage 4 consumes. `KnowledgeScopes`, `Memory`,
+`OutputSchema` and `SubAgents` belong to Stages 5 and 9 and would be dead flags until then, which is
+the defect class Phase 0 existed to clear.
+
+### Live evidence: an agent defined only in configuration
+
+No code, no deployment - environment variables:
+
+```
+Agents:Definitions:0:Name          = order-investigator
+Agents:Definitions:0:Mode          = PlanAndExecute
+Agents:Definitions:0:Capabilities  = get_order_status, get_customer
+Agents:Definitions:0:Evaluators    = non-empty, grounded
+Agents:Definitions:0:Budget:MaxTokens = 2500
+```
+
+It appears in `/api/agents` as `builtIn: false`, and runs plan -> act -> evaluate:
+
+```
+1 [completed] Planner - Plan the work
+2 [completed] Agent   - Get the status of order ORD-1001.
+3 [completed] Agent   - Get the customer information for order ORD-1001.
+```
+
+### Live evidence: the budget stops a run and keeps what it had
+
+With `MaxTokens = 2500`, the third step was never reached:
+
+```
+- Get the status of order ORD-1001.: <full order detail>
+- Get the customer information for order ORD-1001.: <not found>
+- Get the other orders of the customer: not reached
+
+This run stopped at its budget. Everything above was established before it did.
+```
+
+The journal records it machine-readably:
+
+```
+9  StepStarted     Get the other orders of the customer for o...
+10 InterruptRaised order-investigator   {"kind":"budget","reason":"..."}
+11 StepFailed      Get the other orders of the customer for o...
+12 RunCompleted    agent
+```
+
+### Two defects found by running it
+
+**The budget interrupt fired once per remaining step.** The first budget test produced *two*
+`InterruptRaised` events and two failed step rows, both saying the same thing - because the executor
+treated a budget failure as an ordinary step failure and carried on to the next step. With a
+twenty-step plan that would be twenty useless rows. Now a shared `PlanErrors.BudgetExhausted` code
+tells the executor to stop the plan rather than walk the rest of it, and the journal shows exactly
+one interrupt.
+
+**A plan whose only step failed never replanned.** The replan gate required `!plan.IsComplete()` -
+still having pending steps - which quietly excluded the strongest case for replanning. A single-step
+plan that failed is "complete" in the sense that nothing is pending, while the goal it existed to
+achieve was not met. Found by a unit test, not by inspection.
+
+### Why replanning is tested rather than demonstrated live
+
+A live attempt with a non-existent order did **not** replan, and was right not to. The lookup
+returned not-found, the agent reported that, and the step *succeeded*. A not-found is an answer.
+Replanning on it would send an agent hunting for a different record until it found one it liked.
+
+Provoking a genuine step failure reliably needs a scripted planner, which is what the brief allowed.
+That justified `IPlanner` - the one abstraction added here, added because a test double needs it and
+for no other reason.
+
+### The evaluators
+
+`non-empty` catches the failure seen repeatedly on small models: every step succeeds and the final
+composition comes back empty, which returned as an answer looks like a very short one.
+
+`grounded` is deliberately weak. It does not decide whether an answer is true - nothing deterministic
+can - only whether a run that established nothing answered as though it had. It stays quiet when
+evidence exists, because judging whether an answer follows from its evidence is exactly what a
+deterministic check cannot do.
+
+Evaluators are skipped on a budget interrupt. The run stopped on purpose and is returning what it
+had; failing it for being incomplete would turn a working ceiling into an error.
+
+### Not done in this stage
+
+- `order-status` and `goal` are not yet re-expressed as agent definitions. Both still exist as coded
+  workflows, so there are two ways to run comparable work.
+- `NeedsApproval` and `NeedsClarification` are declared but never raised. `BudgetExhausted` is the
+  only interrupt in use; the other two belong with Stage 7's human-interaction work.

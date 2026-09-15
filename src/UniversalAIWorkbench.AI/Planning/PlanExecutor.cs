@@ -37,14 +37,14 @@ public sealed record PlanExecution(Plan Plan, int Replans);
 /// </summary>
 public sealed class PlanExecutor
 {
-    private readonly Planner _planner;
+    private readonly IPlanner _planner;
     private readonly IOptionsMonitor<PlanningOptions> _options;
     private readonly IRunCheckpointStore _checkpoints;
     private readonly IRunJournal _journal;
     private readonly ILogger<PlanExecutor> _logger;
 
     public PlanExecutor(
-        Planner planner,
+        IPlanner planner,
         IOptionsMonitor<PlanningOptions> options,
         IRunCheckpointStore checkpoints,
         IRunJournal journal,
@@ -184,9 +184,14 @@ public sealed class PlanExecutor
                 break;
             }
 
+            // Deliberately not gated on the plan still having pending steps. It used to be, and
+            // that quietly excluded the strongest case for replanning: a plan whose only step
+            // failed is "complete" in the sense that nothing is pending, while the goal it existed
+            // to achieve was not met. A single-step plan therefore never got a second approach.
+            //
+            // Bounded by MaxReplans, which is what stops this becoming a loop.
             if (outcomes.Any(outcome => outcome == StepOutcome.Failed)
-                && replans < options.MaxReplans
-                && !plan.IsComplete())
+                && replans < options.MaxReplans)
             {
                 replans++;
 
@@ -215,6 +220,15 @@ public sealed class PlanExecutor
 
                 await context.CompleteStepAsync(
                     $"Revised to {revised.Value.Steps.Count} step(s)", cancellationToken);
+
+                // Recorded so a revision is visible in the run's history. Without it the journal
+                // shows only the first plan, and a run that recovered from a failed step looks
+                // identical to one that never needed to.
+                await _journal
+                    .AppendAsync(context.ExecutionId, RunEventType.PlanRevised, cancellationToken,
+                        $"Revision {replans}",
+                        new { steps = revised.Value.Steps.Count, replans })
+                    .ConfigureAwait(false);
 
                 // Results already established are carried into the revised plan by the prompt, and
                 // the new plan replaces the old one wholesale. Merging them would produce a plan
@@ -310,6 +324,16 @@ public sealed class PlanExecutor
             .ToList();
 
         var result = await runStep(step, inputs, cancellationToken).ConfigureAwait(false);
+
+        if (!result.IsSuccess && result.Error!.Code == PlanErrors.BudgetExhausted)
+        {
+            // Not this step's failure - the run's. Every remaining step would fail identically, so
+            // the plan stops here instead of walking the rest of the graph to say so repeatedly.
+            step.Status = PlanStepStatus.Pending;
+            await scope.FailAsync(result.Error.Message, cancellationToken).ConfigureAwait(false);
+
+            return StepOutcome.OutOfBudget;
+        }
 
         if (result.IsSuccess)
         {

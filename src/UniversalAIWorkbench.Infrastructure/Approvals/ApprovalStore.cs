@@ -76,6 +76,8 @@ public sealed class ApprovalStore : IApprovalGate, IApprovalService
         string argumentsHash,
         string rationale,
         string expectedEffect,
+        int approvalsRequired,
+        string? approverRole,
         CancellationToken cancellationToken)
     {
         await using var db = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
@@ -107,6 +109,9 @@ public sealed class ApprovalStore : IApprovalGate, IApprovalService
             ArgumentsHash = argumentsHash,
             Rationale = rationale,
             ExpectedEffect = expectedEffect,
+            ApprovalsRequired = Math.Max(1, approvalsRequired),
+            ApproverRole = approverRole,
+            RequestedBy = caller.UserId,
             Status = ApprovalStatus.Pending
         };
 
@@ -166,7 +171,10 @@ public sealed class ApprovalStore : IApprovalGate, IApprovalService
                     .Select(execution => execution.RequestedBy)
                     .FirstOrDefault() ?? "unknown",
                 record.RequestedAt,
-                record.ExpiresAt))
+                record.ExpiresAt,
+                record.ApprovalsRequired,
+                db.ApprovalVotes.Count(vote => vote.ApprovalId == record.Id && vote.Approved),
+                record.ApproverRole))
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
     }
@@ -207,12 +215,82 @@ public sealed class ApprovalStore : IApprovalGate, IApprovalService
             return Error.Conflict("approval.expired", "This approval request has expired.");
         }
 
-        approval.Status = approve ? ApprovalStatus.Approved : ApprovalStatus.Rejected;
-        approval.DecidedBy = decider.UserId;
-        approval.DecisionReason = reason;
-        approval.DecidedAt = DateTimeOffset.UtcNow;
+        // Separation of duty lives in the approvals endpoint, which owns the AllowSelfApproval
+        // option. Repeating the check here without that option would quietly override a
+        // deployment that had deliberately turned it off, so RequestedBy is recorded for the
+        // audit trail and the decision is made in one place.
 
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        // A role requirement constrains APPROVING only.
+        //
+        // Rejecting is the safe direction - nothing happens as a result - and a rule that made a
+        // rejection need a particular role would let one stray policy pin a run open until it
+        // expired, with nobody, including the requester, able to withdraw it. Found by writing
+        // such a rule and then being unable to cancel my own run.
+        if (approve
+            && approval.ApproverRole is { Length: > 0 } required
+            && !decider.Roles.Contains(required, StringComparer.OrdinalIgnoreCase))
+        {
+            return Error.Forbidden(
+                "approval.role_required",
+                $"This action must be approved by someone holding the '{required}' role.");
+        }
+
+        var recorded = await db.ApprovalVotes
+            .Where(vote => vote.ApprovalId == approval.Id)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (recorded.Any(vote =>
+                string.Equals(vote.DecidedBy, decider.UserId, StringComparison.OrdinalIgnoreCase)))
+        {
+            return Error.Conflict(
+                "approval.already_voted",
+                "You have already decided this request. A second approval must come from someone else.");
+        }
+
+        db.ApprovalVotes.Add(new ApprovalVote
+        {
+            ApprovalId = approval.Id,
+            TenantId = approval.TenantId,
+            DecidedBy = decider.UserId,
+            Approved = approve,
+            Reason = reason
+        });
+
+        var approvals = recorded.Count(vote => vote.Approved) + (approve ? 1 : 0);
+        var granted = approve && approvals >= approval.ApprovalsRequired;
+
+        // A rejection ends it immediately, whatever the required count. Needing two people to
+        // permit something but two to refuse it would mean a single objection could be outvoted,
+        // which inverts what the second approver is for.
+        if (!approve)
+        {
+            approval.Status = ApprovalStatus.Rejected;
+        }
+        else if (granted)
+        {
+            approval.Status = ApprovalStatus.Approved;
+        }
+
+        if (!approve || granted)
+        {
+            approval.DecidedBy = decider.UserId;
+            approval.DecisionReason = reason;
+            approval.DecidedAt = DateTimeOffset.UtcNow;
+        }
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbUpdateException) when (recorded.Count > 0)
+        {
+            // The unique index caught a second vote from the same person that arrived while this
+            // one was in flight. The read above cannot see it; the constraint can.
+            return Error.Conflict(
+                "approval.already_voted",
+                "You have already decided this request. A second approval must come from someone else.");
+        }
 
         // The decision itself is audited, separately from the execution it may later authorise,
         // so the record shows who permitted the action and not only that it happened.
@@ -221,19 +299,29 @@ public sealed class ApprovalStore : IApprovalGate, IApprovalService
             CorrelationId = decider.CorrelationId,
             TenantId = decider.TenantId,
             UserId = decider.UserId,
-            Action = approve ? "approval.granted" : "approval.rejected",
+            Action = !approve ? "approval.rejected"
+                : granted ? "approval.granted"
+                : "approval.vote_recorded",
             Resource = approval.WorkflowExecutionId.ToString(),
             Tool = approval.CapabilityName,
             Risk = approval.Risk,
-            Result = approve ? "approved" : "rejected",
+            Result = !approve ? "rejected" : granted ? "approved" : "partial",
             TimestampUtc = DateTimeOffset.UtcNow
         }, cancellationToken).ConfigureAwait(false);
 
+        var outstanding = Math.Max(0, approval.ApprovalsRequired - approvals);
+
         _logger.LogInformation(
-            "Approval {ApprovalId} for {Capability} was {Decision} by {DecidedBy}.",
-            approvalId, approval.CapabilityName, approve ? "approved" : "rejected", decider.UserId);
+            "Approval {ApprovalId} for {Capability}: {Decision} by {DecidedBy} "
+            + "({Approvals}/{Required} approvals).",
+            approvalId,
+            approval.CapabilityName,
+            !approve ? "rejected" : granted ? "granted" : "approved, still waiting",
+            decider.UserId,
+            approvals,
+            approval.ApprovalsRequired);
 
         return Result<ApprovalDecision>.Success(
-            new ApprovalDecision(approval.Id, approval.WorkflowExecutionId, approve));
+            new ApprovalDecision(approval.Id, approval.WorkflowExecutionId, granted, outstanding));
     }
 }

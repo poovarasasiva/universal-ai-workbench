@@ -259,8 +259,35 @@ public sealed class Approval
 
     public required string ExpectedEffect { get; set; }
 
+    /// <summary>
+    /// How many distinct people must approve before this is granted.
+    ///
+    /// Distinct is the whole point - one person approving twice is one opinion, and a second
+    /// approval that can come from the same account is a formality rather than a control. Enforced
+    /// by a unique index on (approval, approver) rather than by a check in the service, because the
+    /// two decisions arrive on separate requests that can race.
+    /// </summary>
+    public int ApprovalsRequired { get; set; } = 1;
+
+    /// <summary>The role an approver must hold, or null for anyone who can reach the queue.</summary>
+    public string? ApproverRole { get; set; }
+
+    /// <summary>
+    /// Who started the run this action belongs to.
+    ///
+    /// Stored so separation of duty can be enforced: the person who asked for something may not be
+    /// the person who permits it. Without that, an approval gate is a dialog box the requester
+    /// clicks through.
+    /// </summary>
+    public required string RequestedBy { get; set; }
+
     public ApprovalStatus Status { get; set; } = ApprovalStatus.Pending;
 
+    /// <summary>
+    /// The approver, or the last of them when several were required.
+    ///
+    /// The full set is in <see cref="ApprovalVote"/>; this is for display and for the grant record.
+    /// </summary>
     public string? DecidedBy { get; set; }
 
     public string? DecisionReason { get; set; }
@@ -271,6 +298,30 @@ public sealed class Approval
 
     /// <summary>After this time the request is treated as expired rather than approved.</summary>
     public DateTimeOffset ExpiresAt { get; set; } = DateTimeOffset.UtcNow.AddHours(24);
+}
+
+/// <summary>
+/// One person's decision on one approval.
+///
+/// A row per approver rather than a count on the approval, so "who approved this refund" is
+/// answerable months later, and so the uniqueness of approvers is a database constraint instead of
+/// a read-then-write in application code that two concurrent decisions could both pass.
+/// </summary>
+public sealed class ApprovalVote
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+
+    public Guid ApprovalId { get; set; }
+
+    public required string TenantId { get; set; }
+
+    public required string DecidedBy { get; set; }
+
+    public bool Approved { get; set; }
+
+    public string? Reason { get; set; }
+
+    public DateTimeOffset DecidedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
 public enum ApprovalStatus
@@ -354,6 +405,24 @@ public sealed class CapabilityPolicyRecord
     /// authorization read to buy nothing.
     /// </summary>
     public string AllowedRoles { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Conditional rules as JSON, empty when there are none.
+    ///
+    /// JSON rather than tables because a rule set is read and written whole, never queried across -
+    /// nothing asks "which tenants have a rule mentioning amount". Normalising it would add three
+    /// tables and a join to the authorization path to support a query nobody makes.
+    /// </summary>
+    public string RulesJson { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Incremented on every save, and recorded in a run's provenance.
+    ///
+    /// Without it an audited decision can only be explained by the rules as they stand now, which
+    /// is exactly the wrong time: the interesting question is always what was in force when the
+    /// decision was made.
+    /// </summary>
+    public int Version { get; set; } = 1;
 
     /// <summary>Who last changed it. The audit trail holds the full history; this is for display.</summary>
     public required string UpdatedBy { get; set; }

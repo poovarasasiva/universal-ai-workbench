@@ -298,6 +298,7 @@ builder.Services.AddExceptionHandler<TokenQuotaExceptionHandler>();
 // Registered after the quota handler and before the default. Each handler answers for exactly one
 // condition and returns false for everything else, so order only decides which gets asked first.
 builder.Services.AddExceptionHandler<ConcurrencyExceptionHandler>();
+builder.Services.AddExceptionHandler<MalformedBodyExceptionHandler>();
 builder.Services.AddWorkbenchOpenApi();
 
 // ---- Health --------------------------------------------------------------

@@ -25,18 +25,31 @@ namespace UniversalAIWorkbench.Application.Capabilities;
 /// Empty means "no additional restriction" - the permission check alone governs. Non-empty means
 /// the caller must ALSO hold one of these roles. It is an intersection, never a union.
 /// </param>
+/// <param name="Rules">
+/// Conditional rules layered on top of the on/off switch and the role list. Same asymmetry: a rule
+/// can require approval or refuse, never permit something the checks above already refused. See
+/// <see cref="PolicyRuleEvaluator"/>, where that is enforced rather than merely intended.
+/// </param>
+/// <param name="Version">
+/// Bumped on every save and recorded in a run's provenance. Without it, "why was this approved?" is
+/// answered by whatever the rules happen to say today rather than by what was in force at the time.
+/// </param>
 public sealed record CapabilityPolicy(
     string CapabilityName,
     bool Enabled,
     IReadOnlyList<string> AllowedRoles,
     string? UpdatedBy = null,
-    DateTimeOffset? UpdatedAt = null)
+    DateTimeOffset? UpdatedAt = null,
+    IReadOnlyList<PolicyRule>? Rules = null,
+    int Version = 1)
 {
     /// <summary>What applies to a capability nobody has configured: available, unrestricted.</summary>
     public static CapabilityPolicy Default(string capabilityName) =>
         new(capabilityName, Enabled: true, AllowedRoles: []);
 
-    public bool IsRestricted => !Enabled || AllowedRoles.Count > 0;
+    public IReadOnlyList<PolicyRule> RuleList => Rules ?? [];
+
+    public bool IsRestricted => !Enabled || AllowedRoles.Count > 0 || RuleList.Count > 0;
 }
 
 /// <summary>
@@ -86,8 +99,11 @@ public sealed class CapabilityPolicyEvaluator
     /// unavailable is an outage; one that is briefly un-disabled is a breach of an explicit
     /// instruction.
     /// </summary>
-    public async Task<Result> EvaluateAsync(
-        CapabilityDescriptor capability, CallerContext caller, CancellationToken cancellationToken)
+    public async Task<Result<PolicyDecision>> EvaluateAsync(
+        CapabilityDescriptor capability,
+        CallerContext caller,
+        System.Text.Json.JsonElement arguments,
+        CancellationToken cancellationToken)
     {
         IReadOnlyDictionary<string, CapabilityPolicy> policies;
 
@@ -108,7 +124,7 @@ public sealed class CapabilityPolicyEvaluator
         {
             // Unconfigured means unrestricted. Requiring an explicit entry per capability would
             // mean a newly added capability is invisible until somebody remembers to enable it.
-            return Result.Success();
+            return new PolicyDecision(PolicyEffect.Allow);
         }
 
         if (!policy.Enabled)
@@ -126,6 +142,26 @@ public sealed class CapabilityPolicyEvaluator
                 $"'{capability.Name}' is restricted to specific roles for this tenant.");
         }
 
-        return Result.Success();
+        if (policy.RuleList.Count == 0)
+        {
+            return new PolicyDecision(PolicyEffect.Allow);
+        }
+
+        // Rules last, because they are the only part that reads the call's arguments - everything
+        // above decides from the caller alone and is therefore cheaper and harder to get wrong.
+        var decision = PolicyRuleEvaluator.Evaluate(
+            new PolicyRuleSet(capability.Name, policy.RuleList, policy.Version),
+            arguments,
+            caller,
+            DateTimeOffset.UtcNow);
+
+        if (decision.MatchedRules is { Count: > 0 })
+        {
+            _logger.LogInformation(
+                "Policy rules {Rules} (v{Version}) applied {Effect} to {Capability}.",
+                string.Join(", ", decision.MatchedRules), policy.Version, decision.Effect, capability.Name);
+        }
+
+        return decision;
     }
 }

@@ -413,6 +413,104 @@ public class CapabilityInvokerTests
         capability.ExecutionCount.Should().Be(2);
     }
 
+
+    [Fact]
+    public async Task ARuleTurnsAReadIntoAnApproval_AndCarriesItsTermsToTheGate()
+    {
+        // The brief's own case: a refund over a threshold needs two approvers. The capability is
+        // Read here on purpose - the authorizer would have let it straight through, so anything
+        // that stops it came from the rule.
+        var audit = new RecordingAuditSink();
+        var gate = new FakeApprovalGate();
+        var capability = new StubCapability(RiskLevel.Read, Permissions.OrderRead);
+
+        var rule = new PolicyRule(
+            "large refunds need two managers",
+            [new PolicyCondition("argument.amount", PolicyOperator.GreaterThan, "5000")],
+            PolicyEffect.Escalate,
+            ApproverRole: Roles.Admin,
+            ApprovalsRequired: 2);
+
+        var invoker = Create(
+            capability, audit, gate: gate,
+            policies: new FixedPolicyStore(capability.Descriptor.Name, [rule]));
+
+        var result = await invoker.InvokeAsync(
+            capability.Descriptor.Name,
+            JsonSerializer.Deserialize<JsonElement>("""{"amount": 50000}"""),
+            Caller,
+            new CapabilityInvocationContext(
+                WorkflowExecutionId: ExecutionId, Rationale: "The user asked me to."),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.RequiresApproval.Should().BeTrue();
+        capability.Executed.Should().BeFalse();
+
+        // The terms have to survive the journey. A rule demanding two approvers that reaches the
+        // gate as one is the failure this asserts against, and it would be invisible from the
+        // policy screen.
+        gate.Requested.Should().ContainSingle()
+            .Which.Should().Be((capability.Descriptor.Name, 2, Roles.Admin));
+    }
+
+    [Fact]
+    public async Task TheSameRuleLeavesASmallerCallAlone()
+    {
+        // The other half. A gate that stopped everything would pass the test above too.
+        var audit = new RecordingAuditSink();
+        var gate = new FakeApprovalGate();
+        var capability = new StubCapability(RiskLevel.Read, Permissions.OrderRead);
+
+        var rule = new PolicyRule(
+            "large refunds need two managers",
+            [new PolicyCondition("argument.amount", PolicyOperator.GreaterThan, "5000")],
+            PolicyEffect.Escalate,
+            ApproverRole: Roles.Admin,
+            ApprovalsRequired: 2);
+
+        var invoker = Create(
+            capability, audit, gate: gate,
+            policies: new FixedPolicyStore(capability.Descriptor.Name, [rule]));
+
+        var result = await invoker.InvokeAsync(
+            capability.Descriptor.Name,
+            JsonSerializer.Deserialize<JsonElement>("""{"amount": 100}"""),
+            Caller,
+            new CapabilityInvocationContext(WorkflowExecutionId: ExecutionId),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.RequiresApproval.Should().BeFalse();
+        capability.Executed.Should().BeTrue();
+        gate.Requested.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ADenyRuleRefusesWhatTheAuthorizerPermitted()
+    {
+        var audit = new RecordingAuditSink();
+        var capability = new StubCapability(RiskLevel.Read, Permissions.OrderRead);
+
+        var rule = new PolicyRule("no refunds today", [], PolicyEffect.Deny);
+
+        var invoker = Create(
+            capability, audit,
+            policies: new FixedPolicyStore(capability.Descriptor.Name, [rule]));
+
+        var result = await invoker.InvokeAsync(
+            capability.Descriptor.Name, Arguments(), Caller,
+            new CapabilityInvocationContext(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeFalse();
+        result.Error!.Code.Should().Be("capability.policy_denied");
+        capability.Executed.Should().BeFalse();
+
+        // Refused is audited as carefully as done. A denial nobody can see later is a decision
+        // that effectively did not happen.
+        audit.Entries.Should().ContainSingle(entry => entry.Result == "denied");
+    }
+
     private static string Json(string orderCode) => "{\"orderCode\":\"" + orderCode + "\"}";
 
     private static JsonElement Arguments() => JsonSerializer.Deserialize<JsonElement>("{}");
@@ -423,7 +521,8 @@ public class CapabilityInvokerTests
         int maxToolResultBytes = 32_768,
         IApprovalGate? gate = null,
         IExecutionTraceSink? trace = null,
-        ICapabilityIdempotencyStore? idempotency = null) =>
+        ICapabilityIdempotencyStore? idempotency = null,
+        ICapabilityPolicyStore? policies = null) =>
         new(new CapabilityRegistry([new StaticCapabilitySource([capability])]),
             new CapabilityAuthorizer(new StaticOptionsMonitor<SecurityOptions>(new SecurityOptions())),
             gate ?? new FakeApprovalGate(),
@@ -435,7 +534,7 @@ public class CapabilityInvokerTests
             // An empty policy store: unconfigured means unrestricted, so these tests exercise the
             // static authorization path without policy interfering. Policy has its own tests.
             new CapabilityPolicyEvaluator(
-                new EmptyPolicyStore(),
+                policies ?? new EmptyPolicyStore(),
                 NullLogger<CapabilityPolicyEvaluator>.Instance),
             // A real recorder rather than a stub: it is designed never to throw and never to
             // block, and a test that used a fake would stop proving that.
@@ -449,6 +548,9 @@ internal sealed class FakeApprovalGate : IApprovalGate
     private readonly HashSet<string> _grants = new(StringComparer.Ordinal);
 
     public List<Guid> Consumed { get; } = [];
+
+    /// <summary>What the invoker asked for, so a test can check the rule's terms actually arrive.</summary>
+    public List<(string Capability, int ApprovalsRequired, string? ApproverRole)> Requested { get; } = [];
 
     public void Grant(Guid executionId, string capabilityName, string argumentsHash) =>
         _grants.Add(Key(executionId, capabilityName, argumentsHash));
@@ -468,7 +570,13 @@ internal sealed class FakeApprovalGate : IApprovalGate
         string argumentsHash,
         string rationale,
         string expectedEffect,
-        CancellationToken cancellationToken) => Task.FromResult(Guid.CreateVersion7());
+        int approvalsRequired,
+        string? approverRole,
+        CancellationToken cancellationToken)
+    {
+        Requested.Add((capabilityName, approvalsRequired, approverRole));
+        return Task.FromResult(Guid.CreateVersion7());
+    }
 
     public Task ConsumeAsync(Guid approvalId, CancellationToken cancellationToken)
     {
@@ -644,6 +752,25 @@ internal sealed class ValidatingCapability : Capability<ValidatingArguments>
 }
 
 /// <summary>A store with nothing configured, which is the default state of a fresh deployment.</summary>
+/// <summary>A store holding one capability's rules, for the rule-path tests.</summary>
+file sealed class FixedPolicyStore : ICapabilityPolicyStore
+{
+    private readonly IReadOnlyDictionary<string, CapabilityPolicy> _policies;
+
+    public FixedPolicyStore(string capabilityName, IReadOnlyList<PolicyRule> rules) =>
+        _policies = new Dictionary<string, CapabilityPolicy>(StringComparer.Ordinal)
+        {
+            [capabilityName] = new(capabilityName, Enabled: true, AllowedRoles: [], Rules: rules)
+        };
+
+    public Task<IReadOnlyDictionary<string, CapabilityPolicy>> GetAllAsync(
+        string tenantId, CancellationToken cancellationToken) => Task.FromResult(_policies);
+
+    public Task SaveAsync(
+        string tenantId, CapabilityPolicy policy, string updatedBy, CancellationToken cancellationToken) =>
+        Task.CompletedTask;
+}
+
 file sealed class EmptyPolicyStore : ICapabilityPolicyStore
 {
     public Task<IReadOnlyDictionary<string, CapabilityPolicy>> GetAllAsync(

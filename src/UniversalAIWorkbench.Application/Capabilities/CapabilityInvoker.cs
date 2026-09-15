@@ -130,7 +130,9 @@ public sealed class CapabilityInvoker
         // Second rather than first because it costs a database read: a caller who was never
         // permitted is refused by the cheap check above without touching the store. Policy can
         // only narrow what that check already allowed, so the order changes cost, not outcome.
-        var allowed = await _policy.EvaluateAsync(descriptor, caller, cancellationToken).ConfigureAwait(false);
+        var allowed = await _policy
+            .EvaluateAsync(descriptor, caller, arguments, cancellationToken)
+            .ConfigureAwait(false);
 
         if (!allowed.IsSuccess)
         {
@@ -146,9 +148,33 @@ public sealed class CapabilityInvoker
             return Result<CapabilityInvocation>.Failure(allowed.Error!);
         }
 
+        // The rules' conclusion combined with the authorizer's, taking the stricter of the two.
+        //
+        // This is the only place the two meet, and the direction is fixed: `Apply` can add an
+        // approval requirement or refuse outright, and has no path by which it removes one. Policy
+        // is configuration, and configuration is what somebody edits when a call keeps being
+        // refused - so a rule engine able to loosen this floor would be a floor with an override
+        // written next to it. A property test drives random rule sets at random calls and asserts
+        // the outcome is never looser than what the authorizer decided.
+        var effective = PolicyRuleEvaluator.Apply(authorization.Value, allowed.Value);
+
+        if (!effective.IsSuccess)
+        {
+            _activity.Finish(
+                activityId, Activity.ActivityKind.Capability, Activity.ActivityStatus.Denied,
+                descriptor.Name, effective.Error!.Code);
+
+            await AuditAsync(caller, descriptor, context, "denied", effective.Error!.Code, cancellationToken);
+            await TraceAsync(caller, descriptor, context, arguments, "denied", effective.Error!.Code,
+                0, null, cancellationToken);
+            RecordOutcome(span, descriptor, caller, "denied", effective.Error!.Code, 0);
+
+            return Result<CapabilityInvocation>.Failure(effective.Error!);
+        }
+
         ApprovalGrant? grant = null;
 
-        if (authorization.Value == AuthorizationOutcome.ApprovalRequired)
+        if (effective.Value == AuthorizationOutcome.ApprovalRequired)
         {
             // The hash is computed from the arguments about to be executed, and matched against an
             // approval recorded for that exact hash. Approving one action therefore cannot
@@ -164,7 +190,8 @@ public sealed class CapabilityInvoker
             if (grant is null)
             {
                 var approvalId = await RequestApprovalAsync(
-                    descriptor, arguments, argumentsHash, caller, context, cancellationToken)
+                    descriptor, arguments, argumentsHash, caller, context, allowed.Value,
+                    cancellationToken)
                     .ConfigureAwait(false);
 
                 _activity.Finish(
@@ -351,6 +378,7 @@ public sealed class CapabilityInvoker
         string argumentsHash,
         CallerContext caller,
         CapabilityInvocationContext context,
+        PolicyDecision policy,
         CancellationToken cancellationToken)
     {
         if (context.WorkflowExecutionId is not { } executionId)
@@ -370,6 +398,8 @@ public sealed class CapabilityInvoker
             argumentsHash,
             context.Rationale ?? "No rationale supplied.",
             descriptor.Description,
+            policy.ApprovalsRequired,
+            policy.ApproverRole,
             cancellationToken).ConfigureAwait(false);
     }
 

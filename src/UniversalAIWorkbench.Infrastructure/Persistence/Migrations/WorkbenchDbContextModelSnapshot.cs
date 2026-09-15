@@ -29,6 +29,13 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<int>("ApprovalsRequired")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ApproverRole")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("Arguments")
                         .IsRequired()
                         .HasColumnType("text");
@@ -67,6 +74,11 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("RequestedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("RequestedBy")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
                     b.Property<int>("Risk")
                         .HasColumnType("integer");
 
@@ -88,6 +100,42 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
                     b.HasIndex("TenantId", "Status", "RequestedAt");
 
                     b.ToTable("Approvals");
+                });
+
+            modelBuilder.Entity("UniversalAIWorkbench.Domain.Entities.ApprovalVote", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ApprovalId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Approved")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset>("DecidedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DecidedBy")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("text");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApprovalId", "DecidedBy")
+                        .IsUnique();
+
+                    b.ToTable("ApprovalVotes");
                 });
 
             modelBuilder.Entity("UniversalAIWorkbench.Domain.Entities.AuditRecord", b =>
@@ -204,6 +252,10 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
                     b.Property<bool>("Enabled")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("RulesJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -211,6 +263,9 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
 
                     b.HasKey("TenantId", "CapabilityName");
 

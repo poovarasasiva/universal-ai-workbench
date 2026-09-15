@@ -13,9 +13,14 @@ namespace UniversalAIWorkbench.Api.Endpoints;
 /// Empty means no additional restriction. Non-empty narrows access to callers holding one of
 /// these roles, on top of the permission they already need.
 /// </param>
+/// <param name="Rules">
+/// Conditional rules. Always sent in full, never patched: omitting them means "no rules", because
+/// a partial update whose absent field means "leave alone" cannot express deleting the last rule.
+/// </param>
 public sealed record CapabilityPolicyUpdate(
     bool Enabled,
-    [property: MaxLength(8)] IReadOnlyList<string> AllowedRoles);
+    [property: MaxLength(8)] IReadOnlyList<string> AllowedRoles,
+    [property: MaxLength(20)] IReadOnlyList<PolicyRule>? Rules = null);
 
 /// <summary>
 /// Administration of capability policy: which capabilities a tenant has switched off, and which
@@ -90,6 +95,8 @@ public static class CapabilityPolicyEndpoints
                     capability.ExposeViaMcp,
                     policy.Enabled,
                     policy.AllowedRoles,
+                    rules = policy.RuleList,
+                    policy.Version,
                     policy.UpdatedBy,
                     policy.UpdatedAt,
                     // Whether anything has been stored, so the UI can distinguish "left at the
@@ -117,6 +124,7 @@ public static class CapabilityPolicyEndpoints
         CapabilityRegistry registry,
         ICapabilityPolicyStore store,
         IAuditSink audit,
+        Microsoft.Extensions.Options.IOptionsMonitor<UniversalAIWorkbench.Application.Configuration.WorkbenchIdentityOptions> identity,
         TenantProvider tenantProvider,
         IHostEnvironment environment,
         CancellationToken cancellationToken)
@@ -160,9 +168,24 @@ public static class CapabilityPolicyEndpoints
                 .ToProblem(context);
         }
 
+        var rules = update.Rules ?? [];
+
+        // Only roles that can actually approve may be named as approvers. See Validate.
+        var canApprove = identity.CurrentValue.RolePermissions
+            .Where(pair => pair.Value.Contains(Permissions.HighRiskExecute, StringComparer.OrdinalIgnoreCase))
+            .Select(pair => pair.Key)
+            .ToList();
+
+        var invalid = Validate(rules, known, canApprove);
+
+        if (invalid is not null)
+        {
+            return invalid.ToProblem(context);
+        }
+
         await store.SaveAsync(
             caller.TenantId,
-            new CapabilityPolicy(name, update.Enabled, roles),
+            new CapabilityPolicy(name, update.Enabled, roles, Rules: rules),
             caller.UserId,
             cancellationToken);
 
@@ -191,8 +214,84 @@ public static class CapabilityPolicyEndpoints
             name,
             update.Enabled,
             allowedRoles = roles,
+            rules,
             updatedBy = caller.UserId,
             correlationId = caller.CorrelationId,
         });
+    }
+
+    /// <summary>
+    /// Refuses a rule set that would not do what its author thinks.
+    ///
+    /// Every check here guards a rule that is *accepted and inert*. An unknown field never matches,
+    /// so a typo produces a rule that sits in the list looking like a restriction and enforces
+    /// nothing - which is worse than an error, because somebody reads the screen and concludes the
+    /// capability is governed. Rejecting at the edge is the only place this is cheap to catch.
+    /// </summary>
+    private static Error? Validate(
+        IReadOnlyList<PolicyRule> rules,
+        IReadOnlyList<string> knownRoles,
+        IReadOnlyList<string> rolesThatCanApprove)
+    {
+        string[] fields =
+        [
+            "argument.", "caller.role", "caller.permission", "time.hour"
+        ];
+
+        foreach (var rule in rules)
+        {
+            if (string.IsNullOrWhiteSpace(rule.Name))
+            {
+                return Error.Validation(
+                    "capability.rule_unnamed",
+                    "Every rule needs a name. It is what appears in the audit trail when it applies.");
+            }
+
+            if (rule.ApprovalsRequired is < 1 or > 5)
+            {
+                return Error.Validation(
+                    "capability.rule_approvals_out_of_range",
+                    $"Rule '{rule.Name}' asks for {rule.ApprovalsRequired} approvers. It must be between 1 and 5.");
+            }
+
+            if (rule.Effect == PolicyEffect.Escalate
+                && (rule.ApproverRole is null
+                    || !knownRoles.Contains(rule.ApproverRole, StringComparer.OrdinalIgnoreCase)))
+            {
+                return Error.Validation(
+                    "capability.rule_approver_role",
+                    $"Rule '{rule.Name}' escalates but names no known approver role. "
+                    + $"Valid roles: {string.Join(", ", knownRoles)}.");
+            }
+
+            // A role that cannot approve anything would produce a request nobody is able to
+            // decide: the run waits until it expires, and the queue shows an action that looks
+            // one click from done. Found by writing exactly that rule and watching a run strand
+            // itself - deciding approvals needs highrisk.execute, which most roles do not have.
+            if (rule.ApproverRole is { Length: > 0 } approver
+                && !rolesThatCanApprove.Contains(approver, StringComparer.OrdinalIgnoreCase))
+            {
+                return Error.Validation(
+                    "capability.rule_approver_cannot_approve",
+                    $"Rule '{rule.Name}' names '{approver}' as approver, but that role may not decide "
+                    + "approvals, so nobody could ever action the request. Roles that can approve: "
+                    + $"{string.Join(", ", rolesThatCanApprove)}.");
+            }
+
+            foreach (var condition in rule.Conditions)
+            {
+                if (!fields.Any(field =>
+                        condition.Field.StartsWith(field, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return Error.Validation(
+                        "capability.rule_unknown_field",
+                        $"Rule '{rule.Name}' tests '{condition.Field}', which nothing supplies, so the "
+                        + "rule would never apply. Use argument.<name>, caller.role, caller.permission "
+                        + "or time.hour.");
+                }
+            }
+        }
+
+        return null;
     }
 }

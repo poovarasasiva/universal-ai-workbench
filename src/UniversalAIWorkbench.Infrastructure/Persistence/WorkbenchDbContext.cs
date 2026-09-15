@@ -20,6 +20,7 @@ public sealed class WorkbenchDbContext : DbContext
     public DbSet<WorkflowExecution> WorkflowExecutions => Set<WorkflowExecution>();
     public DbSet<WorkflowStep> WorkflowSteps => Set<WorkflowStep>();
     public DbSet<Approval> Approvals => Set<Approval>();
+    public DbSet<ApprovalVote> ApprovalVotes => Set<ApprovalVote>();
     public DbSet<AuditRecord> AuditRecords => Set<AuditRecord>();
     public DbSet<TokenUsageRecord> TokenUsage => Set<TokenUsageRecord>();
     public DbSet<CapabilityPolicyRecord> CapabilityPolicies => Set<CapabilityPolicyRecord>();
@@ -231,11 +232,27 @@ public sealed class WorkbenchDbContext : DbContext
             entity.Property(approval => approval.CapabilityName).HasMaxLength(128).IsRequired();
             entity.Property(approval => approval.ArgumentsHash).HasMaxLength(128).IsRequired();
             entity.Property(approval => approval.DecidedBy).HasMaxLength(128);
+            entity.Property(approval => approval.RequestedBy).HasMaxLength(128).IsRequired();
+            entity.Property(approval => approval.ApproverRole).HasMaxLength(64);
 
             entity.HasIndex(approval => new { approval.TenantId, approval.Status, approval.RequestedAt });
 
             entity.HasQueryFilter(approval => _tenantProvider.TenantId == null
                 || approval.TenantId == _tenantProvider.TenantId);
+        });
+
+        builder.Entity<ApprovalVote>(entity =>
+        {
+            entity.Property(vote => vote.TenantId).HasMaxLength(64).IsRequired();
+            entity.Property(vote => vote.DecidedBy).HasMaxLength(128).IsRequired();
+
+            // One vote per person per approval, enforced here rather than in the service. Two
+            // approvals arriving at once would both pass a read-then-write check, and the second
+            // approver of a two-approver refund would turn out to be the first one twice.
+            entity.HasIndex(vote => new { vote.ApprovalId, vote.DecidedBy }).IsUnique();
+
+            entity.HasQueryFilter(vote => _tenantProvider.TenantId == null
+                || vote.TenantId == _tenantProvider.TenantId);
         });
     }
 
@@ -572,6 +589,10 @@ public sealed class WorkbenchDbContext : DbContext
             entity.Property(record => record.TenantId).HasMaxLength(64);
             entity.Property(record => record.CapabilityName).HasMaxLength(128);
             entity.Property(record => record.AllowedRoles).HasMaxLength(512);
+
+            // Unbounded deliberately. A length cap here would truncate a rule set into malformed
+            // JSON on save - a policy that silently stops parsing is worse than one that is large.
+            entity.Property(record => record.RulesJson);
             entity.Property(record => record.UpdatedBy).HasMaxLength(256);
         });
     }

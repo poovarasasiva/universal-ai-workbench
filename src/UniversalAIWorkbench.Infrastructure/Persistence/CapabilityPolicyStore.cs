@@ -1,5 +1,8 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 using UniversalAIWorkbench.Application.Capabilities;
 using UniversalAIWorkbench.Domain.Entities;
 
@@ -21,13 +24,25 @@ public sealed class CapabilityPolicyStore : ICapabilityPolicyStore
 {
     private static readonly TimeSpan CacheFor = TimeSpan.FromSeconds(5);
 
+    private static readonly JsonSerializerOptions SerialiserOptions = new()
+    {
+        // Stored as names rather than numbers. PolicyEffect is ordered by strictness, so a stored
+        // ordinal would silently re-point every existing rule if a value were ever inserted.
+        Converters = { new JsonStringEnumConverter() }
+    };
+
     private readonly IDbContextFactory<WorkbenchDbContext> _factory;
     private readonly IMemoryCache _cache;
+    private readonly ILogger<CapabilityPolicyStore> _logger;
 
-    public CapabilityPolicyStore(IDbContextFactory<WorkbenchDbContext> factory, IMemoryCache cache)
+    public CapabilityPolicyStore(
+        IDbContextFactory<WorkbenchDbContext> factory,
+        IMemoryCache cache,
+        ILogger<CapabilityPolicyStore> logger)
     {
         _factory = factory;
         _cache = cache;
+        _logger = logger;
     }
 
     public async Task<IReadOnlyDictionary<string, CapabilityPolicy>> GetAllAsync(
@@ -79,6 +94,8 @@ public sealed class CapabilityPolicyStore : ICapabilityPolicyStore
                 CapabilityName = policy.CapabilityName,
                 Enabled = policy.Enabled,
                 AllowedRoles = string.Join(',', policy.AllowedRoles),
+                RulesJson = Serialise(policy.RuleList),
+                Version = 1,
                 UpdatedBy = updatedBy,
                 UpdatedAt = DateTimeOffset.UtcNow,
             });
@@ -87,6 +104,12 @@ public sealed class CapabilityPolicyStore : ICapabilityPolicyStore
         {
             existing.Enabled = policy.Enabled;
             existing.AllowedRoles = string.Join(',', policy.AllowedRoles);
+            existing.RulesJson = Serialise(policy.RuleList);
+
+            // The version is the store's to assign, not the caller's. Taking it from the request
+            // would let a client hold it still across an edit, and a provenance record pointing at
+            // a version whose contents changed underneath is worse than no version at all.
+            existing.Version++;
             existing.UpdatedBy = updatedBy;
             existing.UpdatedAt = DateTimeOffset.UtcNow;
         }
@@ -100,11 +123,47 @@ public sealed class CapabilityPolicyStore : ICapabilityPolicyStore
 
     private static string CacheKey(string tenantId) => $"capability-policy:{tenantId}";
 
-    private static CapabilityPolicy ToPolicy(CapabilityPolicyRecord record) => new(
+    private static string Serialise(IReadOnlyList<PolicyRule> rules) =>
+        rules.Count == 0 ? string.Empty : JsonSerializer.Serialize(rules, SerialiserOptions);
+
+    /// <summary>
+    /// Reads a stored rule set, treating unreadable JSON as "no rules".
+    ///
+    /// The alternative - throwing - would take the tenant's whole policy read down, and the
+    /// evaluator denies on a store failure. One malformed row would then disable every capability
+    /// for that tenant. Dropping the rules is a real loss of restriction, so it is logged loudly
+    /// rather than swallowed, but the switch and the role list above still apply.
+    /// </summary>
+    private IReadOnlyList<PolicyRule> Deserialise(string json, string capabilityName)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<PolicyRule>>(json, SerialiserOptions) ?? [];
+        }
+        catch (JsonException ex)
+        {
+            _logger.LogError(
+                ex,
+                "Policy rules for '{Capability}' could not be read and were ignored. Restrictions "
+                + "those rules expressed are NOT being applied.",
+                capabilityName);
+
+            return [];
+        }
+    }
+
+    private CapabilityPolicy ToPolicy(CapabilityPolicyRecord record) => new(
         record.CapabilityName,
         record.Enabled,
         record.AllowedRoles
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
         record.UpdatedBy,
-        record.UpdatedAt);
+        record.UpdatedAt,
+        Deserialise(record.RulesJson, record.CapabilityName),
+        record.Version);
 }

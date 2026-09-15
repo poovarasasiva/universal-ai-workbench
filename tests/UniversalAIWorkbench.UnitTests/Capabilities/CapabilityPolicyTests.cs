@@ -17,6 +17,11 @@ namespace UniversalAIWorkbench.UnitTests.Capabilities;
 /// </summary>
 public class CapabilityPolicyEvaluatorTests
 {
+    /// <summary>A call with no arguments. These tests are about the switch and the role list,
+    /// which decide from the caller alone - the rules that read arguments have their own suite.</summary>
+    private static readonly System.Text.Json.JsonElement NoArguments =
+        System.Text.Json.JsonDocument.Parse("{}").RootElement;
+
     private static CapabilityDescriptor Descriptor(string name = "get_order_status") => new()
     {
         Name = name,
@@ -43,7 +48,7 @@ public class CapabilityPolicyEvaluatorTests
     {
         // Unconfigured means unrestricted. The alternative - deny until explicitly enabled - means
         // every newly added capability is invisible until somebody remembers it exists.
-        var decision = await Evaluator().EvaluateAsync(Descriptor(), Caller("Analyst"), CancellationToken.None);
+        var decision = await Evaluator().EvaluateAsync(Descriptor(), Caller("Analyst"), NoArguments, CancellationToken.None);
 
         decision.IsSuccess.Should().BeTrue();
     }
@@ -53,7 +58,7 @@ public class CapabilityPolicyEvaluatorTests
     {
         var evaluator = Evaluator(new CapabilityPolicy("get_order_status", Enabled: false, []));
 
-        var decision = await evaluator.EvaluateAsync(Descriptor(), Caller("Admin"), CancellationToken.None);
+        var decision = await evaluator.EvaluateAsync(Descriptor(), Caller("Admin"), NoArguments, CancellationToken.None);
 
         decision.IsSuccess.Should().BeFalse();
         decision.Error!.Code.Should().Be("capability.disabled_by_policy");
@@ -66,7 +71,7 @@ public class CapabilityPolicyEvaluatorTests
         // control, and "it still worked for me" is how a disabled capability goes unnoticed.
         var evaluator = Evaluator(new CapabilityPolicy("get_order_status", Enabled: false, []));
 
-        var decision = await evaluator.EvaluateAsync(Descriptor(), Caller("Admin"), CancellationToken.None);
+        var decision = await evaluator.EvaluateAsync(Descriptor(), Caller("Admin"), NoArguments, CancellationToken.None);
 
         decision.IsSuccess.Should().BeFalse();
     }
@@ -77,7 +82,7 @@ public class CapabilityPolicyEvaluatorTests
         var evaluator = Evaluator(
             new CapabilityPolicy("get_order_status", Enabled: true, ["Analyst", "Admin"]));
 
-        var decision = await evaluator.EvaluateAsync(Descriptor(), Caller("Analyst"), CancellationToken.None);
+        var decision = await evaluator.EvaluateAsync(Descriptor(), Caller("Analyst"), NoArguments, CancellationToken.None);
 
         decision.IsSuccess.Should().BeTrue();
     }
@@ -88,7 +93,7 @@ public class CapabilityPolicyEvaluatorTests
         var evaluator = Evaluator(
             new CapabilityPolicy("get_order_status", Enabled: true, ["Admin"]));
 
-        var decision = await evaluator.EvaluateAsync(Descriptor(), Caller("Support"), CancellationToken.None);
+        var decision = await evaluator.EvaluateAsync(Descriptor(), Caller("Support"), NoArguments, CancellationToken.None);
 
         decision.IsSuccess.Should().BeFalse();
         decision.Error!.Code.Should().Be("capability.role_not_permitted");
@@ -102,7 +107,7 @@ public class CapabilityPolicyEvaluatorTests
         var evaluator = Evaluator(
             new CapabilityPolicy("get_order_status", Enabled: true, ["analyst"]));
 
-        var decision = await evaluator.EvaluateAsync(Descriptor(), Caller("Analyst"), CancellationToken.None);
+        var decision = await evaluator.EvaluateAsync(Descriptor(), Caller("Analyst"), NoArguments, CancellationToken.None);
 
         decision.IsSuccess.Should().BeTrue();
     }
@@ -112,7 +117,7 @@ public class CapabilityPolicyEvaluatorTests
     {
         var evaluator = Evaluator(new CapabilityPolicy("get_order_status", Enabled: true, []));
 
-        var decision = await evaluator.EvaluateAsync(Descriptor(), Caller("Viewer"), CancellationToken.None);
+        var decision = await evaluator.EvaluateAsync(Descriptor(), Caller("Viewer"), NoArguments, CancellationToken.None);
 
         decision.IsSuccess.Should().BeTrue();
     }
@@ -124,7 +129,7 @@ public class CapabilityPolicyEvaluatorTests
         var evaluator = Evaluator(new CapabilityPolicy("cancel_order", Enabled: false, []));
 
         var decision = await evaluator
-            .EvaluateAsync(Descriptor("get_order_status"), Caller("Analyst"), CancellationToken.None);
+            .EvaluateAsync(Descriptor("get_order_status"), Caller("Analyst"), NoArguments, CancellationToken.None);
 
         decision.IsSuccess.Should().BeTrue();
     }
@@ -139,7 +144,7 @@ public class CapabilityPolicyEvaluatorTests
         var evaluator = new CapabilityPolicyEvaluator(
             new ThrowingStore(), NullLogger<CapabilityPolicyEvaluator>.Instance);
 
-        var decision = await evaluator.EvaluateAsync(Descriptor(), Caller("Admin"), CancellationToken.None);
+        var decision = await evaluator.EvaluateAsync(Descriptor(), Caller("Admin"), NoArguments, CancellationToken.None);
 
         decision.IsSuccess.Should().BeFalse();
         decision.Error!.Code.Should().Be("capability.policy_unavailable");
@@ -153,7 +158,7 @@ public class CapabilityPolicyEvaluatorTests
         var store = new FakeStore([new CapabilityPolicy("get_order_status", Enabled: false, [])]);
         var evaluator = new CapabilityPolicyEvaluator(store, NullLogger<CapabilityPolicyEvaluator>.Instance);
 
-        await evaluator.EvaluateAsync(Descriptor(), Caller("Admin"), CancellationToken.None);
+        await evaluator.EvaluateAsync(Descriptor(), Caller("Admin"), NoArguments, CancellationToken.None);
 
         store.AskedFor.Should().ContainSingle().Which.Should().Be("acme");
     }

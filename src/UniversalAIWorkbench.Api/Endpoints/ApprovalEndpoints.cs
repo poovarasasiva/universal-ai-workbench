@@ -189,6 +189,29 @@ public static class ApprovalEndpoints
             });
         }
 
+        // An approval that is not yet the last one records the decision and stops here.
+        //
+        // This is the whole of "two approvers" as far as the effect is concerned: resuming on the
+        // first approval would run the action with one signature and leave a policy screen saying
+        // two were required. The run stays suspended, and the queue still shows the request -
+        // now needing one fewer person.
+        if (decision.Value.Outstanding > 0)
+        {
+            return TypedResults.Ok(new
+            {
+                workflowId,
+                approvalId = pending.Id,
+                decision = "approved",
+                outstanding = decision.Value.Outstanding,
+                status = execution.Status.ToString(),
+                message =
+                    $"Recorded. {decision.Value.Outstanding} further approval"
+                    + (decision.Value.Outstanding == 1 ? "" : "s")
+                    + " from someone else still needed before this runs.",
+                correlationId = caller.CorrelationId
+            });
+        }
+
         // Re-run the workflow. On the second pass the capability layer finds the recorded grant
         // for these exact arguments and proceeds.
         //

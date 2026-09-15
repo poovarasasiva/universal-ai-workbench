@@ -40,6 +40,8 @@ public interface IApprovalGate
         string argumentsHash,
         string rationale,
         string expectedEffect,
+        int approvalsRequired,
+        string? approverRole,
         CancellationToken cancellationToken);
 
     /// <summary>
@@ -121,8 +123,20 @@ public static class ArgumentsHasher
     }
 }
 
-/// <summary>Outcome of a human decision, returned to the API layer.</summary>
-public sealed record ApprovalDecision(Guid ApprovalId, Guid WorkflowExecutionId, bool Approved);
+/// <summary>
+/// Outcome of a human decision, returned to the API layer.
+/// </summary>
+/// <param name="Approved">
+/// True only when the request is now fully granted. A recorded approval that is still waiting for
+/// a second person is <c>false</c> with <c>Outstanding</c> above zero - conflating the two would
+/// tell the first approver of a two-approver refund that the money had moved.
+/// </param>
+/// <param name="Outstanding">How many further distinct approvals are still needed.</param>
+public sealed record ApprovalDecision(
+    Guid ApprovalId,
+    Guid WorkflowExecutionId,
+    bool Approved,
+    int Outstanding = 0);
 
 /// <summary>Pending approval as presented to a human for a decision.</summary>
 public sealed record PendingApproval(
@@ -135,7 +149,10 @@ public sealed record PendingApproval(
     string ExpectedEffect,
     string RequestedBy,
     DateTimeOffset RequestedAt,
-    DateTimeOffset ExpiresAt);
+    DateTimeOffset ExpiresAt,
+    int ApprovalsRequired = 1,
+    int ApprovalsRecorded = 0,
+    string? ApproverRole = null);
 
 public interface IApprovalService
 {

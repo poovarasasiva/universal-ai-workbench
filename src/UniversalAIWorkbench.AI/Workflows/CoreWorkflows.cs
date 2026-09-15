@@ -25,6 +25,11 @@ public sealed class GeneralAssistantWorkflow : IWorkflow
     public WorkflowDefinition Definition { get; } = new()
     {
         Name = "general-assistant",
+        RoutingExamples =
+        [
+            "Thanks, that is helpful",
+            "What can you help me with?"
+        ],
         Description = "Answers a general question without tools or retrieval.",
         RequiredCapabilities = new HashSet<string>(StringComparer.Ordinal),
         Limits = new WorkflowLimits(MaxSteps: 2, MaxToolCalls: 0)
@@ -77,6 +82,11 @@ public sealed class KnowledgeRagWorkflow : IWorkflow
     public WorkflowDefinition Definition { get; } = new()
     {
         Name = "knowledge-rag",
+        RoutingExamples =
+        [
+            "What is our certificate rotation policy?",
+            "What does the runbook say about failed deployments?"
+        ],
         Description = "Answers a question from indexed policies and documentation, with citations.",
         RequiredCapabilities = new HashSet<string>(StringComparer.Ordinal),
         RequiredPermission = Domain.Security.Permissions.KnowledgeRead,
@@ -140,6 +150,13 @@ public sealed class OrderStatusWorkflow : IWorkflow
     public WorkflowDefinition Definition { get; } = new()
     {
         Name = "order-status",
+        RoutingExamples =
+        [
+            "Where is my package?",
+            "What is the status of ORD-1001?",
+            "Tell me about customer CUST-1002",
+            "Which orders have not been delivered yet?"
+        ],
         Description = "Answers questions about orders, shipments, delivery estimates and customers.",
         RequiredCapabilities = new HashSet<string>(StringComparer.Ordinal)
         {

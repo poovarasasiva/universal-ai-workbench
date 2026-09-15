@@ -3,6 +3,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using UniversalAIWorkbench.Application.Approvals;
 using UniversalAIWorkbench.Application.Audit;
+using UniversalAIWorkbench.Application.Persistence;
+using UniversalAIWorkbench.Application.Storage;
 using UniversalAIWorkbench.Application.Documents;
 using UniversalAIWorkbench.Application.Capabilities;
 using UniversalAIWorkbench.Application.Chat;
@@ -101,11 +103,11 @@ public static class InfrastructureServiceCollectionExtensions
 
         if (documentStorage == DocumentStorageProvider.AzureBlobStorage)
         {
-            services.AddSingleton<Documents.IDocumentStorage, Documents.BlobDocumentStorage>();
+            services.AddSingleton<Application.Storage.IDocumentStorage, Documents.BlobDocumentStorage>();
         }
         else
         {
-            services.AddSingleton<Documents.IDocumentStorage, Documents.LocalFileStorage>();
+            services.AddSingleton<Application.Storage.IDocumentStorage, Documents.LocalFileStorage>();
         }
 
         // ---- Deep research ----

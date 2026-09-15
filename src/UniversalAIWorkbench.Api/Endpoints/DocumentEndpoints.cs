@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using UniversalAIWorkbench.Api.Infrastructure;
 using UniversalAIWorkbench.Application.Documents;
+using UniversalAIWorkbench.Application.Storage;
 using UniversalAIWorkbench.Application.Rag;
 using UniversalAIWorkbench.Domain.Common;
 using UniversalAIWorkbench.Domain.Entities;

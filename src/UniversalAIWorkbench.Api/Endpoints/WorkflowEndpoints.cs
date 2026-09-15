@@ -102,8 +102,19 @@ public static class WorkflowEndpoints
         }
         else
         {
-            var intent = await intentRouter.ClassifyAsync(request.Input, cancellationToken);
-            workflowName = MapIntent(intent.IsSuccess ? intent.Value.Intent : RequestIntent.GeneralQuestion);
+            // The router answers with a workflow name it has already checked against the catalog,
+            // so there is nothing left to map. The switch that used to live here translated an enum
+            // of intents into workflow names and was free to disagree with the workflows that
+            // actually existed - CustomerInvestigation pointed at order-status, DataAnalysis at
+            // general-assistant, and nothing would have noticed a rename.
+            var intent = await intentRouter.ClassifyAsync(request.Input, caller, cancellationToken);
+
+            if (!intent.IsSuccess)
+            {
+                return intent.Error!.ToProblem(context);
+            }
+
+            workflowName = intent.Value.Workflow;
         }
 
         var resolved = registry.Resolve(workflowName);
@@ -359,13 +370,4 @@ public static class WorkflowEndpoints
 
         return TypedResults.Ok(capabilities);
     }
-
-    private static string MapIntent(RequestIntent intent) => intent switch
-    {
-        RequestIntent.IncidentInvestigation => "incident-investigation",
-        RequestIntent.KnowledgeQuestion => "knowledge-rag",
-        RequestIntent.OrderStatus => "order-status",
-        RequestIntent.CustomerInvestigation => "order-status",
-        _ => "general-assistant"
-    };
 }

@@ -110,7 +110,10 @@ builder.Services.AddScoped<CapabilityToolFactory>();
 builder.Services.AddScoped<GroundedAnswerService>();
 builder.Services.AddSingleton<StructuredOutputService>();
 builder.Services.AddSingleton<WorkbenchAgents>();
-builder.Services.AddSingleton<IntentRouter>();
+// Scoped, not singleton: it routes through IntentCatalog, which reads the scoped workflow
+// registry. A singleton router would capture one request's registry and keep it for the process.
+builder.Services.AddScoped<IntentRouter>();
+builder.Services.AddScoped<UniversalAIWorkbench.Application.Workflows.IntentCatalog>();
 builder.Services.AddScoped<CapabilityToolProvider, WorkflowCapabilityToolProvider>();
 builder.Services.AddScoped<WorkflowEngine>();
 builder.Services.AddScoped<WorkflowRegistry>();

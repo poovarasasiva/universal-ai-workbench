@@ -4,6 +4,7 @@ using Azure.Storage.Blobs.Models;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using UniversalAIWorkbench.Application.Configuration;
+using UniversalAIWorkbench.Application.Storage;
 using UniversalAIWorkbench.Infrastructure.Cloud;
 
 namespace UniversalAIWorkbench.Infrastructure.Documents;

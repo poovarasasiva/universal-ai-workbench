@@ -1,3 +1,5 @@
+using UniversalAIWorkbench.Application.Persistence;
+
 namespace UniversalAIWorkbench.Infrastructure.Persistence;
 
 /// <summary>

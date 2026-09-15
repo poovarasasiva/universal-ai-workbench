@@ -1,17 +1,8 @@
 using Microsoft.EntityFrameworkCore;
+using UniversalAIWorkbench.Application.Persistence;
 using UniversalAIWorkbench.Domain.Entities;
 
 namespace UniversalAIWorkbench.Infrastructure.Persistence;
-
-/// <summary>
-/// Supplies the tenant for the current unit of work. Implemented at the API edge from the
-/// authenticated identity, so the data layer cannot be pointed at another tenant by a request body.
-/// </summary>
-public interface ITenantProvider
-{
-    /// <summary>Null in system contexts (migrations, background seeding) where no tenant applies.</summary>
-    string? TenantId { get; }
-}
 
 public sealed class WorkbenchDbContext : DbContext
 {

@@ -48,6 +48,10 @@ public sealed class GoalWorkflow : IWorkflow
     public WorkflowDefinition Definition => new()
     {
         Name = "goal",
+
+        // Not routable. It plans its own steps, so selecting it for a request nobody named would
+        // start open-ended work off the back of a guess. It is chosen deliberately or not at all.
+        Routable = false,
         Description = "Decomposes a goal into steps, delegates each to an agent, and revises the plan when a step fails.",
         RequiredPermission = Domain.Security.Permissions.WorkflowExecute,
 

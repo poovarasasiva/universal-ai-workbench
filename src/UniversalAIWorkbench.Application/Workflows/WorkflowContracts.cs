@@ -33,6 +33,29 @@ public sealed record WorkflowDefinition
 
     /// <summary>True when this workflow can suspend for human approval.</summary>
     public bool SupportsHumanApproval { get; init; }
+
+    /// <summary>
+    /// Whether the router may choose this workflow for a request nobody named.
+    ///
+    /// False for anything that should only ever be started deliberately. `order-action` cancels an
+    /// order: it is approval-gated, but a router that can select it will occasionally select it for
+    /// a question that merely mentioned an order, and "the approval gate caught it" is not a good
+    /// enough answer for work that should not have started.
+    /// </summary>
+    public bool Routable { get; init; } = true;
+
+    /// <summary>
+    /// Requests this workflow is the right answer to, in the words a user would use.
+    ///
+    /// The router shows these to the model, because label boundaries are not self-evident from a
+    /// name and a description - "my login is failing" is an incident rather than research, and a
+    /// small model needs to be shown that rather than told it.
+    ///
+    /// They live on the definition so that a module contributing a workflow contributes its routing
+    /// examples with it. The alternative, a list in the router, means core has to be edited every
+    /// time somebody adds a workflow - which is exactly the coupling this removes.
+    /// </summary>
+    public IReadOnlyList<string> RoutingExamples { get; init; } = [];
 }
 
 /// <param name="MaxSteps">Null defers to configuration; a value here may only tighten it.</param>

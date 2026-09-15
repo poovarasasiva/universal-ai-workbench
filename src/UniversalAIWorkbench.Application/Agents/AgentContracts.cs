@@ -4,38 +4,19 @@ using System.ComponentModel.DataAnnotations;
 namespace UniversalAIWorkbench.Application.Agents;
 
 /// <summary>
-/// Intents the orchestrator can route to. A closed set rather than free text: the router output is
-/// used to select a workflow, and a workflow name the model invented is not something to act on.
+/// Orchestrator routing decision.
+///
+/// The destination is a workflow name rather than a value from a closed enum. The enum meant the
+/// set of things a user might want was hard-coded in core, mapped to workflow names by a second
+/// hard-coded switch, and the two could disagree without anything noticing.
+///
+/// A name from a model is still not something to act on: every decision is checked against
+/// <c>IntentCatalog</c>, which lists only workflows that exist and that this caller may start.
 /// </summary>
-public enum RequestIntent
-{
-    /// <summary>General question needing no tools or retrieval.</summary>
-    GeneralQuestion = 0,
-
-    /// <summary>A question about a specific order or shipment.</summary>
-    OrderStatus = 1,
-
-    /// <summary>Investigating a failure, outage or incident.</summary>
-    IncidentInvestigation = 2,
-
-    /// <summary>A question about a customer and their history.</summary>
-    CustomerInvestigation = 3,
-
-    /// <summary>A question answerable from indexed policies and documents.</summary>
-    KnowledgeQuestion = 4,
-
-    /// <summary>Open-ended research requiring multiple sources.</summary>
-    DeepResearch = 5,
-
-    /// <summary>Analysis over operational or business data.</summary>
-    DataAnalysis = 6
-}
-
-/// <summary>Orchestrator routing decision.</summary>
 public sealed class IntentClassification
 {
-    [Description("The single best-matching intent for the request.")]
-    public RequestIntent Intent { get; set; }
+    [Description("The name of the single best-matching workflow, exactly as listed.")]
+    public string Workflow { get; set; } = string.Empty;
 
     /// <summary>
     /// Self-reported confidence. Treated as a weak signal only: a small model is poorly calibrated

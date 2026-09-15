@@ -120,7 +120,20 @@ def main():
         before = read(path)
 
         if original not in before:
-            print('SKIPPED   {0}\n          anchor no longer in {1}'.format(name, relative))
+            # Either the code was refactored and this mutation needs rewriting, or - and this
+            # has actually happened - a previous run was killed between mutating the file and
+            # restoring it, leaving injected broken code in the working tree.
+            #
+            # The second case is worth shouting about. The file looks edited, the edit is not
+            # anybody's, and it is one `git add -A` away from being committed.
+            print(
+                'SKIPPED   {0}\n'
+                '          the anchor text is not in {1}.\n'
+                '          Either that file was refactored and this mutation needs updating,\n'
+                '          or a previous run was killed before it could restore the file.\n'
+                '          Check `git diff -- {1}` for an edit nobody made.'
+                .format(name, relative))
+
             survivors.append(name)
             continue
 

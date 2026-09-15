@@ -53,6 +53,12 @@ public sealed class IncidentInvestigationWorkflow : IWorkflow
     public WorkflowDefinition Definition { get; } = new()
     {
         Name = "incident-investigation",
+        RoutingExamples =
+        [
+            "My login is failing with 401 errors",
+            "Why did the Acme connection fail yesterday?",
+            "Which customers had repeated failures?"
+        ],
         Description =
             "Investigates why something failed, using operational data, incident history and "
             + "internal runbooks, and reports a root cause with evidence.",

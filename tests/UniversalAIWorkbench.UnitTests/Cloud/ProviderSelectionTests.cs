@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using UniversalAIWorkbench.Application.Storage;
 using UniversalAIWorkbench.Application.Rag;
 using UniversalAIWorkbench.Infrastructure;
 using UniversalAIWorkbench.Infrastructure.Documents;

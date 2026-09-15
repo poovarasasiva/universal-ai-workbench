@@ -44,6 +44,12 @@ public sealed class OrderActionWorkflow : IWorkflow
     public WorkflowDefinition Definition { get; } = new()
     {
         Name = "order-action",
+
+        // Not routable. It cancels an order. The approval gate would catch a wrong routing, but a
+        // router that can select this will eventually select it for a question that merely
+        // mentioned an order - and "the gate caught it" is not a good enough answer for work that
+        // should never have started. Started deliberately or not at all.
+        Routable = false,
         Description = "Performs a requested change to an order, such as cancelling it, after human approval.",
         RequiredCapabilities = new HashSet<string>(StringComparer.Ordinal)
         {

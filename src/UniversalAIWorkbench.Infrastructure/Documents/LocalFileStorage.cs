@@ -1,36 +1,9 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using UniversalAIWorkbench.Application.Documents;
+using UniversalAIWorkbench.Application.Storage;
 
 namespace UniversalAIWorkbench.Infrastructure.Documents;
-
-/// <summary>
-/// Where an uploaded file is kept.
-///
-/// A port rather than direct file access, so the cloud profile can substitute Blob Storage
-/// without the upload path knowing. The surface is deliberately two methods - the platform stores
-/// a file and later reads it back, and nothing else.
-/// </summary>
-public interface IDocumentStorage
-{
-    /// <returns>A URI recorded on the document version, used to read the file back.</returns>
-    Task<string> StoreAsync(
-        string tenantId, string fileName, Stream content, CancellationToken cancellationToken);
-
-    /// <summary>
-    /// Opens a stored file for a caller acting as <paramref name="tenantId"/>.
-    ///
-    /// The tenant is a parameter rather than something the adapter reads out of the URI, because a
-    /// stored URI is data that has been to a database and back. Without it an adapter can only
-    /// check that a path stays inside its own root or container - which it does, while saying
-    /// nothing about whose files are inside it.
-    ///
-    /// That gap was found by writing the Blob adapter: a stored URI containing "../" is normalised
-    /// by System.Uri before any check runs, so the name that comes out is a perfectly valid one
-    /// belonging to a different tenant. The traversal defeats itself and lands somewhere real.
-    /// </summary>
-    Task<Stream?> OpenAsync(string tenantId, string storageUri, CancellationToken cancellationToken);
-}
 
 /// <summary>
 /// Local disk, for the free profile.

@@ -71,6 +71,11 @@ public sealed partial class DeepResearchWorkflow : IWorkflow
     public WorkflowDefinition Definition { get; } = new()
     {
         Name = "deep-research",
+        RoutingExamples =
+        [
+            "Research current MCP security practices",
+            "What is the industry view on agent sandboxing?"
+        ],
         Description =
             "Researches an open question across several public web sources and reports what they "
             + "say, with a citation for every claim.",

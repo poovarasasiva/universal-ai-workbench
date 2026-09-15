@@ -1793,3 +1793,49 @@ half is proved; the recall number is not.
 
 Citations stayed empty in these runs (`grounding: Uncited`). That is the 1.5B model declining to
 cite, not a retrieval failure - the candidate counts show the context was there.
+
+
+## Stage 3 completed - pause and resume
+
+The last outstanding item of Stage 3.
+
+`POST /api/workflows/{id}/pause` and `/resume`. Pause is distinct from cancel, which is terminal: a
+paused run keeps its checkpoint, so resuming continues from the last completed step. Without that
+distinction the only way to stop a long run for an hour would be to throw it away.
+
+### The ordering that matters
+
+The status is written **first** and the worker cancelled **second**. A worker stopped before the row
+said `Paused` would arrive at the cancellation path and mark the run `Cancelled` - exactly the
+outcome pausing exists to avoid. `MarkCancelledAsync` also leaves a paused row alone, so the two
+cannot race into the wrong terminal state.
+
+The claim and lease are released along with the status. A paused row still holding a lease would be
+unclaimable until it expired, which looks precisely like resume not working.
+
+`Attempts` is deliberately not incremented. A resume is not a retry - the run stopped because
+somebody asked, not because it failed - and spending one of its bounded attempts would let repeated
+pausing exhaust a run that never went wrong.
+
+### Live evidence
+
+Paused a `goal` run with two steps done, then resumed it:
+
+```
+1 [completed] Plan the work
+2 [completed] Get customer CUST-1001.
+--- paused here, status stayed Paused, not Cancelled ---
+3 [running]   List CUST-1001's recent orders.
+4 [completed] List CUST-1001's recent orders.
+5 [completed] Summarize the status of each order.
+```
+
+Steps 1 and 2 were not repeated. Step 3 was in flight when the pause landed, so it never completed
+and correctly ran again as step 4. There is no second "Plan the work" - the planning model call was
+not repeated either.
+
+Resuming a run that is not paused returns **409**.
+
+`Paused = 6` is a new enum value rather than a reworking, so every row written before this keeps its
+meaning, and the claim query matches only `Pending` and lapsed-lease `Running` - a paused row is
+invisible to workers without the query knowing the value exists.

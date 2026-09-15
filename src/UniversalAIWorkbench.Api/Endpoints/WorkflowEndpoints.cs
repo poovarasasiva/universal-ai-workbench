@@ -66,6 +66,16 @@ public static class WorkflowEndpoints
             // it would push clients back to the behaviour it exists to remove.
             .RequireRateLimiting(RateLimiting.Api);
 
+        group.MapPost("/{id:guid}/pause", PauseAsync)
+            .WithName("PauseWorkflow")
+            .WithSummary("Stops a run without losing it. It continues from its checkpoint on resume.")
+            .RequireRateLimiting(RateLimiting.Api);
+
+        group.MapPost("/{id:guid}/resume", ResumeAsync)
+            .WithName("ResumeWorkflow")
+            .WithSummary("Returns a paused run to the queue.")
+            .RequireRateLimiting(RateLimiting.Api);
+
         group.MapPost("/{id:guid}/cancel", CancelAsync)
             .WithName("CancelWorkflow")
             .WithSummary("Requests cancellation of a running workflow.")
@@ -332,6 +342,74 @@ public static class WorkflowEndpoints
         await context.Response.WriteAsync("event: run\n", cancellationToken);
         await context.Response.WriteAsync($"data: {payload}\n\n", cancellationToken);
         await context.Response.Body.FlushAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Stops a run without losing it.
+    ///
+    /// Different from cancel, which is terminal. A paused run keeps its checkpoint, so resuming
+    /// continues from the last completed step rather than starting again - without that, the only
+    /// way to stop a long run for an hour would be to throw it away.
+    ///
+    /// The status is written first and the worker cancelled second. A worker that stopped before
+    /// the row said Paused would arrive at the cancellation path and mark the run Cancelled, which
+    /// is exactly the outcome pausing exists to avoid.
+    /// </summary>
+    private static async Task<IResult> PauseAsync(
+        Guid id,
+        HttpContext context,
+        IWorkflowStateStore stateStore,
+        IBackgroundWorkflowRunner runner,
+        TenantProvider tenantProvider,
+        IHostEnvironment environment,
+        CancellationToken cancellationToken)
+    {
+        var caller = CallerContextResolver.Resolve(context, environment);
+        tenantProvider.Assign(caller.TenantId);
+
+        if (!await stateStore.TryPauseAsync(id, cancellationToken))
+        {
+            return Error.Conflict(
+                    "workflow.not_pausable",
+                    "Only a run that is pending or running can be paused.")
+                .ToProblem(context);
+        }
+
+        // Stops the in-flight work if a worker holds it. The row already says Paused, so the
+        // worker's cancellation path leaves the status alone.
+        runner.TryCancel(id);
+
+        return TypedResults.Accepted($"/api/workflows/{id}", new { workflowId = id, status = "Paused" });
+    }
+
+    /// <summary>
+    /// Returns a paused run to the queue.
+    ///
+    /// It continues from its checkpoint, so the steps that already succeeded are not repeated -
+    /// the same machinery that makes a killed process resume rather than restart.
+    /// </summary>
+    private static async Task<IResult> ResumeAsync(
+        Guid id,
+        HttpContext context,
+        IWorkflowStateStore stateStore,
+        IBackgroundWorkflowRunner runner,
+        TenantProvider tenantProvider,
+        IHostEnvironment environment,
+        CancellationToken cancellationToken)
+    {
+        var caller = CallerContextResolver.Resolve(context, environment);
+        tenantProvider.Assign(caller.TenantId);
+
+        if (!await stateStore.TryResumeAsync(id, cancellationToken))
+        {
+            return Error.Conflict("workflow.not_paused", "That run is not paused.")
+                .ToProblem(context);
+        }
+
+        // The row is the queue, so this only shortens the delay before a worker notices.
+        runner.Notify();
+
+        return TypedResults.Accepted($"/api/workflows/{id}", new { workflowId = id, status = "Pending" });
     }
 
     private static IResult CancelAsync(

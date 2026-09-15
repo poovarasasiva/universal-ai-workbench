@@ -240,6 +240,26 @@ public interface IWorkflowStateStore
 
     Task MarkCancelledAsync(Guid executionId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Marks a run paused, if it is in a state that can be.
+    ///
+    /// Returns false rather than throwing for a run that has already finished - pausing something
+    /// that is over is a no-op a caller can be told about, not an error.
+    /// </summary>
+    Task<bool> TryPauseAsync(Guid executionId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Returns a paused run to the queue.
+    ///
+    /// Clears the claim and the lease as well as the status. A resumed row still carrying a dead
+    /// worker's claim would wait out a whole lease before anybody picked it up, which looks
+    /// exactly like resume not working.
+    /// </summary>
+    Task<bool> TryResumeAsync(Guid executionId, CancellationToken cancellationToken);
+
+    /// <summary>The run's current status, or null when there is no such run for this tenant.</summary>
+    Task<WorkflowStatus?> StatusAsync(Guid executionId, CancellationToken cancellationToken);
+
     Task MarkWaitingForApprovalAsync(Guid executionId, CancellationToken cancellationToken);
 
     Task<Guid> BeginStepAsync(

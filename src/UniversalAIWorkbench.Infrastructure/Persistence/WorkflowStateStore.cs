@@ -169,10 +169,83 @@ public sealed class WorkflowStateStore : IWorkflowStateStore
     public Task MarkCancelledAsync(Guid executionId, CancellationToken cancellationToken) =>
         UpdateAsync(executionId, execution =>
         {
+            // A paused run is stopped on purpose and keeps its place. Overwriting that with
+            // Cancelled would turn "pause this for an hour" into "lose this", because pausing a
+            // running worker cancels its token and arrives here looking like a cancellation.
+            if (execution.Status == WorkflowStatus.Paused)
+            {
+                return;
+            }
+
             execution.Status = WorkflowStatus.Cancelled;
             execution.StopReason = WorkflowStopReason.Requester;
             execution.CompletedAt = DateTimeOffset.UtcNow;
         }, cancellationToken);
+
+    public async Task<bool> TryPauseAsync(Guid executionId, CancellationToken cancellationToken)
+    {
+        await using var db = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var execution = await db.WorkflowExecutions
+            .FirstOrDefaultAsync(record => record.Id == executionId, cancellationToken)
+            .ConfigureAwait(false);
+
+        // Only a run that has somewhere to carry on to. Pausing something finished is a no-op the
+        // caller is told about rather than an error, and pausing a run awaiting approval would be
+        // two different kinds of waiting on one row.
+        if (execution is null
+            || execution.Status is not (WorkflowStatus.Pending or WorkflowStatus.Running))
+        {
+            return false;
+        }
+
+        execution.Status = WorkflowStatus.Paused;
+
+        // The claim is released with the status. A paused row still holding a lease would be
+        // unclaimable by anyone until the lease expired, even after being resumed.
+        execution.ClaimedBy = null;
+        execution.LeaseExpiresAt = null;
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    public async Task<bool> TryResumeAsync(Guid executionId, CancellationToken cancellationToken)
+    {
+        await using var db = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var execution = await db.WorkflowExecutions
+            .FirstOrDefaultAsync(record => record.Id == executionId, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (execution is null || execution.Status != WorkflowStatus.Paused)
+        {
+            return false;
+        }
+
+        execution.Status = WorkflowStatus.Pending;
+        execution.ClaimedBy = null;
+        execution.LeaseExpiresAt = null;
+
+        // Attempts is deliberately left alone. A resume is not a retry: the run stopped because
+        // somebody asked, not because it failed, and spending one of its bounded attempts on that
+        // would let repeated pausing exhaust a run that never went wrong.
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    public async Task<WorkflowStatus?> StatusAsync(Guid executionId, CancellationToken cancellationToken)
+    {
+        await using var db = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        // Tenant filter left on: a run id from another tenant is simply not found.
+        return await db.WorkflowExecutions
+            .Where(record => record.Id == executionId)
+            .Select(record => (WorkflowStatus?)record.Status)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+    }
 
     public Task MarkWaitingForApprovalAsync(Guid executionId, CancellationToken cancellationToken) =>
         UpdateAsync(executionId, execution => execution.Status = WorkflowStatus.WaitingForApproval,

@@ -274,6 +274,16 @@ public class PlanExecutorReplanTests
         public Task MarkCancelledAsync(Guid executionId, CancellationToken cancellationToken) =>
             Task.CompletedTask;
 
+        public Task<bool> TryPauseAsync(Guid executionId, CancellationToken cancellationToken) =>
+            Task.FromResult(false);
+
+        public Task<bool> TryResumeAsync(Guid executionId, CancellationToken cancellationToken) =>
+            Task.FromResult(false);
+
+        public Task<Domain.Entities.WorkflowStatus?> StatusAsync(
+            Guid executionId, CancellationToken cancellationToken) =>
+            Task.FromResult<Domain.Entities.WorkflowStatus?>(null);
+
         public Task MarkWaitingForApprovalAsync(Guid executionId, CancellationToken cancellationToken) =>
             Task.CompletedTask;
 

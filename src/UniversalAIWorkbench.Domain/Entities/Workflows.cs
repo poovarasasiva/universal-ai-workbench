@@ -168,7 +168,20 @@ public enum WorkflowStatus
     WaitingForApproval = 2,
     Completed = 3,
     Failed = 4,
-    Cancelled = 5
+    Cancelled = 5,
+
+    /// <summary>
+    /// Stopped on purpose, and expected to continue.
+    ///
+    /// Distinct from Cancelled, which is terminal: a paused run still has a checkpoint and a place
+    /// to carry on from. Collapsing the two would mean the only way to stop a long run for an hour
+    /// was to lose it.
+    ///
+    /// A new value rather than a reworking of the enum, so every row written before this keeps its
+    /// meaning. The claim query matches Pending and lapsed-lease Running only, so a paused row is
+    /// invisible to workers without the query knowing this value exists.
+    /// </summary>
+    Paused = 6
 }
 
 /// <summary>

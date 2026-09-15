@@ -16,6 +16,10 @@ COPY src/UniversalAIWorkbench.Application/*.csproj src/UniversalAIWorkbench.Appl
 COPY src/UniversalAIWorkbench.AI/*.csproj src/UniversalAIWorkbench.AI/
 COPY src/UniversalAIWorkbench.Infrastructure/*.csproj src/UniversalAIWorkbench.Infrastructure/
 COPY src/UniversalAIWorkbench.Api/*.csproj src/UniversalAIWorkbench.Api/
+# Every module the API references. Missed when the first module was added, and the local
+# verify script could not catch it because it never builds the image - CI did, with
+# NETSDK1004 for a project restore had never heard of.
+COPY src/UniversalAIWorkbench.Modules.HrPolicy/*.csproj src/UniversalAIWorkbench.Modules.HrPolicy/
 
 RUN dotnet restore src/UniversalAIWorkbench.Api/UniversalAIWorkbench.Api.csproj
 

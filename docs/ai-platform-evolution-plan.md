@@ -7,6 +7,31 @@ already the latest and already declares the 2026-07-28 revision, and MCP Tasks, 
 exists in the published packages. A2A is built but its interoperability is unverified - there is no
 .NET SDK and no reference peer was available.
 
+## What shipped, and what did not
+
+| Stage | Shipped | Not shipped, and why |
+|---|---|---|
+| 1 · Quick wins, provenance, MCP through the gate | Run provenance on every external call; MCP servers invoked through the same capability gate | Two items were already true in the code and needed no work |
+| 2 · Core vs modules | Module boundary, enforced by `LayeringTests`, demonstrated by a real HR-policy module | Extracting the order/customer domain into a module - the boundary is proven by a smaller one |
+| 3 · Run journal, checkpoint/resume | Durable queue (`FOR UPDATE SKIP LOCKED`), step journal, resume rather than re-run, run stream | — |
+| 4 · Generic agent runtime | Agents as data: identity, instructions, model role, tool allow-list, budget, version | `KnowledgeScopes`, `Memory`, `OutputSchema`, `SubAgents` deferred to the stages that consume them, rather than shipped as dead flags |
+| 5 · Memory and retrieval v2 | Server-side conversation memory, async ingestion, context builder, token counter, hybrid retrieval with RRF | Summarisation of history - the brief forbids it; recent turns are kept whole |
+| 6 · Evaluation platform | Dataset-driven evals, deterministic scoring, `EvalRunner`, CI regression gate | LLM-as-judge as a gate. Judge output is advisory and never fails CI |
+| 7 · Policy depth, human interaction | Conditional policy rules with monotonic strictness, approval revision, escalation, delegation, separation of duty, `ask_user`, deadlines on both kinds of waiting | — |
+| 8 · Models | Model capability registry, opt-in reasoning effort, embedding cache, pricing, cost budgets, usage screen | A local cross-encoder re-ranker: it needs a model the laptop budget cannot hold |
+| 9 · Scheduling, delegation, interop | Cron schedules running as a named service identity, sub-agent delegation with its own allow-list and depth limit, A2A endpoints | MCP SDK upgrade (2.2.0 is current and already declares the 2026-07-28 revision) and MCP Tasks (no such API exists in the published packages) |
+
+**Unverified rather than deferred:** A2A is built and tested locally - anonymous send refused, token
+accepted, non-exposed agents hidden - but the wire format has never met a real peer. There is no
+.NET A2A SDK and no reference implementation was available to test against.
+
+**Measured limitation of the free model.** `qwen2.5:1.5b` is a capable tool caller and an unreliable
+judge of when to stop. It invented an order code rather than calling `ask_user`, reported an
+unrelated order's history with confidence, and called `delegate_to_agent` with both required fields
+empty. None of these produced an error; all produced fluent, wrong answers. The mechanisms are
+tested; whether a small model reaches for them is a property of the model, and it is why the
+deterministic gates exist.
+
 > **Bottom line.** Earlier phases built a governance kernel that is better than most platforms have:
 > capability invoker, argument-bound approvals, tenant isolation, append-only audit, write
 > idempotency, SSRF boundary, quotas, traces. The next step is not more hardening of that kernel.

@@ -54,7 +54,7 @@ evidence in [PROGRESS.md](PROGRESS.md):
 | 8 | Model selection, per-tenant models, reasoning controls, embedding cache, cost budgets | Done |
 | 9 | Scheduler, sub-agent delegation, A2A, MCP credentials | Done, with A2A interop unverified |
 
-**596 unit tests, 23 integration tests against a real PostgreSQL, 193 frontend tests and 30 evals
+**596 unit tests, 23 integration tests against a real PostgreSQL, 193 frontend tests and 47 evals
 pass**, and a mutation check confirms the frontend suite would catch five specific regressions.
 
 CI is green on GitHub Actions - all eight jobs, including both CodeQL analyses, which had previously
@@ -395,19 +395,21 @@ Follows OWASP Top 10 and the OWASP GenAI/LLM risks (prompt injection, sensitive 
 dotnet test tests/UniversalAIWorkbench.UnitTests
 ```
 
-Two test projects, deliberately. The split is by what each tier needs to run, so the fast one can gate every commit:
+Three test projects, deliberately. The split is by what each tier needs to run, so the fast one can gate every commit:
 
 | Suite | Needs | Covers |
 |---|---|---|
-| `UnitTests` (252) | Nothing | Authorization decisions, argument hashing, output guardrails, parsers, SSRF policy, blob naming, quota arithmetic, provider selection |
-| `AIEvaluationTests` – dataset hygiene (7) | Nothing | That the eval datasets are well-formed and every case asserts something |
-| `AIEvaluationTests` – capability contracts (7) | A running API + PostgreSQL | That a tool returns the right thing for the arguments a model would plausibly choose. **No model involved** |
-| `AIEvaluationTests` – schema compilation (6) | Ollama | That every structured-output contract compiles into a constrained decoder, since failure there is silent |
-| `AIEvaluationTests` – pipeline evals | API + model | Groundedness, citation correctness, refusal behaviour. Slow, opt-in |
+| `UnitTests` (596) | Nothing | Authorization decisions, policy monotonicity, argument hashing, output guardrails, parsers, SSRF policy, blob naming, quota and cost arithmetic, model and provider selection |
+| `IntegrationTests` (23) | Docker, for a real PostgreSQL | The things whose correctness belongs to the database: approval storage under a unique constraint, clarification resume, trace redaction |
+| `AIEvaluationTests` – capability contracts and sandbox | A running API + PostgreSQL | That a tool returns the right thing for the arguments a model would plausibly choose, and that the sandbox refuses what it should. **No model involved** |
+| `AIEvaluationTests` – schema compilation | Ollama | That every structured-output contract compiles into a constrained decoder, since failure there is silent |
+| `AIEvaluationTests` – pipeline evals (3) | API + model, and `RUN_PIPELINE_EVALS=1` | Groundedness, citation correctness, refusal behaviour. Slow, opt-in, and never a gate |
 
 Tiers that need infrastructure skip themselves when it is absent rather than failing, so `dotnet test` is always meaningful.
 
-There is **no** integration suite using Testcontainers and no separate security suite; security properties are asserted inside the unit tests and the contract evals. An earlier version of this file claimed both existed.
+The integration suite runs against a real PostgreSQL started by Testcontainers, for the three things whose correctness is a property of the database rather than of the C#: approval storage under a unique constraint, resuming a run that was suspended for a clarification, and trace redaction. An in-memory provider would pass those while proving nothing. There is no separate security suite: security properties are asserted inside the unit tests and the contract evals, next to the code they constrain.
+
+Three pipeline evals are opt-in behind `RUN_PIPELINE_EVALS=1`. They call a real model over a dataset, take minutes rather than seconds, and score a small local model - so they report a trend, and no CI job is gated on them.
 
 ---
 

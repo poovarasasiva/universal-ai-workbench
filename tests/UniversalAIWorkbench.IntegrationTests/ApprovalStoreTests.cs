@@ -463,6 +463,10 @@ public class ApprovalStoreTests
             factory,
             new NoAudit(),
             new StaticOptions<ApprovalOptions>(new ApprovalOptions()),
+            // The real detector, not a stub: what it finds decides what an approver is warned
+            // about, and a stub that found nothing would make these tests agree with a broken one.
+            new UniversalAIWorkbench.Application.Security.PiiDetector(),
+            new RecordingNotifications(),
             NullLogger<ApprovalStore>.Instance);
 
         return (store, run.Id);
@@ -501,4 +505,12 @@ file sealed class StaticOptions<T> : IOptionsMonitor<T>
     public T Get(string? name) => CurrentValue;
 
     public IDisposable? OnChange(Action<T, string?> listener) => null;
+}
+
+/// <summary>Records what would have been sent, without sending anything.</summary>
+file sealed class RecordingNotifications : UniversalAIWorkbench.Application.Notifications.INotificationSender
+{
+    public Task SendAsync(
+        UniversalAIWorkbench.Application.Notifications.Notification notification,
+        CancellationToken cancellationToken) => Task.CompletedTask;
 }

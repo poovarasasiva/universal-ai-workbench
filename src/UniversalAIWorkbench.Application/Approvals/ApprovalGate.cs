@@ -184,7 +184,17 @@ public sealed record PendingApproval(
     int ApprovalsRecorded = 0,
     string? ApproverRole = null,
     /// <summary>Who changed the arguments, when somebody did. Arguments above are then theirs.</summary>
-    string? EditedBy = null);
+    string? EditedBy = null,
+
+    /// <summary>
+    /// What sorts of personal data the arguments contain, if any.
+    ///
+    /// Named rather than redacted. An approver has to see the exact arguments - that is the whole
+    /// purpose of the screen, and hiding them would make the approval meaningless - but they
+    /// should know when the thing they are about to read on a shared screen contains somebody's
+    /// card number.
+    /// </summary>
+    IReadOnlyList<string>? PersonalData = null);
 
 public interface IApprovalService
 {

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using UniversalAIWorkbench.Application.Configuration;
+using UniversalAIWorkbench.Application.Security;
 using UniversalAIWorkbench.Application.Tracing;
 using UniversalAIWorkbench.Domain.Entities;
 
@@ -22,19 +23,47 @@ public sealed class ExecutionTraceSink : IExecutionTraceSink
 {
     private readonly IDbContextFactory<WorkbenchDbContext> _factory;
     private readonly IOptionsMonitor<TraceOptions> _options;
+    private readonly IPiiDetector _pii;
     private readonly ILogger<ExecutionTraceSink> _logger;
 
     public ExecutionTraceSink(
         IDbContextFactory<WorkbenchDbContext> factory,
         IOptionsMonitor<TraceOptions> options,
+        IPiiDetector pii,
         ILogger<ExecutionTraceSink> logger)
     {
         _factory = factory;
         _options = options;
+        _pii = pii;
         _logger = logger;
     }
 
     public bool Enabled => _options.CurrentValue.Enabled;
+
+    /// <summary>
+    /// Masks the things that must not be stored, never failing the trace if it cannot.
+    ///
+    /// A detector that threw would take down the write it was protecting, and the fallback on
+    /// failure has to be "store nothing" rather than "store it unredacted" - the whole point is
+    /// that this text has not been examined.
+    /// </summary>
+    private string? Redact(string? payload)
+    {
+        if (string.IsNullOrEmpty(payload))
+        {
+            return payload;
+        }
+
+        try
+        {
+            return _pii.Redact(payload);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Redaction failed; the payload was dropped rather than stored.");
+            return "[redaction failed - payload not stored]";
+        }
+    }
 
     public async Task WriteAsync(TraceStep step, CancellationToken cancellationToken)
     {
@@ -67,8 +96,17 @@ public sealed class ExecutionTraceSink : IExecutionTraceSink
                 Sequence = lastSequence + 1,
                 Kind = step.Kind,
                 Name = step.Name,
-                Input = Truncate(step.Input, options.MaxPayloadCharacters),
-                Output = Truncate(step.Output, options.MaxPayloadCharacters),
+                // Redacted before truncation, so a card number split across the cutoff cannot
+                // leave half its digits behind.
+                //
+                // This is the one store in the platform that holds payloads at all - the audit
+                // trail deliberately holds none - so it is the one place where "we kept the
+                // arguments for debugging" could quietly become "we kept a customer's card
+                // number for thirty days". Cards and secrets go; emails and order codes stay,
+                // because a trace that hides what was looked up explains nothing and the next
+                // person simply turns tracing off.
+                Input = Truncate(Redact(step.Input), options.MaxPayloadCharacters),
+                Output = Truncate(Redact(step.Output), options.MaxPayloadCharacters),
                 Status = step.Status,
                 ReasonCode = step.ReasonCode,
                 DurationMs = step.DurationMs,

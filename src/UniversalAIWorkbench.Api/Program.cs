@@ -76,6 +76,9 @@ builder.Services.AddOptions<TraceOptions>()
 builder.Services.AddOptions<ApprovalOptions>()
     .Bind(builder.Configuration.GetSection(ApprovalOptions.SectionName))
     .ValidateDataAnnotations().ValidateOnStart();
+builder.Services.AddOptions<NotificationOptions>()
+    .Bind(builder.Configuration.GetSection(NotificationOptions.SectionName))
+    .ValidateDataAnnotations().ValidateOnStart();
 builder.Services.AddOptions<ModelCapabilityOptions>()
     .Bind(builder.Configuration.GetSection(ModelCapabilityOptions.SectionName));
 builder.Services.AddOptions<UniversalAIWorkbench.AI.Evaluation.EvaluationOptions>()

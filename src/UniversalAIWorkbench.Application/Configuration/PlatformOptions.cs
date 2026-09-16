@@ -178,6 +178,27 @@ public sealed class PlanningOptions
 /// <summary>
 /// Human-in-the-loop policy.
 /// </summary>
+/// <summary>
+/// Where to tell people the platform is waiting on them.
+/// </summary>
+public sealed class NotificationOptions
+{
+    public const string SectionName = "Notifications";
+
+    /// <summary>
+    /// An incoming webhook URL, or empty to log only.
+    ///
+    /// Administrator configuration, never a runtime value. A destination that a request or a model
+    /// could influence would turn this into a way to aim the platform's outbound calls, and the
+    /// care taken to keep payloads out of the message would stop mattering the moment the
+    /// destination belonged to somebody else.
+    ///
+    /// Empty by default, because the platform has to work with no hosted services at all - and in
+    /// that deployment the log is the channel.
+    /// </summary>
+    public string WebhookUrl { get; set; } = string.Empty;
+}
+
 public sealed class ApprovalOptions
 {
     public const string SectionName = "Approvals";

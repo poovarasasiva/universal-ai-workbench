@@ -172,6 +172,22 @@ public static class InfrastructureServiceCollectionExtensions
         // The real sink is registered either way and decides per call, rather than the container
         // choosing once at startup: tracing is an IOptionsMonitor setting, and a registration
         // fixed at boot would ignore a change to it.
+        // Stateless and thread-safe: the compiled patterns are static. A singleton avoids
+        // rebuilding them per request on a path that runs for every traced step.
+        services.AddSingleton<Application.Security.IPiiDetector, Application.Security.PiiDetector>();
+
+        // Always registered, because the webhook sender falls back to it and because a
+        // deployment with no webhook still needs the notification to land somewhere.
+        services.AddSingleton<Notifications.LoggingNotificationSender>();
+
+        services.AddHttpClient<Application.Notifications.INotificationSender,
+            Notifications.WebhookNotificationSender>(client =>
+        {
+            // Short, because nothing waits on this: the notification has already been logged by
+            // the time the request goes out, and a slow webhook must not hold a scope open.
+            client.Timeout = TimeSpan.FromSeconds(5);
+        });
+
         services.AddScoped<IExecutionTraceSink, ExecutionTraceSink>();
         services.AddScoped<IWorkflowQueue, WorkflowQueue>();
         services.AddScoped<IMemoryStore, MemoryStore>();

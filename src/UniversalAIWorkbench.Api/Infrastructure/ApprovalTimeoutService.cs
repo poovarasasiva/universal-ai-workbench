@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using UniversalAIWorkbench.Application.Configuration;
 using UniversalAIWorkbench.Application.Approvals;
 using UniversalAIWorkbench.Application.Audit;
+using UniversalAIWorkbench.Application.Notifications;
 using UniversalAIWorkbench.Domain.Entities;
 using UniversalAIWorkbench.Domain.Security;
 using UniversalAIWorkbench.Infrastructure.Persistence;
@@ -106,6 +107,7 @@ public sealed class ApprovalTimeoutService : BackgroundService
             .GetRequiredService<IDbContextFactory<WorkbenchDbContext>>();
 
         var audit = scope.ServiceProvider.GetRequiredService<IAuditSink>();
+        var notifications = scope.ServiceProvider.GetRequiredService<INotificationSender>();
 
         await using var db = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
@@ -124,13 +126,15 @@ public sealed class ApprovalTimeoutService : BackgroundService
 
         foreach (var approval in expired)
         {
-            await ActOnAsync(db, audit, approval, now, cancellationToken).ConfigureAwait(false);
+            await ActOnAsync(db, audit, notifications, approval, now, cancellationToken)
+                .ConfigureAwait(false);
         }
     }
 
     private async Task ActOnAsync(
         WorkbenchDbContext db,
         IAuditSink audit,
+        INotificationSender notifications,
         Approval approval,
         DateTimeOffset now,
         CancellationToken cancellationToken)
@@ -157,6 +161,16 @@ public sealed class ApprovalTimeoutService : BackgroundService
             _logger.LogWarning(
                 "Approval {ApprovalId} for {Capability} was escalated after nobody decided.",
                 approval.Id, approval.CapabilityName);
+
+            await notifications.SendAsync(
+                new Notification(
+                    approval.TenantId,
+                    Roles.Admin,
+                    NotificationKind.ApprovalEscalated,
+                    $"Escalated: {approval.CapabilityName} was not decided in time",
+                    "It now needs an administrator, and has one more window before it is refused.",
+                    "/approvals"),
+                cancellationToken).ConfigureAwait(false);
 
             return;
         }
@@ -198,6 +212,19 @@ public sealed class ApprovalTimeoutService : BackgroundService
         _logger.LogWarning(
             "Approval {ApprovalId} for {Capability} expired with no decision; the run was closed ({Action}).",
             approval.Id, approval.CapabilityName, approval.TimeoutAction);
+
+        // To the person who asked for it, not to the approvers. They are the one whose work
+        // stopped, and telling the approvers that something they did not decide has now been
+        // refused is a notification about their own inaction that they can do nothing with.
+        await notifications.SendAsync(
+            new Notification(
+                approval.TenantId,
+                approval.RequestedBy,
+                NotificationKind.ApprovalExpired,
+                $"Not approved in time: {approval.CapabilityName}",
+                "Nobody decided before the deadline, so the run was closed. Nothing was changed.",
+                $"/workflows/{approval.WorkflowExecutionId}"),
+            cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task SaveAndAuditAsync(

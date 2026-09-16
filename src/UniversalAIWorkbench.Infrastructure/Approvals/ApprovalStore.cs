@@ -2,8 +2,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using UniversalAIWorkbench.Application.Configuration;
+using UniversalAIWorkbench.Application.Security;
 using UniversalAIWorkbench.Application.Approvals;
 using UniversalAIWorkbench.Application.Audit;
+using UniversalAIWorkbench.Application.Notifications;
 using UniversalAIWorkbench.Domain.Common;
 using UniversalAIWorkbench.Domain.Entities;
 using UniversalAIWorkbench.Domain.Security;
@@ -23,17 +25,23 @@ public sealed class ApprovalStore : IApprovalGate, IApprovalService
     private readonly IDbContextFactory<WorkbenchDbContext> _factory;
     private readonly IAuditSink _audit;
     private readonly IOptionsMonitor<ApprovalOptions> _options;
+    private readonly IPiiDetector _pii;
+    private readonly INotificationSender _notifications;
     private readonly ILogger<ApprovalStore> _logger;
 
     public ApprovalStore(
         IDbContextFactory<WorkbenchDbContext> factory,
         IAuditSink audit,
         IOptionsMonitor<ApprovalOptions> options,
+        IPiiDetector pii,
+        INotificationSender notifications,
         ILogger<ApprovalStore> logger)
     {
         _factory = factory;
         _audit = audit;
         _options = options;
+        _pii = pii;
+        _notifications = notifications;
         _logger = logger;
     }
 
@@ -129,6 +137,24 @@ public sealed class ApprovalStore : IApprovalGate, IApprovalService
         _logger.LogInformation(
             "Approval {ApprovalId} requested for {Capability} ({Risk}) on run {ExecutionId}.",
             approval.Id, capabilityName, risk, workflowExecutionId);
+
+        // A queue nobody is told about is not a control. Addressed to the role that can decide
+        // rather than to a person, because the platform keeps no address book and the point is
+        // that whoever is on duty sees it.
+        //
+        // No arguments in the message. The recipient follows the link and sees them behind the
+        // platform's own authorization - see INotificationSender.
+        await _notifications.SendAsync(
+            new Notification(
+                caller.TenantId,
+                approverRole ?? Roles.Admin,
+                NotificationKind.ApprovalRequested,
+                $"Approval needed: {capabilityName}",
+                approvalsRequired > 1
+                    ? $"{approvalsRequired} separate approvals are needed before this runs. Nothing has happened yet."
+                    : "Nothing has happened yet. It runs only once somebody approves it.",
+                $"/approvals"),
+            cancellationToken).ConfigureAwait(false);
 
         return approval.Id;
     }
@@ -440,5 +466,22 @@ public sealed class ApprovalStore : IApprovalGate, IApprovalService
 
         return Result<ApprovalDecision>.Success(
             new ApprovalDecision(approval.Id, approval.WorkflowExecutionId, granted, outstanding));
+    }
+
+    /// <summary>
+    /// Names the kinds of personal data in the arguments, without repeating any of it.
+    ///
+    /// The approver needs the arguments themselves - an approval that hid them would be consent to
+    /// something unseen - so this warns rather than redacts. Returning the kinds and not the values
+    /// keeps the list safe to log, to cache and to put in an API response.
+    /// </summary>
+    private IReadOnlyList<string>? Describe(string arguments)
+    {
+        var found = _pii.Find(arguments)
+            .Select(match => match.Kind.ToString())
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        return found.Count == 0 ? null : found;
     }
 }

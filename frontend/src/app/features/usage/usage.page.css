@@ -1,0 +1,74 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--s4);
+}
+
+.meter {
+  padding: var(--s4);
+}
+
+.meter-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+
+.label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* Said in words rather than shown as an empty bar: an unlimited budget drawn as 0% reads as
+   "nothing left". */
+.unlimited {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.value {
+  margin-top: var(--s2);
+  font-size: 22px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.bar {
+  height: 6px;
+  margin-top: var(--s3);
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 120ms ease-out;
+}
+
+/* Colour is a hint, never the only signal - the numbers underneath say the same thing. */
+.fill.warn {
+  background: var(--warning-text);
+}
+
+.foot {
+  margin-top: var(--s2);
+  font-size: 11.5px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.note {
+  margin-top: var(--s4);
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+button.retry {
+  margin-top: var(--s2);
+}

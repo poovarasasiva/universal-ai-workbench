@@ -48,6 +48,12 @@ export const routes: Routes = [
     loadComponent: () => import('./features/approvals/approvals.page').then((m) => m.ApprovalsPage),
   },
   {
+    path: 'usage',
+    title: 'Usage - AI Workbench',
+    canActivate: [signedIn],
+    loadComponent: () => import('./features/usage/usage.page').then((m) => m.UsagePage),
+  },
+  {
     path: 'capabilities',
     title: 'Capabilities - AI Workbench',
     canActivate: [signedIn],

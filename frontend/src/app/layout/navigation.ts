@@ -33,6 +33,7 @@ export const NAVIGATION: readonly NavSection[] = [
     items: [
       { path: '/approvals', label: 'Approvals', icon: 'approvals' },
       { path: '/capabilities', label: 'Capabilities', icon: 'capabilities' },
+      { path: '/usage', label: 'Usage', icon: 'chart' },
     ],
   },
 ];

@@ -54,7 +54,7 @@ evidence in [PROGRESS.md](PROGRESS.md):
 | 8 | Model selection, per-tenant models, reasoning controls, embedding cache, cost budgets | Done |
 | 9 | Scheduler, sub-agent delegation, A2A, MCP credentials | Done, with A2A interop unverified |
 
-**596 unit tests, 23 integration tests against a real PostgreSQL, 188 frontend tests and 30 evals
+**596 unit tests, 23 integration tests against a real PostgreSQL, 193 frontend tests and 30 evals
 pass**, and a mutation check confirms the frontend suite would catch five specific regressions.
 
 CI is green on GitHub Actions - all eight jobs, including both CodeQL analyses, which had previously

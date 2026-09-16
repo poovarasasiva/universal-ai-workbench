@@ -183,3 +183,22 @@ of the parent's, so a run's history reads as a tree:
 A sub-agent's answer re-enters the parent's context as tool output. It is model-generated text from
 a run the parent did not supervise, and the untrusted-content rule applies to it as it does to a
 retrieved document.
+
+## Seeing what a day has cost
+
+`/usage` shows today's tokens and spend against whatever limits apply, for the tenant and for the
+person looking. The figures come from the same store the quota guard decides on — a screen
+computing its own version would eventually disagree with the thing actually stopping the work, and
+the disagreement would surface during an incident.
+
+Two distinctions the screen keeps, because collapsing either turns it into a liar:
+
+- **No limit is not a limit of zero.** An unconfigured budget says "no limit set" rather than
+  drawing an empty bar, which would read as "you have nothing left".
+- **Nothing spent is not nothing priced.** A deployment running on local models spends zero because
+  no model has a price, not because nothing ran. The screen says so rather than showing a bare
+  `0.00` that looks like a broken meter.
+
+A bar for an allowance already spent is clamped rather than overflowing its container: being over is
+reported by the number, and a broken layout on the screen somebody opens when they are already in
+trouble helps nobody.

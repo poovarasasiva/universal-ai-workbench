@@ -15,6 +15,7 @@ import {
   PendingApproval,
   PolicyRule,
   StartedWorkflow,
+  UsageToday,
   WorkflowDefinition,
   WorkflowRun,
   WorkflowRunSummary,
@@ -197,6 +198,11 @@ export class WorkbenchApi {
       allowedRoles,
       rules,
     });
+  }
+
+  /** Today's tokens and spend, from the same store the quota guard decides on. */
+  usageToday(): Observable<UsageToday> {
+    return this.http.get<UsageToday>(`${API_BASE}/api/usage/today`);
   }
 
   audit(correlationId?: string): Observable<{ entries: AuditEntry[] }> {

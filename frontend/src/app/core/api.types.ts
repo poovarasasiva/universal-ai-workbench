@@ -155,6 +155,25 @@ export interface PendingApproval {
   editedBy: string | null;
 }
 
+/**
+ * Today's usage and spend.
+ *
+ * Limits are null when none is configured, never zero - "no limit" and "a limit of nothing" are
+ * different facts and a screen that conflates them tells people they have nothing left.
+ */
+export interface UsageToday {
+  currency: string;
+  tokens: { used: number; limit: number | null; remaining: number | null };
+  spend: {
+    tenant: number;
+    user: number;
+    tenantLimit: number | null;
+    userLimit: number | null;
+  };
+  /** False when no model has a price, so zero spend means "nothing is priced", not "nothing ran". */
+  priced: boolean;
+}
+
 export interface AuditEntry {
   correlationId: string;
   userId: string;

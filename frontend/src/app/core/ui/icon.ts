@@ -10,6 +10,7 @@ import {
 import {
   Activity,
   ArrowLeft,
+  ChartColumn,
   Ban,
   BookOpen,
   Bot,
@@ -117,6 +118,7 @@ const ICONS = {
   risk: ShieldAlert,
   agent: Bot,
   activity: Activity,
+  chart: ChartColumn,
   chevronRight: ChevronRight,
   chevronDown: ChevronDown,
 } satisfies Record<string, IconNode>;

@@ -2140,3 +2140,33 @@ confidence. It called `delegate_to_agent` with both required fields empty.
 None of that produced an error. Every one produced a confident, fluent, wrong answer - which is the
 argument for the evaluation harness, and the reason the platform's half of each feature is tested
 deterministically rather than through the model.
+
+## Two things found by being asked "what else?"
+
+Both were already in the repository when I reported the stages complete.
+
+**A delegating agent's own step never completed.** The delegation acceptance evidence I recorded as
+passing contained it in plain sight:
+
+```
+1 | manager | Work on the goal | running     <- never completes
+2 | manager | Delegate to data | completed
+3 | data    | Work on the goal | completed
+```
+
+`WorkflowContext` keeps a single current step, so a sub-agent's `BeginStepAsync` claimed the
+parent's slot and the parent's later `CompleteStepAsync` finished the wrong row. The run reported
+Completed with a step still Running. `BeginConcurrentStepAsync`'s own comment warns about exactly
+this hazard - I quoted it while writing the delegation step and then reintroduced it one layer up.
+Fixed with `IsolateCurrentStep`, and verified on the same delegation: all three steps now complete,
+the manager's carrying its own summary.
+
+**Stage 8 was not finished.** The brief says cost budgets "surfaced in the UI (existing pricing
+options)". I built `/api/usage/today` and no screen, then called the stage done. There is now a
+`/usage` page, and it keeps the two distinctions that would otherwise make it dishonest: no limit is
+not a limit of zero, and nothing spent is not nothing priced. Verified against real data showing a
+genuinely over-budget tenant - 5.574 of 5.00 - with the bar clamped rather than overflowing.
+
+The lesson is about self-assessment rather than about either bug. Both were visible in evidence I
+had already produced and presented as passing; what was missing was reading my own output as
+carefully as I read the code.

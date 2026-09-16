@@ -55,6 +55,18 @@ public static class WorkbenchTelemetry
     /// Worth its own metric because it is the one kind of "stuck" that is working as designed, and
     /// a queue of them growing is an operational fact - nobody is approving - rather than a fault.
     /// </summary>
+    /// <summary>
+    /// Embeddings served from the cache rather than generated.
+    ///
+    /// Worth a metric rather than a log line because the question it answers is "is ingestion slow
+    /// because the cache is not working?" - and that is a ratio over time, which a log cannot show.
+    /// </summary>
+    public static readonly Counter<long> EmbeddingCacheHits = Meter.CreateCounter<long>(
+        "workbench.embedding.cache.hits", "embeddings", "Embeddings served from cache.");
+
+    public static readonly Counter<long> EmbeddingCacheMisses = Meter.CreateCounter<long>(
+        "workbench.embedding.cache.misses", "embeddings", "Embeddings that had to be generated.");
+
     public static readonly Counter<long> ApprovalsRequested = Meter.CreateCounter<long>(
         "workbench.approval.requested", "approval", "High-risk actions that paused for a human decision.");
 

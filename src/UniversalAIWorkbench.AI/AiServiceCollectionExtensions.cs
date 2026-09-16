@@ -2,6 +2,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http.Resilience;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using UniversalAIWorkbench.AI.Middleware;
 using UniversalAIWorkbench.AI.Providers;
@@ -60,7 +61,16 @@ public static class AiServiceCollectionExtensions
         services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(sp =>
         {
             var options = sp.GetRequiredService<IOptions<AiOptions>>().Value;
-            return ChatClientFactory.CreateEmbeddingGenerator(options, sp);
+            var generator = ChatClientFactory.CreateEmbeddingGenerator(options, sp);
+
+            // Wrapped rather than called explicitly, so every caller benefits without knowing -
+            // ingestion, retrieval and anything added later. The cache is a property of embedding,
+            // not a thing each call site has to remember.
+            return new CachingEmbeddingGenerator(
+                generator,
+                sp.GetRequiredService<Microsoft.Extensions.Caching.Distributed.IDistributedCache>(),
+                sp.GetRequiredService<IOptionsMonitor<AiOptions>>(),
+                sp.GetRequiredService<ILogger<CachingEmbeddingGenerator>>());
         });
 
         return services;

@@ -359,8 +359,52 @@ public sealed class McpServerOptions
     /// </summary>
     public IList<McpToolOptions> Tools { get; set; } = [];
 
+    /// <summary>
+    /// A bearer token or API key sent on every request to this server.
+    ///
+    /// Empty means the server is called anonymously, which is right for a local one and wrong for
+    /// anything else. Never committed: this comes from an environment variable or a secret store,
+    /// like every other credential here.
+    /// </summary>
+    public string? ApiKey { get; set; }
+
+    /// <summary>
+    /// The header the key goes in. Authorization by default, as a bearer token.
+    ///
+    /// Configurable because a good many servers use X-API-Key instead, and the alternative is a
+    /// deployment that cannot talk to them at all.
+    /// </summary>
+    public string ApiKeyHeader { get; set; } = "Authorization";
+
+    /// <summary>
+    /// OAuth client credentials, for a server that requires them.
+    ///
+    /// Client credentials only - no authorization-code flow, no browser redirect. This platform
+    /// connects to MCP servers from a background process with no person present, and a flow that
+    /// needs someone to click "allow" cannot complete there. A deployment needing a user-delegated
+    /// token should mint it elsewhere and supply it as an ApiKey.
+    /// </summary>
+    public McpOAuthOptions? OAuth { get; set; }
+
     [Range(1, 300)]
     public int TimeoutSeconds { get; set; } = 30;
+}
+
+/// <summary>
+/// OAuth client credentials for one external MCP server.
+/// </summary>
+public sealed class McpOAuthOptions
+{
+    public string? ClientId { get; set; }
+
+    /// <summary>Never committed. Supplied by environment variable or secret store.</summary>
+    public string? ClientSecret { get; set; }
+
+    /// <summary>Scopes to request. Empty asks for whatever the server grants by default.</summary>
+    public IList<string> Scopes { get; set; } = [];
+
+    public bool IsConfigured =>
+        !string.IsNullOrWhiteSpace(ClientId) && !string.IsNullOrWhiteSpace(ClientSecret);
 }
 
 /// <summary>

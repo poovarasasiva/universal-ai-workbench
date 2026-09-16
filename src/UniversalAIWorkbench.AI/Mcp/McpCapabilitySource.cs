@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using ModelContextProtocol.Authentication;
 using ModelContextProtocol.Client;
 using UniversalAIWorkbench.Application.Capabilities;
 using UniversalAIWorkbench.Application.Configuration;
@@ -94,9 +95,21 @@ public sealed class McpCapabilitySource : ICapabilitySource, IAsyncDisposable
                 {
                     await ConnectAsync(server, built, cancellationToken).ConfigureAwait(false);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    // The application is shutting down. Stop, rather than logging one failure per
+                    // remaining server on the way out.
+                    throw;
+                }
+                catch (Exception ex)
                 {
                     // One unreachable server must not take down the others or the application.
+                    //
+                    // The earlier version excluded OperationCanceledException from this catch,
+                    // which is precisely the exception a per-server timeout throws - so an
+                    // unreachable server escaped the handler and stopped the API from starting at
+                    // all, while the comment here said it could not. Found by pointing a configured
+                    // server at a port nothing was listening on.
                     _logger.LogError(
                         ex, "Could not connect to MCP server {Server}; continuing without it.", server.Name);
                 }
@@ -129,11 +142,56 @@ public sealed class McpCapabilitySource : ICapabilitySource, IAsyncDisposable
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(server.TimeoutSeconds));
 
-        var transport = new HttpClientTransport(new HttpClientTransportOptions
+        var transportOptions = new HttpClientTransportOptions
         {
             Endpoint = server.Endpoint,
             Name = server.Name
-        });
+        };
+
+        // Credentials, when the deployment has configured any. A server reached anonymously is
+        // right for a local one and wrong for anything else, and until now there was no way to
+        // supply them at all - an external server requiring auth simply could not be used.
+        if (!string.IsNullOrWhiteSpace(server.ApiKey))
+        {
+            transportOptions.AdditionalHeaders = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [server.ApiKeyHeader] = string.Equals(
+                    server.ApiKeyHeader, "Authorization", StringComparison.OrdinalIgnoreCase)
+                    ? $"Bearer {server.ApiKey}"
+                    : server.ApiKey
+            };
+        }
+
+        if (server.OAuth is { IsConfigured: true } oauth)
+        {
+            // Client credentials only. There is nobody present to complete an authorization-code
+            // flow: this runs at startup in a background process, and a redirect would hang for
+            // ever waiting for a browser that is not there.
+            transportOptions.OAuth = new ClientOAuthOptions
+            {
+                ClientId = oauth.ClientId,
+                ClientSecret = oauth.ClientSecret,
+                Scopes = oauth.Scopes.Count > 0 ? oauth.Scopes.ToList() : null,
+
+                // Required by the SDK, unused by a client-credentials grant, and deliberately a
+                // loopback address nothing serves: if a redirect is ever attempted it fails at
+                // once rather than hanging a startup task waiting for a browser that will never
+                // arrive.
+                RedirectUri = new Uri("http://127.0.0.1:0/mcp-oauth-unused")
+            };
+        }
+
+        // Logged so an operator can see which servers are authenticated, without the credential
+        // itself ever appearing - the presence of auth is operational information, its value is not.
+        _logger.LogInformation(
+            "Connecting to MCP server {Server} at {Endpoint} ({Auth}).",
+            server.Name,
+            server.Endpoint,
+            server.OAuth is { IsConfigured: true } ? "OAuth client credentials"
+                : !string.IsNullOrWhiteSpace(server.ApiKey) ? $"key in {server.ApiKeyHeader}"
+                : "no credentials");
+
+        var transport = new HttpClientTransport(transportOptions);
 
         var client = await McpClient
             .CreateAsync(transport, loggerFactory: _loggerFactory, cancellationToken: timeout.Token)

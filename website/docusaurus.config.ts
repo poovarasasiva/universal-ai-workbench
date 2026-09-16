@@ -14,7 +14,12 @@ const config: Config = {
   favicon: 'img/favicon.svg',
 
   /*
-   * Deployed to Netlify, which serves the site at the root of its own domain - hence baseUrl '/'
+   * Served from two places, which is why the url and baseUrl are read from the environment rather
+   * than written here: Netlify at the root of its own domain, and GitHub Pages at
+   * /ai-workbench-docs/ (a second public repository, because Pages does not build from a private
+   * one on the free plan). A hard-coded '/' breaks the Pages copy as a page with no CSS.
+   *
+   * Netlify serves the site at the root of its own domain - hence the default baseUrl '/'
    * rather than the '/repository-name/' a GitHub Pages project site needs.
    *
    * Netlify sets URL to the site's primary address during a build, so nothing has to be hardcoded

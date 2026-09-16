@@ -113,6 +113,42 @@ internal sealed class WorkflowContext : IWorkflowContext
         return true;
     }
 
+    /// <summary>
+    /// Saves the current step and restores it when disposed, so nested work cannot claim it.
+    /// </summary>
+    public IDisposable IsolateCurrentStep() => new StepIsolation(this);
+
+    private sealed class StepIsolation : IDisposable
+    {
+        private readonly WorkflowContext _context;
+        private readonly Guid? _step;
+        private readonly RunTokenReading _start;
+        private bool _disposed;
+
+        public StepIsolation(WorkflowContext context)
+        {
+            _context = context;
+            _step = context._currentStepId;
+            _start = context._currentStepStart;
+
+            // Cleared, not just remembered. Nested work that finishes a step it never began would
+            // otherwise complete the caller's row on its way past.
+            context._currentStepId = null;
+        }
+
+        public void Dispose()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _context._currentStepId = _step;
+            _context._currentStepStart = _start;
+            _disposed = true;
+        }
+    }
+
     public Task CompleteStepAsync(string summary, CancellationToken cancellationToken) =>
         FinishStepAsync("completed", summary, cancellationToken);
 

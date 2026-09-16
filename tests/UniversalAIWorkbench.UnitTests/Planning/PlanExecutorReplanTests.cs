@@ -216,6 +216,14 @@ public class PlanExecutorReplanTests
     {
         public Guid ExecutionId { get; } = Guid.CreateVersion7();
 
+        /// <summary>Nothing to isolate: this fake keeps no current step.</summary>
+        public IDisposable IsolateCurrentStep() => new NoScope();
+
+        private sealed class NoScope : IDisposable
+        {
+            public void Dispose() { }
+        }
+
         public IList<Microsoft.Extensions.AI.AITool> Tools => [];
 
         public int RemainingToolCalls => 100;

@@ -160,6 +160,19 @@ public interface IWorkflowContext
         string actor, string name, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Runs nested work without letting it disturb the caller's current step.
+    ///
+    /// The context tracks one "current step", which is right for a hand-written sequence and wrong
+    /// the moment a step contains work that takes steps of its own. A delegated sub-agent calls
+    /// BeginStepAsync for its own work, overwriting the parent's - so the parent's later
+    /// CompleteStepAsync finishes the sub-agent's row and the parent's stays Running for ever.
+    ///
+    /// That is not hypothetical: it is what the first delegation did, leaving
+    /// "manager | Work on the goal | running" in a run that had completed.
+    /// </summary>
+    IDisposable IsolateCurrentStep();
+
+    /// <summary>
     /// The run this context belongs to.
     ///
     /// Exposed because checkpointing needs it: a plan is saved against its run, and the executor

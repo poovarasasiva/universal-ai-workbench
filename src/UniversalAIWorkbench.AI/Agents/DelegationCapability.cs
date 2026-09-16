@@ -171,9 +171,18 @@ public sealed class DelegationCapability : Capability<DelegateArguments>
         // The sub-agent gets the task and nothing else. An isolated context is the point: it has
         // not seen the parent's conversation, so anything it acts on was stated deliberately rather
         // than inherited by accident.
-        var run = await _runtime
-            .RunAsync(arguments.Agent, arguments.Task, scope.Context, cancellationToken)
-            .ConfigureAwait(false);
+        //
+        // Its steps are isolated too. The sub-agent begins steps of its own, and the context tracks
+        // a single current step - so without this the parent's step is overwritten and never
+        // completes, which is exactly what the first working delegation left behind.
+        Result<AgentRunResult> run;
+
+        using (scope.Context.IsolateCurrentStep())
+        {
+            run = await _runtime
+                .RunAsync(arguments.Agent, arguments.Task, scope.Context, cancellationToken)
+                .ConfigureAwait(false);
+        }
 
         if (!run.IsSuccess)
         {

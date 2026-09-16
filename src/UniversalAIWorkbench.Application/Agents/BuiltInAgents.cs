@@ -54,6 +54,12 @@ public static class BuiltInAgents
                     "search_incidents"
                 ],
 
+                // The one agent offered externally, and a deliberate choice rather than a default:
+                // it reads business data through a reviewed allow-list and writes nothing, so the
+                // worst an external caller can do with it is ask a question they are already
+                // entitled to ask.
+                ExposeViaA2A = true,
+
                 Instructions =
                     """
                     You retrieve business data using the tools provided.

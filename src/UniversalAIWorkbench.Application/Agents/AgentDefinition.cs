@@ -109,6 +109,20 @@ public sealed class AgentDefinition
     /// Bounded further by depth, so a cycle cannot run away. See DelegationScope.MaxDepth.
     /// </summary>
     public IList<string> SubAgents { get; set; } = [];
+
+    /// <summary>
+    /// Whether this agent is offered to external A2A clients.
+    ///
+    /// Off by default, and an opt-in rather than an opt-out for the same reason capabilities are:
+    /// the default must be that a new agent is internal. An agent exposed by accident is one whose
+    /// instructions, tools and budget were written for colleagues and are now reachable by whoever
+    /// holds a token.
+    ///
+    /// Exposure changes who may ask, never what the agent may do. An external caller is
+    /// authenticated and authorized exactly like an internal one, and the agent's capability
+    /// allow-list, budget and approval gates apply unchanged.
+    /// </summary>
+    public bool ExposeViaA2A { get; set; }
 }
 
 /// <summary>

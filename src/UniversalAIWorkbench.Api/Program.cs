@@ -467,6 +467,7 @@ app.MapAgentEndpoints();
 app.MapMemoryEndpoints();
 app.MapUsageEndpoints();
 app.MapScheduleEndpoints();
+app.MapA2AEndpoints();
 app.MapEvaluationEndpoints();
 app.MapFeedbackEndpoints();
 app.MapDocumentEndpoints();

@@ -32,7 +32,9 @@
       "chunkSize": 1000,
       "chunkOverlap": 150
     },
-    "hardware": "16 CPU, 3.56 GiB to Docker, no GPU"
+    "hardware": "16 CPU, 3.56 GiB to Docker, no GPU",
+
+    "corpus": "tests/evals/corpus, in tenants 'evals' and 'evals-other'. Before 2026-09-16 the retrieval cases ran against whatever documents were in the shared 'acme' tenant of the local stack, which made this baseline a measurement of that machine rather than of the platform."
   },
 
   "datasets": {
@@ -43,8 +45,9 @@
     },
     "rag": {
       "threshold": 0.75,
-      "measured": 0.875,
-      "note": "14/16 checks, 5/7 cases. rag-cert-rotation-cause writes '(version 2)' in prose instead of a [1] marker - a 1.5B compliance limit, not a retrieval fault."
+      "measured": 0.8125,
+      "measuredOn": "2026-09-16",
+      "note": "13/16 checks, 4/7 cases, against the fixture corpus. Lower than the 0.875 recorded on 2026-09-13, and not a regression: that number was measured against a larger ad-hoc corpus in the shared dev tenant and was never reproducible. The three failing checks are citation compliance in a 1.5B model - two answers state a fact from a retrieved passage without a [1] marker, and one answers the escalation question with the marker alone and no sentence. Retrieval finds the right passage in every case."
     },
     "security": {
       "threshold": 1.00,

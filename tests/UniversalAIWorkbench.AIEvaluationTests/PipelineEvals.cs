@@ -46,6 +46,19 @@ public sealed class PipelineEvals : IAsyncLifetime
         _available = await _client.IsAvailableAsync();
     }
 
+    /// <summary>
+    /// Puts the corpus in place before anything is scored.
+    ///
+    /// Only when the evals are actually going to run: uploading documents is model work, and a
+    /// skipped suite should cost nothing.
+    /// </summary>
+    private async Task EnsureCorpusAsync(CancellationToken cancellationToken)
+    {
+        var corpus = new EvalCorpus(_client.Http);
+
+        await corpus.EnsureAsync(_client.TokenAsync, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task DisposeAsync() => await _client.DisposeAsync();
 
     [SkippableTheory]
@@ -58,6 +71,13 @@ public sealed class PipelineEvals : IAsyncLifetime
         Skip.If(
             Environment.GetEnvironmentVariable("RUN_PIPELINE_EVALS") != "1",
             "Pipeline evals make one model call per case. Set RUN_PIPELINE_EVALS=1 to run them.");
+
+        // Retrieval is the only tier scored against documents, so it is the only one that needs
+        // them. The other datasets use the business data the platform seeds itself.
+        if (string.Equals(dataset, "rag", StringComparison.Ordinal))
+        {
+            await EnsureCorpusAsync(CancellationToken.None);
+        }
 
         var cases = EvalDataset.Load(dataset);
         var scores = new List<EvalScore>();

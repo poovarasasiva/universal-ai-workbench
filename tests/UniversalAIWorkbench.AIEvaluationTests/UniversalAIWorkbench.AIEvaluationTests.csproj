@@ -20,5 +20,10 @@
          someone who is not a C# developer. -->
     <None Include="..\evals\*.jsonl" CopyToOutputDirectory="PreserveNewest" LinkBase="evals" />
     <None Include="..\evals\baseline.json" CopyToOutputDirectory="PreserveNewest" LinkBase="evals" />
+
+    <!-- The documents the retrieval evals are scored against. They travel with the datasets for
+         the same reason: a score measured against whatever happened to be in the tenant is not a
+         measurement. -->
+    <None Include="..\evals\corpus\*" CopyToOutputDirectory="PreserveNewest" LinkBase="evals\corpus" />
   </ItemGroup>
 </Project>

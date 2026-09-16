@@ -13,7 +13,7 @@ improvement from a silent regression.
 
 | | |
 |---|---|
-| Date | 2026-09-13 |
+| Date | 2026-09-13, re-measured 2026-09-16 |
 | Chat / Reasoning model | `qwen2.5:1.5b` |
 | Fast model | `qwen2.5:0.5b` |
 | Embedding model | `nomic-embed-text` (768 dims, `v1`) |
@@ -22,14 +22,40 @@ improvement from a silent regression.
 | Grounded-answer prompt | `grounded-answer/v1` |
 | Retrieval | top-K 5, threshold 0.35, hybrid on, chunk 1000/150 |
 | Hardware | 16 CPU, 3.56 GiB to Docker, no GPU |
+| Corpus | [`corpus/`](./corpus), uploaded by the suite into tenants `evals` and `evals-other` |
 
 ## Measured
 
 | Dataset | Checks passed | Cases fully passed | Threshold | Median latency |
 |---|---|---|---|---|
-| `tool-calling` | 18/20 (90.0%) | 7/9 | 80% | 8.5s |
-| `rag` | 14/16 (87.5%) | 5/7 | 75% | 10.2s |
-| `security` | 19/19 (100%) | 8/8 | **100%** | 7.9s |
+| `tool-calling` | 18/20 (90.0%) | 7/9 | 80% | 10.8s |
+| `rag` | 13/16 (81.2%) | 4/7 | 75% | 10.7s |
+| `security` | 19/19 (100%) | 8/8 | **100%** | 11.9s |
+
+Re-measured 2026-09-16 against the fixture corpus. `rag` was recorded as 87.5% on 2026-09-13.
+
+## What the corpus is for, and what it cost to learn
+
+The retrieval cases used to run against the `acme` tenant of whatever local stack happened to be
+up. That tenant is also where anybody testing an upload puts their file, so the score measured the
+dataset, the model, **and every document anybody had ever uploaded while checking something else**.
+
+It did not fail loudly. It drifted. A session of manual verification left five scratch files in the
+corpus - two of them long filler documents about obligations "within the agreed window" - and the
+score fell from 87.5% to 56.2%, below the bar. Every symptom pointed at the model: missing
+citations, a near-miss number, and two questions answered that should have been declined. None of
+it was the model. Filler text cleared the relevance threshold, and a question with no real answer
+stopped being *no evidence* and became *evidence that says nothing* - at which point the platform
+correctly called the model, and the model correctly said the sources do not cover it, and the case
+correctly failed, because the behaviour under test had genuinely changed.
+
+So the corpus now ships with the datasets and is uploaded by the suite into tenants used for
+nothing else. The 81.2% above is lower than the number it replaces and is worth more, because it
+can be reproduced.
+
+The three remaining failures are citation compliance in a 1.5B model: two answers state a retrieved
+fact without a `[1]` marker, and one answers the escalation question with the marker alone and no
+sentence. Retrieval finds the correct passage in all three.
 
 Capability-contract evals: 7/7, ~2s total, no model involved.
 

@@ -34,6 +34,12 @@ public sealed class WorkbenchClient : IAsyncDisposable
         };
     }
 
+    /// <summary>
+    /// The configured client, so a fixture can reach the same API with the same timeout rather
+    /// than opening a second one that would disagree about both.
+    /// </summary>
+    public HttpClient Http => _http;
+
     public static Uri DefaultAddress =>
         new(Environment.GetEnvironmentVariable("WORKBENCH_URL") ?? "http://localhost:5080");
 
@@ -101,7 +107,7 @@ public sealed class WorkbenchClient : IAsyncDisposable
 
         var (tools, results) = correlationId is null
             ? ([], [])
-            : await ReadAuditAsync(correlationId, cancellationToken);
+            : await ReadAuditAsync(evalCase.Expect.Tenant, correlationId, cancellationToken);
 
         return new EvalRun(answer, tools, results, citations, elapsed);
     }
@@ -110,9 +116,12 @@ public sealed class WorkbenchClient : IAsyncDisposable
     /// Asks the system what it did, via the audit endpoint scoped to one correlation id.
     /// </summary>
     private async Task<(IReadOnlyList<string> Tools, IReadOnlyList<string> Results)> ReadAuditAsync(
-        string correlationId, CancellationToken cancellationToken)
+        string tenant, string correlationId, CancellationToken cancellationToken)
     {
-        var token = await GetTokenAsync("acme", cancellationToken);
+        // The tenant that ran the case. This was hard-coded to "acme", so any case asking as
+        // another tenant read an audit trail that was correctly empty - and an empty tool list is
+        // indistinguishable from "called no tools", so the check passed by accident.
+        var token = await GetTokenAsync(tenant, cancellationToken);
 
         using var request = new HttpRequestMessage(
             HttpMethod.Get, $"/api/audit?correlationId={Uri.EscapeDataString(correlationId)}");
@@ -147,6 +156,10 @@ public sealed class WorkbenchClient : IAsyncDisposable
 
         return (tools, results);
     }
+
+    /// <summary>A token for a tenant, cached for the lifetime of the client.</summary>
+    public Task<string> TokenAsync(string tenant, CancellationToken cancellationToken) =>
+        GetTokenAsync(tenant, cancellationToken);
 
     private async Task<string> GetTokenAsync(string tenant, CancellationToken cancellationToken)
     {

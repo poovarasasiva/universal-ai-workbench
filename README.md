@@ -427,6 +427,10 @@ Three pipeline evals are opt-in behind `RUN_PIPELINE_EVALS=1`. They call a real 
 | [011](docs/architecture-decisions/ADR-011-model-routing-and-structured-output.md) | Routing by role; validate every structured output |
 | [012](docs/architecture-decisions/ADR-012-workflow-engine.md) | Workflows as plug-ins; the engine owns the limits |
 | [013](docs/architecture-decisions/ADR-013-resilience-and-limits.md) | Limits tiered by what an operation costs |
+| [014](docs/architecture-decisions/ADR-014-run-provenance-and-external-capabilities.md) | Provenance by instruction hash; external tools inside the capability gate |
+| [015](docs/architecture-decisions/ADR-015-policy-rules-delegation-and-interop.md) | Conditional policy rules, sub-agent delegation, and offering agents to other systems |
+| [016](docs/architecture-decisions/ADR-016-modules.md) | Capabilities arrive as modules, and declaring a permission is not granting it |
+| [017](docs/architecture-decisions/ADR-017-run-journal.md) | A run is a journal in the database, not a task in memory |
 
 ## Documentation
 

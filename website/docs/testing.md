@@ -7,14 +7,14 @@ sidebar_position: 16
 # 🧪 Test strategy
 
 <div class="in-one-line">
-<strong>512 automated tests</strong> across logic, interface and the model itself — weighted
-towards bugs this project actually had, not towards a coverage number.
+<strong>859 automated tests</strong> across logic, the database, the interface and the model
+itself — weighted towards bugs this project actually had, not towards a coverage number.
 </div>
 
 <div class="takeaways">
 <div class="takeaways-title">Key takeaways</div>
 <ol>
-<li><b>512 automated tests</b> across logic, interface and the model itself.</li>
+<li><b>859 automated tests</b> across logic, the database, the interface and the model itself.</li>
 <li><b>Tests are written for bugs that actually happened</b>, not for a coverage number.</li>
 <li><b>Evaluations call a real model</b>, answering questions a unit test cannot.</li>
 <li><b>The suite is proven able to fail</b> by reintroducing five real bugs and requiring a failure.</li>
@@ -22,24 +22,30 @@ towards bugs this project actually had, not towards a coverage number.
 </ol>
 </div>
 
-## The three suites
+## The four suites
 
 ```mermaid
 flowchart LR
-    A["🔧 Backend unit<br/><b>316</b>"] --> Q1["Does the logic<br/>do what it claims?"]
-    B["🖥️ Frontend unit<br/><b>172</b>"] --> Q2["Does the interface<br/>do what it claims?"]
-    C["🤖 AI evaluation<br/><b>24</b>"] --> Q3["Does the model behave,<br/>against a real provider?"]
+    A["🔧 Backend unit<br/><b>596</b>"] --> Q1["Does the logic<br/>do what it claims?"]
+    D["🗄️ Integration<br/><b>23</b>"] --> Q4["Does the database<br/>enforce what we claim?"]
+    B["🖥️ Frontend unit<br/><b>193</b>"] --> Q2["Does the interface<br/>do what it claims?"]
+    C["🤖 AI evaluation<br/><b>47</b>"] --> Q3["Does the model behave,<br/>against a real provider?"]
 ```
 
 | Suite | Count | Answers | Needs a model? |
 |---|---|---|---|
-| 🔧 **Backend unit** | **316** | Does the logic do what it claims? | No |
-| 🖥️ **Frontend unit** | **172** | Does the interface do what it claims? | No |
-| 🤖 **AI evaluation** | **24** (3 skipped) | Does the *model* behave? | **Yes** — a running stack |
+| 🔧 **Backend unit** | **596** | Does the logic do what it claims? | No |
+| 🗄️ **Integration** | **23** | Does the database enforce what we claim? | No — Docker, for a real PostgreSQL |
+| 🖥️ **Frontend unit** | **193** | Does the interface do what it claims? | No |
+| 🤖 **AI evaluation** | **47** (3 opt-in) | Does the *model* behave? | **Yes** — a running stack |
 
 :::note These numbers are real
-Counted from the last full run, not estimated. 3 evaluations are skipped by design when the
-workbench is not running, so they never fail a build for the wrong reason.
+Counted from the last full run, not estimated. Suites that need infrastructure skip themselves when
+it is absent, so they never fail a build for the wrong reason.
+
+The 3 opt-in evaluations call a real model once per case and take minutes. They sit behind
+`RUN_PIPELINE_EVALS=1` and **no build is gated on them** — a small local model varies enough that
+a bar tight enough to be useful would also be tight enough to cry wolf.
 :::
 
 ## Run them

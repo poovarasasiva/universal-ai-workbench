@@ -17,7 +17,7 @@ different kind of wrong.
 flowchart TD
     D["👩‍💻 Developer"] --> P["git push"]
     P --> B["🔨 Build<br/><small>warnings as errors</small>"]
-    B --> UT["🧪 Unit tests<br/><small>316 backend · 172 frontend</small>"]
+    B --> UT["🧪 Unit tests<br/><small>596 backend · 193 frontend</small>"]
     UT --> EV["🤖 Capability evals<br/><small>full stack, real model</small>"]
     EV --> SEC["🔐 Dependency audit<br/>+ CodeQL"]
     SEC --> IMG["🐳 Container build<br/><small>posture asserted</small>"]
@@ -27,9 +27,9 @@ flowchart TD
 
 | Job | What it does |
 |---|---|
-| 🔨 **Build and unit tests** | `dotnet build` with warnings as errors, then 316 tests |
+| 🔨 **Build and unit tests** | `dotnet build` with warnings as errors, then 596 tests |
 | 🤖 **Capability contract evals** | Starts the full stack in containers, runs evals against a real model |
-| 🖥️ **Frontend build and tests** | Production build, then 172 tests |
+| 🖥️ **Frontend build and tests** | Production build, then 193 tests |
 | 🔐 **Dependency audit** | NuGet and npm, transitive included, fails on high or critical |
 | 🐳 **Container** | Builds the production image and asserts its **posture**, not merely that it starts |
 | 📋 **SBOM** | CycloneDX over both stacks, fails if a generator returns nothing |

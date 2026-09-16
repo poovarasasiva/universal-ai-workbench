@@ -57,7 +57,7 @@ flowchart TD
 | 👤 **Human-in-the-loop** | ✅ | High-risk actions pause and wait |
 | 🛡️ **Prompt-injection defence** | ✅ | Permission and risk gates sit *outside* the model |
 | 🚧 **Input guardrails** | ✅ | Length and content checks before any model call |
-| 📊 **AI evaluation** | ✅ | 24 automated evals over real model calls |
+| 📊 **AI evaluation** | ✅ | 47 automated evals over real model calls, plus 3 opt-in ones scored against a fixed corpus |
 | 🔀 **Model routing** | ✅ | Small model for extraction, larger for answers |
 | 🧩 **Context budgeting** | ✅ | Retrieved context packed to a character budget, truncated at a boundary |
 | 🔁 **Model fallback** | ✅ | Opt-in; a streamed answer falls back only before its first token |

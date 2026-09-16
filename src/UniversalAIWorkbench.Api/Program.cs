@@ -79,6 +79,14 @@ builder.Services.AddOptions<ApprovalOptions>()
 builder.Services.AddOptions<NotificationOptions>()
     .Bind(builder.Configuration.GetSection(NotificationOptions.SectionName))
     .ValidateDataAnnotations().ValidateOnStart();
+builder.Services.AddOptions<ModelSelectionOptions>()
+    .Bind(builder.Configuration.GetSection(ModelSelectionOptions.SectionName));
+
+// Bound from the root rather than from a "Tenants" section, because the shape is
+// Tenants:{id}:AI:Chat and the dictionary key is the tenant id itself.
+builder.Services.AddOptions<TenantAiOptions>()
+    .Bind(builder.Configuration);
+
 builder.Services.AddOptions<ModelCapabilityOptions>()
     .Bind(builder.Configuration.GetSection(ModelCapabilityOptions.SectionName));
 builder.Services.AddOptions<UniversalAIWorkbench.AI.Evaluation.EvaluationOptions>()

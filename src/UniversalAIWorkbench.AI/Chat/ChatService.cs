@@ -22,6 +22,7 @@ namespace UniversalAIWorkbench.AI.Chat;
 public sealed class ChatService
 {
     private readonly IModelRouter _router;
+    private readonly IModelSelectionPolicy _selection;
     private readonly InputGuardrail _guardrail;
     private readonly AttachmentGuardrail _attachments;
     private readonly IOptionsMonitor<AiOptions> _aiOptions;
@@ -29,12 +30,14 @@ public sealed class ChatService
 
     public ChatService(
         IModelRouter router,
+        IModelSelectionPolicy selection,
         InputGuardrail guardrail,
         AttachmentGuardrail attachments,
         IOptionsMonitor<AiOptions> aiOptions,
         ILogger<ChatService> logger)
     {
         _router = router;
+        _selection = selection;
         _guardrail = guardrail;
         _attachments = attachments;
         _aiOptions = aiOptions;
@@ -67,20 +70,38 @@ public sealed class ChatService
         }
 
         var (messages, role) = prepared.Value;
-        var client = _router.GetClient(role);
+
+        // Which model, decided from what this call actually needs rather than from the role alone.
+        //
+        // The requirement that matters is tool calling. A model without it does not fail when
+        // handed tools - it answers from its own head while the tools sit unused, and the answer
+        // is indistinguishable from a real one. Refusing here is the only point at which that is
+        // still catchable.
+        var selected = _selection.Select(
+            role,
+            new ModelRequirements(ToolCalling: tools is { Count: > 0 }),
+            caller.TenantId);
+
+        if (!selected.IsSuccess)
+        {
+            return Result<ChatResult>.Failure(selected.Error!);
+        }
+
+        var modelId = selected.Value;
+        var client = _router.GetClientForModel(modelId);
 
         // The model call is the longest thing in the request by a wide margin, so it is worth
         // seeing as it happens. The label names the model rather than the role: "qwen2.5:1.5b" is
         // what someone needs when an answer is slow or odd, and "Chat" is not.
         var activityId = activity?.Start(
             Application.Activity.ActivityKind.Model,
-            _router.ResolveModelId(role),
+            modelId,
             tools is { Count: > 0 } ? $"{tools.Count} tools available" : "no tools");
 
         var stopwatch = Stopwatch.StartNew();
 
         var response = await client
-            .GetResponseAsync(messages, BuildOptions(role, tools), cancellationToken)
+            .GetResponseAsync(messages, BuildOptions(role, modelId, tools), cancellationToken)
             .ConfigureAwait(false);
 
         stopwatch.Stop();
@@ -91,7 +112,7 @@ public sealed class ChatService
                 activityId,
                 Application.Activity.ActivityKind.Model,
                 Application.Activity.ActivityStatus.Succeeded,
-                _router.ResolveModelId(role),
+                modelId,
                 response.Usage is { } usage
                     ? $"{usage.InputTokenCount} in / {usage.OutputTokenCount} out"
                     : null,
@@ -106,7 +127,7 @@ public sealed class ChatService
         {
             _logger.LogWarning(
                 "Model {ModelId} produced unusable output: {Code}.",
-                _router.ResolveModelId(role), validated.Error!.Code);
+                modelId, validated.Error!.Code);
 
             return Result<ChatResult>.Failure(validated.Error!);
         }
@@ -117,7 +138,7 @@ public sealed class ChatService
         {
             Answer = answer,
             CorrelationId = caller.CorrelationId,
-            ModelId = response.ModelId ?? _router.ResolveModelId(role),
+            ModelId = response.ModelId ?? modelId,
             InputTokens = response.Usage?.InputTokenCount,
             OutputTokens = response.Usage?.OutputTokenCount,
             DurationMs = stopwatch.ElapsedMilliseconds
@@ -151,9 +172,24 @@ public sealed class ChatService
         }
 
         var (messages, role) = prepared.Value;
-        var client = _router.GetClient(role);
 
-        var modelId = _router.ResolveModelId(role);
+        // The same selection as the non-streaming path. A streamed answer produced by a model
+        // that cannot call the tools it was given is wrong in exactly the same way, and arrives
+        // token by token looking even more convincing.
+        var selected = _selection.Select(
+            role,
+            new ModelRequirements(ToolCalling: tools is { Count: > 0 }),
+            caller.TenantId);
+
+        if (!selected.IsSuccess)
+        {
+            yield return Result<string>.Failure(selected.Error!);
+            yield break;
+        }
+
+        var modelId = selected.Value;
+        var client = _router.GetClientForModel(modelId);
+
         var activityId = activity?.Start(
             Application.Activity.ActivityKind.Model,
             modelId,
@@ -163,7 +199,7 @@ public sealed class ChatService
         var produced = 0;
 
         await foreach (var update in client
-                           .GetStreamingResponseAsync(messages, BuildOptions(role, tools), cancellationToken)
+                           .GetStreamingResponseAsync(messages, BuildOptions(role, modelId, tools), cancellationToken)
                            .ConfigureAwait(false))
         {
             foreach (var content in update.Contents)
@@ -331,12 +367,12 @@ public sealed class ChatService
         return Enum.TryParse(value, ignoreCase: true, out role);
     }
 
-    private ChatOptions BuildOptions(ModelRole role, IList<AITool>? tools = null)
+    private ChatOptions BuildOptions(ModelRole role, string modelId, IList<AITool>? tools = null)
     {
         var options = _aiOptions.CurrentValue;
         return new ChatOptions
         {
-            ModelId = _router.ResolveModelId(role),
+            ModelId = modelId,
             Temperature = (float)options.Temperature,
             MaxOutputTokens = options.MaxOutputTokens,
             Tools = tools

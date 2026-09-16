@@ -176,6 +176,13 @@ public static class InfrastructureServiceCollectionExtensions
         // rebuilding them per request on a path that runs for every traced step.
         services.AddSingleton<Application.Security.IPiiDetector, Application.Security.PiiDetector>();
 
+        // Both singletons: what a tenant is allowed to use and what a model can do are properties
+        // of the deployment's configuration, not of a request.
+        services.AddSingleton<Application.Configuration.ITenantAiOverrides,
+            Application.Configuration.TenantAiOverrides>();
+        services.AddSingleton<Application.Configuration.IModelSelectionPolicy,
+            Application.Configuration.ModelSelectionPolicy>();
+
         // Always registered, because the webhook sender falls back to it and because a
         // deployment with no webhook still needs the notification to land somewhere.
         services.AddSingleton<Notifications.LoggingNotificationSender>();

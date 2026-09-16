@@ -3,6 +3,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using UniversalAIWorkbench.Application.Configuration;
+using UniversalAIWorkbench.Application.Quotas;
 
 namespace UniversalAIWorkbench.AI.Providers;
 
@@ -22,6 +23,15 @@ public interface IModelRouter
 
     /// <summary>Whether the active profile can serve this role at all (capability detection).</summary>
     bool Supports(ModelRole role);
+
+    /// <summary>
+    /// The client for a specific model, for callers that have already chosen one.
+    ///
+    /// Exists for <see cref="IModelSelectionPolicy"/>: the policy decides which model a call needs
+    /// and the caller then has to be able to ask for it. Same cache, same pipeline, same fallback
+    /// composition as asking by role - the only difference is who picked the model.
+    /// </summary>
+    IChatClient GetClientForModel(string modelId);
 }
 
 internal sealed class ModelRouter : IModelRouter, IAsyncDisposable
@@ -35,17 +45,20 @@ internal sealed class ModelRouter : IModelRouter, IAsyncDisposable
 
     private readonly AiOptions _options;
     private readonly IOptionsMonitor<FallbackOptions> _fallback;
+    private readonly ITenantAiOverrides _tenants;
     private readonly IServiceProvider _services;
     private readonly ILogger<ModelRouter> _logger;
 
     public ModelRouter(
         IOptions<AiOptions> options,
         IOptionsMonitor<FallbackOptions> fallback,
+        ITenantAiOverrides tenants,
         IServiceProvider services,
         ILogger<ModelRouter> logger)
     {
         _options = options.Value;
         _fallback = fallback;
+        _tenants = tenants;
         _services = services;
         _logger = logger;
     }
@@ -56,12 +69,26 @@ internal sealed class ModelRouter : IModelRouter, IAsyncDisposable
         _ => true
     };
 
-    public string ResolveModelId(ModelRole role) => _options.Models.Resolve(role);
+    /// <summary>
+    /// The model backing a role for the tenant this call belongs to.
+    ///
+    /// Read from the ambient tenant rather than passed in, for the same reason the token ledger
+    /// and the run provenance are: this router is a singleton reached from a cached pipeline, and
+    /// threading a tenant through every call site that resolves a model would put a tenant
+    /// parameter on code that has no other reason to know about tenancy.
+    ///
+    /// The client cache is keyed by model id, so a second tenant on a second model simply gets a
+    /// second entry. Nothing about one tenant's client is shared with another's beyond the
+    /// provider connection, which is the deployment's own.
+    /// </summary>
+    public string ResolveModelId(ModelRole role) =>
+        _tenants.Resolve(AmbientTenant.Current, role) ?? _options.Models.Resolve(role);
 
-    public IChatClient GetClient(ModelRole role = ModelRole.Chat)
+    public IChatClient GetClient(ModelRole role = ModelRole.Chat) =>
+        GetClientForModel(ResolveModelId(role));
+
+    public IChatClient GetClientForModel(string modelId)
     {
-        var modelId = ResolveModelId(role);
-
         return ResolveFallbackModelId(modelId) is { } fallbackModelId
             ? _composed.GetOrAdd(
                 $"{modelId}|{fallbackModelId}",

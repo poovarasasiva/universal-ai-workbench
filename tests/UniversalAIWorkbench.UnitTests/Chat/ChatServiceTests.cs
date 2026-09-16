@@ -214,6 +214,7 @@ public class ChatServiceTests
 
         return new ChatService(
             new FakeModelRouter(client),
+            TestModelSelection.Default(ai),
             guardrail,
             // Images off unless a test asks for them, which is the production default too.
             new AttachmentGuardrail(

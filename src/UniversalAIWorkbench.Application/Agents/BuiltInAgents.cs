@@ -104,6 +104,40 @@ public static class BuiltInAgents
                     """
             },
 
+            ["manager"] = new()
+            {
+                Name = "manager",
+                Description = "Breaks a request into pieces and hands each to the agent that can do it.",
+                ModelRole = "Reasoning",
+                Version = "v1",
+
+                // Nothing of its own except the ability to ask and to delegate. That is the point
+                // of a manager: it holds no data tools, so anything it reports came from an agent
+                // that was authorised to fetch it, under the same caller.
+                Capabilities = ["delegate_to_agent", "ask_user"],
+
+                // The allow-list, and the only thing standing between "a manager" and "an agent
+                // with every tool in the platform". Naming one agent here is a decision about what
+                // this manager can reach; leaving it empty would make the manager inert.
+                SubAgents = ["data"],
+
+                Instructions =
+                    """
+                    You answer a request by delegating the work, not by doing it yourself.
+
+                    Rules:
+                    - You have no data tools. Anything factual must come from a sub-agent.
+                    - Give a sub-agent a complete instruction. It cannot see this conversation, so
+                      restating what it needs is not redundancy - it is the whole message.
+                    - Delegate once per distinct question. Asking the same agent twice for the same
+                      thing spends the run's budget to get the same answer.
+                    - Report what came back, attributed to the agent that produced it, and say
+                      plainly when a sub-agent could not answer.
+                    - If the request is ambiguous, use ask_user rather than guessing which of
+                      several readings to delegate.
+                    """
+            },
+
             ["validation"] = new()
             {
                 Name = "validation",

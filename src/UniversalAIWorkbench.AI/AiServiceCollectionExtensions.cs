@@ -62,6 +62,11 @@ public static class AiServiceCollectionExtensions
         // unsupported effort is reported once rather than on every call.
         services.AddSingleton<ModelReasoningPolicy>();
 
+        // Registered here rather than with the other capabilities: it needs AgentRuntime, which
+        // lives in this project, and Infrastructure does not reference it. Bounded per agent by
+        // that agent's own SubAgents allow-list - one that lists none is told so by name.
+        services.AddScoped<Application.Capabilities.ICapability, Agents.DelegationCapability>();
+
         services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(sp =>
         {
             var options = sp.GetRequiredService<IOptions<AiOptions>>().Value;

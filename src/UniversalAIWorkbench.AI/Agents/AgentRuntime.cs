@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using UniversalAIWorkbench.AI.Planning;
 using UniversalAIWorkbench.Application.Agents;
+using UniversalAIWorkbench.Application.Quotas;
 using UniversalAIWorkbench.Application.Planning;
 using UniversalAIWorkbench.Application.Workflows;
 using UniversalAIWorkbench.Domain.Common;
@@ -65,6 +66,21 @@ public sealed class AgentRuntime
 
         var definition = resolved.Value;
         var budget = new BudgetGuard(definition.Budget, _logger);
+
+        // The delegation scope for this agent: who it may hand work to, and how deep it already
+        // is. Nested rather than replaced, so a sub-agent's own delegations are counted from the
+        // parent's depth - otherwise every level would think it was the first and the bound would
+        // never be reached.
+        var parent = AmbientDelegation.Current;
+
+        using var delegation = AmbientDelegation.Use(new DelegationScope(
+            context.ExecutionId,
+            definition.Name,
+            definition.SubAgents.ToList(),
+            parent is null ? 0 : parent.Depth + 1,
+            AmbientTenant.Current ?? "unknown",
+            context.ExecutionId.ToString(),
+            context));
 
         var produced = definition.Mode switch
         {

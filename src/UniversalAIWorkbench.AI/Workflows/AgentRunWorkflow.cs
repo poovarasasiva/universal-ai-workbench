@@ -63,7 +63,11 @@ public sealed class AgentRunWorkflow : IWorkflow
             // ask_user has to be permitted here or an agent that asks would have its question
             // refused by the layer above it, and would fall back to guessing - which is the one
             // behaviour the tool exists to remove.
-            "ask_user"
+            "ask_user",
+
+            // Same reasoning: without it here, a manager agent's delegation would be refused by
+            // the workflow layer and the SubAgents allow-list below would never get a say.
+            "delegate_to_agent"
         },
 
         RequiredPermission = Permissions.WorkflowExecute,

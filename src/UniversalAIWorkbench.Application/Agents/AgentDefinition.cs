@@ -96,6 +96,19 @@ public sealed class AgentDefinition
     /// prove beyond them.
     /// </summary>
     public IList<string> Evaluators { get; set; } = [];
+
+    /// <summary>
+    /// Agents this one may hand work to, by name. Empty means it may not delegate at all.
+    ///
+    /// An allow-list rather than "any agent", for the same reason capabilities are an allow-list:
+    /// delegation is a way to reach tools the delegating agent was not given. An agent restricted
+    /// to reading orders, able to delegate to one that can cancel them, is an agent that can cancel
+    /// orders through one level of indirection - and the restriction on its own capability list
+    /// would look intact while being meaningless.
+    ///
+    /// Bounded further by depth, so a cycle cannot run away. See DelegationScope.MaxDepth.
+    /// </summary>
+    public IList<string> SubAgents { get; set; } = [];
 }
 
 /// <summary>

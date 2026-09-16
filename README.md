@@ -290,6 +290,24 @@ curl http://localhost:5080/api/capabilities -H "Authorization: Bearer $TOKEN"
 
 The response lists the permissions the token actually grants, since a role name alone does not tell you.
 
+### What is registered, right now
+
+Read from the running platform rather than written from memory, because a count in a README is the
+first thing to drift:
+
+| Registry | Live | Endpoint |
+|---|---|---|
+| Capabilities | 14 | `/api/capabilities` |
+| Workflows | 8 | `/api/workflows/definitions` |
+| Agents | 8 | `/api/agents` |
+| Permissions | 16 across 1 module | reported at startup |
+
+The capabilities are `get_order_status`, `get_customer_orders`, `search_orders`, `get_customer`,
+`search_customers`, `search_incidents`, `cancel_order`, `web_search`, `fetch_page`, `run_code`,
+`remember`, `forget`, `ask_user` and `delegate_to_agent` - plus `lookup_hr_policy` once the module's
+permission is granted to a role, which is the point of
+[ADR-016](docs/architecture-decisions/ADR-016-modules.md).
+
 Issue a token for `contoso` instead and the same queries return that tenant's data and nothing else — which is the quickest way to see the isolation for yourself.
 
 `/api/dev/token` is mapped **only** in the `Development` environment, and `Identity:Mode=LocalDevelopment` refuses to start anywhere else.

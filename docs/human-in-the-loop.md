@@ -190,6 +190,17 @@ access.
 The answer is carried into the resumed run and fenced as information rather than instructions — a
 person's text going into a prompt is untrusted content like any other.
 
+**A question nobody answers is closed too**, on `Approvals:QuestionExpiryMinutes` — separate from the
+approval deadline because the two wait on different people for different reasons, and a deployment
+may reasonably want a question to give up sooner. The run ends `Cancelled` with a `Timeout` stop
+reason rather than `Failed`: nothing went wrong, and nothing was changed. The audit entry is
+attributed to `system`, because nobody did it.
+
+This matters most where nobody could answer even in principle. A scheduled run executes as
+`schedule:<name>`, a service identity no person can sign in as, and only the requester may answer —
+so a schedule whose agent asks something produces a run that is unanswerable by construction. It is
+now closed with an explanation instead of sitting in the run list for ever.
+
 One measured limitation: on the free local model this is offered and rarely used. Asked an ambiguous
 question, `qwen2.5:1.5b` invented an order code rather than calling `ask_user`, and on another run
 reported an unrelated order's history with complete confidence. The mechanism is tested; whether a

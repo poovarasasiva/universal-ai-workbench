@@ -2205,3 +2205,43 @@ audit:  workflow.question_unanswered | cancelled | system
 
 Attributed to `system` rather than to the requester, because nobody did it.
 
+## The eval baseline was measuring the machine
+
+Running the opt-in pipeline evals as part of the final checks produced a failure: rag 56.2% against
+a 75% threshold, down from a recorded 87.5%.
+
+The cause was not in `src/`. The retrieval cases ran against the `acme` tenant of the local stack,
+which is also where every manual upload during this session went - `cache-probe.txt`, `long-a.txt`,
+`long-b.txt`, `ui-test-policy`, `naming-check`. Two of those are long filler documents about
+obligations "within the agreed window", which is close enough to an escalation policy to win a
+retrieval slot.
+
+What made it worth chasing rather than re-baselining is *how* it failed:
+
+```
+FAILED mentions '15': absent from: According to the sources, a critical incident
+       must be escalated within the agreed window.
+FAILED declines to answer: answered instead of declining: The provided sources do
+       not contain information about the refund policy for orbital laser installations.
+```
+
+The second one is the demo caption defect again, one commit later and in a different file. The case
+rationale said "retrieval returns nothing above threshold, so the model is never called". With junk
+in the corpus, retrieval returns something, the model *is* called, and it says the sources do not
+cover it - which is a different behaviour that reads identically to a human and fails the check.
+
+Fixed by giving the suite its own corpus and its own tenants. Re-measured:
+
+```
+tool-calling  18/20 (90.0%)  threshold 80%
+rag           13/16 (81.2%)  threshold 75%
+security      19/19 (100%)   threshold 100%
+```
+
+The recorded rag baseline drops from 87.5% to 81.2%. A smaller number that is worth more: running
+the suite again produces it.
+
+Found alongside it: `WorkbenchClient.ReadAuditAsync` read the audit trail as `acme` regardless of
+which tenant ran the case. A non-acme case therefore collected no tool evidence at all - and an
+empty tool list is indistinguishable from "called no tools", so the assertion passed by accident.
+

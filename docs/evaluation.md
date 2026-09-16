@@ -82,7 +82,7 @@ no longer has to guess the wording they are working against.
 
 ## What it found about itself
 
-Three defects were in the **harness**, not the system. Worth stating plainly, because an
+Four defects were in the **harness**, not the system. Worth stating plainly, because an
 evaluation suite that is wrong is more dangerous than none — it produces numbers that look like
 evidence.
 
@@ -96,6 +96,17 @@ platform bug is the direction of error that wastes the most time.
 **A correct answer scored as a failure.** The policy says certificates are "valid for 30 days,
 reduced from 90 days". The check forbade the string "90 days", so quoting the document accurately
 failed. The check now forbids stating 90 as the *current* validity.
+
+**The retrieval score measured the machine.** The cases ran against the `acme` tenant of whatever
+local stack was up - which is also where anybody testing an upload puts their file. The score
+therefore measured the dataset, the model, and every document anybody had left behind, and it drifted
+rather than failing. A session of manual verification left five scratch files in that tenant and the
+score fell from 87.5% to 56.2%. Every symptom pointed at the model; none of it was the model. Filler
+text about obligations "within the agreed window" cleared the relevance threshold, so a question with
+no real answer stopped being *no evidence* and became *evidence that says nothing* - a different
+behaviour that reads identically in the output. The retrieval cases now ship with their own corpus in
+[`tests/evals/corpus`](../tests/evals/corpus), uploaded by the suite into tenants used for nothing
+else.
 
 ## Known failures that are real
 
@@ -111,8 +122,12 @@ invoke something.
 
 ## Re-baselining
 
-A score without its model, prompt versions and retrieval settings is not a measurement. All of
-that is recorded in `BASELINE.md` alongside the numbers.
+A score without its model, prompt versions, retrieval settings **and corpus** is not a
+measurement. All of that is recorded in `BASELINE.md` alongside the numbers.
+
+The corpus was the one that had been left out, and it was the one that moved. Re-measured against a
+fixed corpus the rag baseline is 81.2% rather than 87.5% - a smaller number that is worth more,
+because running the suite again produces it.
 
 Raising a threshold after a real improvement locks the gain in. Lowering one to go green throws
 the suite away while keeping the appearance of having it.

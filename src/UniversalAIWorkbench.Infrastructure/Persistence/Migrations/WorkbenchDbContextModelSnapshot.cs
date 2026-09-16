@@ -1351,6 +1351,9 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
                     b.Property<string>("Provenance")
                         .HasColumnType("text");
 
+                    b.Property<DateTimeOffset?>("QuestionAskedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("RequestedBy")
                         .IsRequired()
                         .HasMaxLength(128)

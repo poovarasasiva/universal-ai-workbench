@@ -255,6 +255,21 @@ public sealed class ApprovalOptions
     /// hours-only setting would have left this behaviour permanently unverified.
     /// </remarks>
     public int ExpiryMinutes { get; set; } = 24 * 60;
+
+    /// <summary>
+    /// How long a run waits for an answer to a question it asked.
+    ///
+    /// Named separately from the approval expiry rather than sharing it, because the two are
+    /// answered by different people for different reasons - an approval waits on whoever is on
+    /// duty, a question waits on the one person who made the request. A deployment may reasonably
+    /// want a question to give up sooner.
+    ///
+    /// It matters most for work nobody is watching. A scheduled run executes as a service identity
+    /// that no person can sign in as, and only the requester may answer a question - so a schedule
+    /// whose agent asks something produces a run that cannot be answered at all. Without a deadline
+    /// it would sit in the run list for ever.
+    /// </summary>
+    public int QuestionExpiryMinutes { get; set; } = 24 * 60;
 }
 
 /// <summary>

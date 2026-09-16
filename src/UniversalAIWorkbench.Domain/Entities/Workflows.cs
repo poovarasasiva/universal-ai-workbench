@@ -52,6 +52,16 @@ public sealed class WorkflowExecution : TenantEntity
     /// </summary>
     public string? Answer { get; set; }
 
+    /// <summary>
+    /// When the question was asked, so an unanswered one can be closed.
+    ///
+    /// Without it a run waits for ever: nothing else times out a suspended run, and "waiting for a
+    /// person" is indistinguishable in the run list from "waiting for a person who is never
+    /// coming". The same reasoning the approval deadline rests on, applied to the other thing a run
+    /// can wait for.
+    /// </summary>
+    public DateTimeOffset? QuestionAskedAt { get; set; }
+
     public string? AnsweredBy { get; set; }
 
     public DateTimeOffset? AnsweredAt { get; set; }

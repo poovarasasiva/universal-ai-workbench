@@ -11,7 +11,11 @@ using UniversalAIWorkbench.Infrastructure.Persistence;
 namespace UniversalAIWorkbench.Api.Infrastructure;
 
 /// <summary>
-/// Acts on approvals nobody answered in time.
+/// Closes work that is waiting for a person who is not coming.
+///
+/// Two kinds: an approval nobody decided, and a question nobody answered. They are swept together
+/// because the reasoning is identical and the alternative is two background services differing
+/// only in which table they read.
 ///
 /// Before this, an expired approval did nothing at all: the row sat Pending past its expiry and the
 /// run sat WaitingForApproval indefinitely. Nothing was unsafe - the action had not happened, and
@@ -63,8 +67,17 @@ public sealed class ApprovalTimeoutService : BackgroundService
     {
         get
         {
-            var quarter = TimeSpan.FromMinutes(
-                Math.Max(1, _options.CurrentValue.ExpiryMinutes) / 4.0);
+            var options = _options.CurrentValue;
+
+            // The shorter of the two windows, because this sweep now closes both approvals and
+            // questions. Pacing it by the approval expiry alone would let a deployment set a short
+            // question deadline and have it enforced late - a deadline that is advisory in exactly
+            // the way this interval exists to prevent.
+            var shortest = Math.Min(
+                Math.Max(1, options.ExpiryMinutes),
+                Math.Max(1, options.QuestionExpiryMinutes));
+
+            var quarter = TimeSpan.FromMinutes(shortest / 4.0);
 
             return quarter > MaxInterval ? MaxInterval : quarter < MinInterval ? MinInterval : quarter;
         }
@@ -128,6 +141,88 @@ public sealed class ApprovalTimeoutService : BackgroundService
         {
             await ActOnAsync(db, audit, notifications, approval, now, cancellationToken)
                 .ConfigureAwait(false);
+        }
+
+        await SweepQuestionsAsync(db, audit, notifications, now, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Closes runs that asked a question nobody answered.
+    ///
+    /// Nothing else would. A suspended run is past the engine's own timeout - that applies while it
+    /// executes, and it has already returned - so without this a question sits in the run list for
+    /// ever, indistinguishable from one somebody is about to answer.
+    ///
+    /// It matters most where nobody could answer even in principle. A scheduled run executes as a
+    /// service identity no person can sign in as, and only the requester may answer a question, so a
+    /// schedule whose agent asks something produces a run that is unanswerable by construction.
+    /// </summary>
+    private async Task SweepQuestionsAsync(
+        WorkbenchDbContext db,
+        IAuditSink audit,
+        INotificationSender notifications,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var deadline = now.AddMinutes(-Math.Max(1, _options.CurrentValue.QuestionExpiryMinutes));
+
+        var unanswered = await db.WorkflowExecutions
+            .IgnoreQueryFilters()
+            .Where(run => run.Status == WorkflowStatus.WaitingForInput
+                && run.QuestionAskedAt != null
+                && run.QuestionAskedAt <= deadline)
+            .OrderBy(run => run.QuestionAskedAt)
+            .Take(100)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        foreach (var run in unanswered)
+        {
+            // Cancelled rather than failed: nothing went wrong, and nothing was changed. The run
+            // asked a reasonable question and nobody was there.
+            run.Status = WorkflowStatus.Cancelled;
+            run.StopReason = WorkflowStopReason.Timeout;
+            run.CompletedAt = now;
+            run.Error =
+                "The run asked a question and nobody answered before the deadline. "
+                + "Nothing was changed.";
+
+            run.ClaimedBy = null;
+            run.LeaseExpiresAt = null;
+
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+            await audit.WriteAsync(new AuditEntry
+            {
+                CorrelationId = run.CorrelationId,
+                TenantId = run.TenantId,
+
+                // System, not the requester. Nobody did this, which is what the record should say.
+                UserId = "system",
+                Action = "workflow.question_unanswered",
+                Resource = run.Id.ToString(),
+                Risk = RiskLevel.Read,
+                Result = "cancelled",
+                TimestampUtc = now
+            }, cancellationToken).ConfigureAwait(false);
+
+            // To the requester, who is the only person who could have answered. A service identity
+            // has no inbox, and the notification then exists only as a log line - which is still
+            // the record that the schedule asked something nobody could answer.
+            await notifications.SendAsync(
+                new Notification(
+                    run.TenantId,
+                    run.RequestedBy,
+                    NotificationKind.QuestionAsked,
+                    "A run was closed because its question went unanswered",
+                    "Nothing was changed. Start it again with the missing detail included.",
+                    $"/workflows/{run.Id}"),
+                cancellationToken).ConfigureAwait(false);
+
+            _logger.LogWarning(
+                "Run {RunId} asked {Requester} a question that went unanswered; it was closed.",
+                run.Id, run.RequestedBy);
         }
     }
 

@@ -266,6 +266,7 @@ public sealed class WorkflowStateStore : IWorkflowStateStore
             {
                 execution.Status = WorkflowStatus.WaitingForInput;
                 execution.PendingQuestion = question;
+                execution.QuestionAskedAt = DateTimeOffset.UtcNow;
             },
             cancellationToken);
 

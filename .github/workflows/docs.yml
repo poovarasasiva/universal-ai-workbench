@@ -1,11 +1,22 @@
 name: Documentation
 
-# Verification only. The site is deployed by Netlify, which builds from this repository directly -
-# see website/netlify.toml.
+# Builds the documentation on every change, and publishes it to GitHub Pages once this repository
+# is public.
 #
-# This job exists because Netlify builds on its own schedule and its failures are somewhere else.
-# Building here means a broken link or a bad MDX fragment fails next to the commit that caused it,
-# in the same place as every other check, rather than being discovered later in another dashboard.
+# The build always runs. onBrokenLinks is 'throw', so a link to a renamed page fails next to the
+# commit that caused it rather than reaching a reader who trusts it, and it fails here rather than
+# later in somebody else's dashboard.
+#
+# The deploy job is gated on the repository being public, because GitHub Pages does not build from a
+# private repository on the free plan - the API refuses with 422. Gating on it rather than on a
+# branch means nothing to remember on the day the repository is made public: the next push deploys,
+# and until then the job is skipped rather than red. A job that fails every run teaches people to
+# ignore the tab it fails in.
+#
+# Netlify also builds this site from website/netlify.toml at its own domain. The two do not
+# conflict: baseUrl is read from the environment, so each host builds with the prefix it serves
+# from. A hard-coded '/' would break the Pages copy as a page that loads with no CSS, which reads as
+# a broken build rather than a wrong setting.
 on:
   push:
     branches: [master]
@@ -19,10 +30,18 @@ on:
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
 
 concurrency:
   group: docs-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  # Where the site will be served once Pages is on. Both are read by docusaurus.config.ts; a site
+  # served from a subpath needs the subpath at BUILD time, not at deploy time.
+  DOCS_URL: https://poovarasasiva.github.io
+  DOCS_BASE_URL: /universal-ai-workbench/
 
 jobs:
   build:
@@ -44,16 +63,48 @@ jobs:
 
       # onBrokenLinks is 'throw', so a link to a renamed page fails here rather than reaching a
       # reader who trusts it. That is the whole point of building in CI as well as on Netlify.
+      # Creates the Pages site on first run rather than requiring somebody to find the setting.
+      # Skipped while the repository is private, where it would only produce a 422.
+      - name: Configure Pages
+        if: github.event.repository.private == false && github.event_name != 'pull_request'
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
       - name: Build
         working-directory: website
         run: npm run build
 
-      # Kept so the exact output can be inspected without reproducing the build, and so a Netlify
-      # outage does not leave the documentation unavailable anywhere.
-      - name: Upload
+      # Kept for the private case: the exact output can be inspected without reproducing the build,
+      # and a Netlify outage does not leave the documentation unavailable anywhere.
+      - name: Upload artifact
         if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: documentation
           path: website/build
           retention-days: 14
+
+      - name: Upload for Pages
+        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && github.event.repository.private == false
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: website/build
+
+  deploy:
+    name: Deploy to Pages
+    needs: build
+
+    # Public only. While this repository is private the job is skipped, which is why the run stays
+    # green rather than failing on something nobody can fix without paying for it.
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && github.event.repository.private == false
+
+    runs-on: ubuntu-latest
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -16,8 +16,8 @@ const config: Config = {
   /*
    * Served from two places, which is why the url and baseUrl are read from the environment rather
    * than written here: Netlify at the root of its own domain, and GitHub Pages at
-   * /ai-workbench-docs/ (a second public repository, because Pages does not build from a private
-   * one on the free plan). A hard-coded '/' breaks the Pages copy as a page with no CSS.
+   * /universal-ai-workbench/. A hard-coded '/' breaks the Pages copy as a page that loads with no
+   * CSS - which reads as a broken build rather than a wrong setting.
    *
    * Netlify serves the site at the root of its own domain - hence the default baseUrl '/'
    * rather than the '/repository-name/' a GitHub Pages project site needs.

@@ -2004,3 +2004,139 @@ whether the right tool ran, which a model's own account of what it called cannot
 
 The datasets are copied into the API's output from `tests/evals`, so there is one set of golden cases
 rather than two that drift.
+
+---
+
+# Stages 7 to 9: governance, models, and work nobody asked for
+
+## Stage 7 - policy depth and human interaction
+
+**Acceptance: "Refund over threshold needs 2 approvers."**
+
+A rule stored through the admin API, then run against a real order cancellation:
+
+```
+rule:  when argument.orderCode contains ORD -> Escalate, Admin, 2 approvals
+queue: cancel_order  requires 2  recorded 0  role Admin
+after one approval:  still WaitingForApproval, "1 further approval from someone else still needed"
+same person again:   refused, approval.already_voted
+second Admin:        run resumed, ORD-1005 cancelled
+```
+
+**Acceptance: "The monotonicity property test passes."**
+
+2,000 random rule sets against random calls, asserting a rule never loosens the authorizer's floor.
+Mutating `||` to `&&` in `Apply` fails two tests, so it is a test that can fail.
+
+**Acceptance: timeout actions.** With a one-minute expiry and a `Cancel` rule, a run reached the
+gate, waited, then closed as `Cancelled` / stop reason `Timeout` with "nothing was changed" - and
+`ORD-1003` is still not cancelled in the database. The audit trail shows the whole lifecycle:
+`vote_recorded/partial`, `granted`, `rejected`, and `expired/cancelled` attributed to `system`
+rather than to a person, because nobody did it.
+
+**Acceptance: approve-with-edits.** Five integration tests over a real database: an edit discards
+approvals already given, the grant covers the edited arguments and only those, the override is what
+the capability layer runs, an edit on a rejected request does not steer a later call, and a decided
+approval cannot be edited. Mutation-checked - keeping votes across an edit fails one test, ignoring
+the edit in the invoker fails two.
+
+**Found by running it, not reading it:**
+
+- Policy enums bound from ordinals only, so a client had to send the very numbers whose ordering the
+  strictness rule needs free to change.
+- A malformed request body returned 500, sending people to the server logs for a fault that was one
+  character of their JSON.
+- A rule could name an approver role that cannot approve, stranding a run nobody could action -
+  found by stranding one.
+- The role check also blocked *rejection*, so a stray rule could pin a run open with even the
+  requester unable to withdraw it.
+- The UI save omitted rules, so **toggling a capability's switch deleted the tenant's policy**,
+  invisibly.
+- `[value]` on a `<select>` does not select the option: the rule form displayed `Allow` while
+  holding `RequireApproval`, and would have saved something other than what it showed.
+
+## Stage 8 - models
+
+**Acceptance: "Tenant B uses a different model than tenant A in the same process."**
+
+```
+Creating chat client for provider Ollama model qwen2.5:1.5b   <- acme
+Creating chat client for provider Ollama model qwen2.5:0.5b   <- globex
+```
+
+Both answered correctly. A first attempt pointed globex at `llama3.2`, which is pulled locally, and
+Ollama returned 500 after 193 seconds - two chat models resident at once does not fit in 8 GB.
+Per-tenant models work on this hardware only when the models are small enough to coexist.
+
+**Acceptance: "A role requiring tool calling never selects a non-tool model."** The policy refuses
+rather than substituting, because a model without tools does not fail when handed them - it answers
+from its own head while the tools sit unused. With nothing configured it resolves exactly the model
+the router always did, so existing deployments saw no change.
+
+**Acceptance: "A repeated ingest hits the embedding cache."** A twelve-section document produced
+four cache entries; re-ingesting it with one sentence changed added only two, so the unchanged
+chunks came from cache. A short document re-ingested unchanged went from 8.4s to 0.15s.
+
+**The finding that mattered most: no Ollama model could ever be priced.** A colon is the .NET
+configuration path separator and every Ollama tag contains one, so `"qwen2.5:1.5b"` as a JSON key
+bound as a section `qwen2.5` containing `1.5b`. Every priced call silently cost zero, unnoticed
+because the four configured prices were all zero - which is what you get either way. With pricing
+bound from a list, a chat call records `1.858` where it previously recorded `0`.
+
+**Also found by running it:**
+
+- Reasoning effort had to become opt-in. Ollama answers a thinking request to a model that cannot
+  think with an error, not by ignoring it - so guessing wrong there is an outage, not a degradation.
+- The warning about a silent setting was itself silent: its template used `{Model}` twice while
+  passing three arguments, so the logging call failed and the failure was swallowed.
+- Cost budgets were inert unless a token budget was also set.
+- A 429 reported `quota.tokens_exhausted` while its message talked about money.
+
+## Stage 9 - scheduling, delegation, interop
+
+**Acceptance: "A nightly schedule runs a re-index and an eval run."** A schedule created through the
+API fired within the minute and produced a real queued run:
+
+```
+knowledge-rag | schedule:nightly-knowledge | Admin | Pending | schedule-01a0a9e6...-202609161108
+```
+
+with `NextDueAt` advanced and `LastFiredAt` set. A non-admin is refused `schedule.not_authorized`.
+
+**Acceptance: "A manager agent delegates to a sub-agent and the trace shows parent/child runs."**
+
+```
+1 | manager | Work on the goal | running
+2 | manager | Delegate to data | completed   "data answered in 1 step(s)."
+3 | data    | Work on the goal | completed   "Answered using 2 tool call(s)."
+```
+
+with `delegate_to_agent` succeeded and the sub-agent's own `get_order_status` call beneath it.
+
+**Acceptance: "An external A2A client can call an exposed agent with a token and is refused without
+one."** The card lists the one opted-in agent and its bearer scheme anonymously; a send without a
+token is refused 401; with a token it returns a task id that polls `submitted`, `working`,
+`completed` with the answer as an artifact; a request for the non-exposed manager agent returns 404.
+
+**Deferred on evidence rather than skipped.** `ModelContextProtocol` 2.2.0 is already the latest
+published version and already declares the `2026-07-28` revision, so the MCP SDK upgrade has nothing
+to upgrade to; its Tasks feature is absent from all three packages, so there is nothing to map onto
+journal interrupts. The actionable half of that item - OAuth for external servers - was built
+instead, and testing it turned up a startup bug: a comment promised an unreachable server "never
+prevents startup" while the catch excluded `OperationCanceledException`, which is exactly what a
+per-server timeout throws.
+
+**Not proven: A2A interoperability.** There is no .NET A2A package and no reference peer was
+available, so the contract is written to the published shape and has never met another
+implementation. The authorization is tested; the wire format is not.
+
+## The limitation worth carrying forward
+
+Two of these features depend on a model *choosing* to call a tool, and the free local model largely
+does not. Asked a deliberately ambiguous question, `qwen2.5:1.5b` invented an order code rather than
+calling `ask_user`, and on a second run reported an unrelated order's history with complete
+confidence. It called `delegate_to_agent` with both required fields empty.
+
+None of that produced an error. Every one produced a confident, fluent, wrong answer - which is the
+argument for the evaluation harness, and the reason the platform's half of each feature is tested
+deterministically rather than through the model.

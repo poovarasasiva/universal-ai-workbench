@@ -108,3 +108,78 @@ Three deliberate properties:
 - **No evidence means no analysis.** Handing an empty evidence set to the analysis agent is asking it to invent a cause.
 - **The reviewer gets no tools.** It judges what it was handed; fetching more would let it rescue an unsupported conclusion.
 - **Composition is deterministic.** The analysis is already structured. A generation step there could only add claims the validation pass just checked for.
+
+---
+
+## Scheduled runs
+
+Work the platform starts on its own, on a cron expression, from the `Schedules` table.
+
+A schedule does exactly one thing when it fires: **it writes the same queue row a person clicking
+"run" would**. That is the whole design. Every guarantee the platform makes about runs comes from
+the queue — tenancy, authorization, budgets, the audit trail, resumption after a restart — so a
+scheduler that invoked agents directly would be a second entrance with none of them, and it would be
+the entrance used unattended at three in the morning. It also means scheduled model calls are
+metered: the run carries a tenant, so they count against that tenant's allowance like anybody's.
+
+**Identity.** Runs execute as a named service identity with the roles stated on the schedule, not as
+whoever created it — their roles get revoked and their account gets closed, and a job still running
+under it months later would exercise permissions nobody has reviewed. Stating the roles on the row
+makes "what may this job do" answerable without looking anywhere else. A creator cannot give a job
+roles they do not hold themselves.
+
+**Time is UTC.** A schedule following local time fires twice on one night a year and not at all on
+another — the two nights nobody is watching. A deployment needing local time offsets the expression,
+which at least makes the choice visible.
+
+**Cron is parsed by a library.** Schedule arithmetic looks trivial and is not: daylight saving, the
+29th of February and "the last Friday of the month" are where hand-rolled versions quietly fire twice
+or not at all. A malformed expression disables that schedule rather than throwing, because one bad
+row must not stop the sweep handling the others every minute for as long as it exists.
+
+**The due time is advanced before the run is created.** If the run were queued first and the advance
+failed, the schedule would still be due and would queue the same work again on every sweep. A missed
+occurrence is recoverable; a loop that fills the queue is not.
+
+```
+POST /api/schedules        { name, cron, kind: workflow|agent, target, input, runAsRoles }
+GET  /api/schedules
+DELETE /api/schedules/{id}
+```
+
+All three need `admin.manage` — a schedule names the roles its runs execute with, so creating one is
+administration rather than ordinary use.
+
+## One agent delegating to another
+
+An agent whose definition lists `SubAgents` can hand a self-contained task to one of them with
+`delegate_to_agent`, and gets back what it found.
+
+Three bounds, each closing something the others do not.
+
+**The allow-list is the security bound.** Delegation reaches tools the delegating agent was not
+given, so an agent restricted to reading orders that could delegate to one which cancels them can
+cancel orders through one level of indirection — with its own capability list still looking intact.
+An agent that lists no sub-agents may delegate to nobody, which is the default.
+
+**Depth is the resource bound**, capped at two. Each level multiplies the model calls one request
+can make, and a cycle — A delegates to B delegates to A — would do so without limit. Counting depth
+is deliberately dumber than detecting cycles: it needs no graph analysis and no agent to behave
+well.
+
+**The budget is shared by construction.** The token ledger and the step and tool counts are ambient
+to the run, so a sub-agent spends the parent's allowance. Delegation cannot buy a second one.
+
+The caller is unchanged, so a sub-agent reaches nothing the requester could not reach, and a
+delegated high-risk action still stops at the approval gate. Each delegation is recorded as a step
+of the parent's, so a run's history reads as a tree:
+
+```
+1 | manager | Work on the goal | running
+2 | manager | Delegate to data | completed   "data answered in 1 step(s)."
+3 | data    | Work on the goal | completed   "Answered using 2 tool call(s)."
+```
+
+A sub-agent's answer re-enters the parent's context as tool output. It is model-generated text from
+a run the parent did not supervise, and the untrusted-content rule applies to it as it does to a
+retrieved document.

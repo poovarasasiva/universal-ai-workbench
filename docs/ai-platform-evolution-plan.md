@@ -1,6 +1,11 @@
 # AI Workbench: Platform Evolution Plan (assessment first, no code changed)
 
-Date: 2026-09-15 · Scope: `src/`, `tests/`, `docs/`, `PROGRESS.md`, `README.md`, CI, **prior Claude CLI sessions** · Status: **Proposal (rev 2, reconciled with prior sessions)**
+Date: 2026-09-15 · Scope: `src/`, `tests/`, `docs/`, `PROGRESS.md`, `README.md`, CI, **prior Claude CLI sessions** · Status: **Implemented** (stages 1-9 built and accepted; see `PROGRESS.md` for the evidence per
+stage, and `docs/architecture-decisions/ADR-015` for the decisions the last three stages turned on).
+Two things in it were deferred on evidence rather than built: the MCP SDK upgrade, because 2.2.0 is
+already the latest and already declares the 2026-07-28 revision, and MCP Tasks, because no such API
+exists in the published packages. A2A is built but its interoperability is unverified - there is no
+.NET SDK and no reference peer was available.
 
 > **Bottom line.** Earlier phases built a governance kernel that is better than most platforms have:
 > capability invoker, argument-bound approvals, tenant isolation, append-only audit, write

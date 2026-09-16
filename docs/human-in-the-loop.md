@@ -113,3 +113,84 @@ The tool result the model receives says the same thing:
 ## Classify honestly
 
 Over-classifying causes approval fatigue, and an approver who rubber-stamps provides no protection at all. Mark an action high-risk because it is, not because it sounds alarming.
+
+---
+
+## More than one approver
+
+A policy rule can require several approvals, from people holding a named role. Three things make
+that mean something rather than being a number on a screen.
+
+**They must be different people.** One person approving twice is one opinion. This is a unique index
+on (approval, approver) rather than a check in code, because two decisions arriving at once would
+both pass a read-then-write.
+
+**The run resumes only on the last one.** Approving when others are still outstanding records the
+decision and returns; the queue then shows the request needing one fewer person. Resuming on the
+first approval would run the action on one signature while the policy screen said two were needed.
+
+**One rejection ends it, whatever the count.** Needing two people to permit something but two to
+refuse it would let a single objection be outvoted, which inverts what the second approver is for.
+
+The approvals queue says how many are needed and how many have been given. An approver who cannot
+see that clicks once and walks away believing the action has run.
+
+## Correcting the arguments
+
+An approver can change what will run before approving it. Sending a correction does **not** approve
+anything, and that is deliberate: an approver who could edit and approve in one action could raise
+an amount past the rule that gated it and authorise it in the same click.
+
+Saving a correction:
+
+1. **re-checks it against policy**, so an edit that crosses a threshold brings the stricter terms
+   with it rather than inheriting the looser ones the original arguments earned;
+2. **discards every approval already given**, because consent was to particular arguments and these
+   are not those arguments;
+3. **rebinds the hash**, so the grant covers the corrected action and only that one.
+
+The capability layer then executes the corrected arguments rather than the model's. Without that
+substitution the edit would be silently discarded — a workflow re-runs from the top after an
+approval, so the model proposes its originals again, and the approver would have watched the screen
+accept their correction and then seen the original action run.
+
+## When nobody answers
+
+An approval request has a deadline, and the policy rule that demanded it chooses what happens at
+that deadline. **None of the choices approve.** A timeout is the absence of a decision, and a system
+that read silence as consent would make an unattended queue a rubber stamp.
+
+| Action | What happens | How the run reads afterwards |
+|---|---|---|
+| `Reject` | The action is refused for want of a decision | Cancelled, stop reason `Approver` |
+| `Cancel` | The run is abandoned | Cancelled, stop reason `Timeout` |
+| `Escalate` | Raised to an administrator, with one further window | Still waiting, escalation recorded |
+
+Escalation happens **once**. A request that re-escalated on every expiry would extend its own
+deadline for ever, which is the same as having none. It also raises the bar rather than lowering it:
+widening who may approve after a wait would make ignoring a request a way around the restriction.
+
+Before this existed, an expired approval did nothing at all — the row sat pending and the run sat
+waiting for a person who was never coming, indistinguishable in the queue from one still being
+considered.
+
+## When the agent is the one who needs something
+
+An agent that cannot proceed without a fact only the requester has calls `ask_user`. The run
+suspends into `WaitingForInput` — a state of its own, not `WaitingForApproval`, because the two ask
+different people for different things. An approval asks a second person to permit something; a
+question asks the requester for something they know. Collapsing them would put questions into the
+approvers' queue, where the people who can answer are not the people looking.
+
+**Only the requester may answer.** That is not politeness about whose run it is: the answer is
+appended to the input of a run executing under their permissions, so anyone else who could answer
+would be able to put chosen text into another person's model context and have it acted on with their
+access.
+
+The answer is carried into the resumed run and fenced as information rather than instructions — a
+person's text going into a prompt is untrusted content like any other.
+
+One measured limitation: on the free local model this is offered and rarely used. Asked an ambiguous
+question, `qwen2.5:1.5b` invented an order code rather than calling `ask_user`, and on another run
+reported an unrelated order's history with complete confidence. The mechanism is tested; whether a
+small model reaches for it is a property of the model.

@@ -174,3 +174,50 @@ The sanitiser is defence in depth — it raises the cost of the easy attacks and
 ## When not to use MCP
 
 For internal in-process capabilities, use ordinary function calling. Routing an in-process call through a protocol adds serialization and a hop for no interoperability gain. MCP earns its cost at a process boundary, not inside one.
+
+---
+
+## Credentials for external servers
+
+Outbound MCP called every external server anonymously until stage 9. That is correct for a local
+server and meant anything requiring authentication could not be used at all.
+
+A server can now carry either:
+
+```jsonc
+{
+  "Name": "partner",
+  "Endpoint": "https://mcp.partner.example",
+  "ApiKey": "…",               // from an environment variable or secret store, never committed
+  "ApiKeyHeader": "Authorization",   // bearer by default; X-API-Key is common enough to configure
+  "OAuth": { "ClientId": "…", "ClientSecret": "…", "Scopes": [] }
+}
+```
+
+**Client credentials only.** This connects from a background process at startup with nobody present,
+so an authorization-code flow would hang waiting for a browser that never arrives. A deployment
+needing a user-delegated token should mint it elsewhere and supply it as an `ApiKey`. The SDK
+requires a redirect URI even for client credentials, so it is set to a loopback nothing serves — a
+redirect attempt then fails at once rather than hanging a startup task.
+
+**Which authentication a server uses is logged; the credential never is.** That is asserted rather
+than assumed: a test configures both an API key and an OAuth secret and greps the log for either.
+
+### An unreachable server no longer stops the platform
+
+Startup carried a comment promising that an unreachable server was "logged and skipped", and the
+catch meant to deliver it excluded `OperationCanceledException` — which is precisely what a
+per-server timeout throws. So a server pointed at a dead port escaped the handler and stopped the
+API from starting, while the comment insisted it could not. Shutdown is still distinguished from a
+timeout: a cancelled application token stops the loop rather than logging one failure per remaining
+server on the way out.
+
+## On the protocol version
+
+`ModelContextProtocol` 2.2.0 is the latest published version and already declares the `2026-07-28`
+protocol revision, so there is nothing to upgrade to.
+
+The spec's **Tasks** feature, for long-running external tools, is not present in the public surface
+of any of the three packages — so mapping MCP tasks onto journal interrupts has nothing to map
+against. That work is deferred on evidence rather than skipped, and should be revisited when the SDK
+exposes it.

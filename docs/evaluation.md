@@ -116,3 +116,37 @@ that is recorded in `BASELINE.md` alongside the numbers.
 
 Raising a threshold after a real improvement locks the gain in. Lowering one to go green throws
 the suite away while keeping the appearance of having it.
+
+---
+
+## What the local model will not do
+
+Two features built in stage 7 and stage 9 depend on the model *choosing* to call a tool, and on the
+free local model it largely does not. This is measured rather than suspected, and it belongs here
+because it is the kind of thing an evaluation should surface.
+
+**`ask_user`.** Asked "tell me the status of my order, I placed it recently" — deliberately
+ambiguous, no order code — `qwen2.5:1.5b`:
+
+- invented `ORD-12345` and looked it up;
+- on a second run, reported `ORD-1001`'s full delivery history as though that were the order meant;
+- when told explicitly to use the tool, wrote the question as prose and completed the run, so nobody
+  was asked.
+
+The tool is reachable and works: the audit trail shows it being called from chat and correctly
+refused outside a run. The model simply does not reach for it.
+
+**`delegate_to_agent`.** Called it with both required fields empty. Validation refused, and the model
+reported the refusal honestly — the path working, without the delegation happening. Given the
+arguments spelled out in the goal, it delegated correctly.
+
+### What follows from that
+
+The platform's half of these features is tested deterministically — four integration tests for the
+clarification resume path, six unit tests for the delegation bounds — because that half is ours. Tool
+selection quality is a property of the model, and a deployment that needs it should measure it on the
+model it intends to use rather than inheriting this result.
+
+It is also the strongest argument for the evaluation harness existing at all: none of the above
+produced an error. Every one of them produced a confident, fluent, wrong answer that only a dataset
+with known-correct outcomes would catch.

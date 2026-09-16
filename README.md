@@ -39,9 +39,43 @@ See [PROGRESS.md](PROGRESS.md) for the detail. Nothing is marked complete until 
 | 16 | CI, container, SBOM, static analysis | Done |
 | — | Angular frontend | Done |
 
-**252 unit tests pass**, plus 7 dataset-hygiene and 7 capability-contract evals. The full CI workflow has been run locally end to end; every job passes except CodeQL, which needs infrastructure this machine does not have.
+A later round of work took the platform through nine further stages, each with its own acceptance
+evidence in [PROGRESS.md](PROGRESS.md):
 
-**The honest gap:** the Azure profile (Phase 15) is wired, tested at the registration boundary, and has never made a call that reached Azure. Index creation, blob I/O, Key Vault resolution, Entra ID validation and Application Insights ingestion are unexercised. [docs/azure.md](docs/azure.md) says exactly what was and was not verified.
+| Stage | Area | State |
+|---|---|---|
+| 1 | External MCP tools inside the capability gate, run provenance | Done |
+| 2 | Intent catalog, permission registry, modules | Done |
+| 3 | Run journal, checkpoints, pause and resume, SSE | Done |
+| 4 | Agent definitions as data, modes, budgets, evaluators | Done |
+| 5 | Memory, hybrid lexical retrieval | Done |
+| 6 | Evaluation runs, comparison, feedback | Done |
+| 7 | Policy rules, multi-approver, approve-with-edits, clarification, PII, notifications | Done |
+| 8 | Model selection, per-tenant models, reasoning controls, embedding cache, cost budgets | Done |
+| 9 | Scheduler, sub-agent delegation, A2A, MCP credentials | Done, with A2A interop unverified |
+
+**596 unit tests, 23 integration tests against a real PostgreSQL, 188 frontend tests and 30 evals
+pass**, and a mutation check confirms the frontend suite would catch five specific regressions. The
+full CI workflow has been run locally end to end; every job passes except CodeQL, which needs
+infrastructure this machine does not have.
+
+**The honest gaps**, both of the same kind — built, reasoned about, never exercised against the
+real thing:
+
+- **The Azure profile (Phase 15)** is wired, tested at the registration boundary, and has never made
+  a call that reached Azure. Index creation, blob I/O, Key Vault resolution, Entra ID validation and
+  Application Insights ingestion are unexercised. [docs/azure.md](docs/azure.md) says exactly what
+  was and was not verified.
+- **A2A (Stage 9)** is written to the published contract and has never met another implementation,
+  because no .NET A2A SDK exists and no reference peer was available. Its authorization is tested —
+  anonymous send refused, token accepted, non-exposed agents hidden — but the wire format should be
+  treated as unproven until it has talked to a real client.
+
+One limitation worth knowing before trying this on a laptop: **the local model will not reliably
+choose a tool**. `qwen2.5:1.5b` was asked an ambiguous question and invented an order code rather
+than calling `ask_user`; it later called `delegate_to_agent` with both required fields empty. The
+platform's half of those features is tested deterministically; whether a small model reaches for
+them is a property of the model.
 
 ---
 

@@ -175,3 +175,106 @@ Residual risks this leaves:
 - **The role list is validated against the known roles at write time.** A role added to the
   identity configuration later will not appear in existing policies, and a policy naming a role
   that is subsequently removed restricts to nobody rather than failing loudly.
+
+## Policy rules, delegation, scheduling and interop
+
+Added with stages 7 to 9. Each is a way for something to happen that no person asked for at that
+moment, which is the property that makes them worth their own section.
+
+### Conditional policy rules
+
+- **Rules can only tighten.** They run after `CapabilityAuthorizer` and the combination takes the
+  stricter of the two, so no rule can turn a refusal into a permission or remove an approval the
+  risk level imposed. A property test drives random rule sets at random calls and asserts it.
+- **The strictest matching rule wins**, not the first, so rule order cannot change what a policy
+  set means.
+- **Rules read model-supplied arguments.** They constrain them rather than trusting them: a model
+  that inflates an amount to dodge a threshold makes the condition match harder, not less.
+
+Residual risks:
+
+- **An unknown field never matches.** A misspelled rule is inert rather than universal, which is
+  the safe direction — but it is silently inert. The admin endpoint refuses fields nothing supplies
+  at write time; a field that stops being supplied later would leave the rule quietly doing nothing.
+- **A rule set that will not parse is treated as no rules.** The switch and role list still apply
+  and the failure is logged at error level, but restrictions the rules expressed are not enforced.
+  Denying instead would take a tenant's whole policy down for one malformed row.
+
+### Multi-approver and approve-with-edits
+
+- **Distinct approvers are a database constraint**, not a check in application code: two decisions
+  arriving at once would both pass a read-then-write.
+- **Separation of duty** stays in the endpoint, which owns the `AllowSelfApproval` option.
+- **An edit discards approvals already given** and recomputes the terms against the new arguments,
+  so an edit cannot carry consent across or buy a weaker gate.
+
+Residual risks:
+
+- **The approvals queue shows arguments in full**, which is the point — an approval to something
+  unseen is not an approval. Personal data in those arguments is named rather than redacted, so an
+  approver knows what is on their screen, but the screen itself is not a controlled surface.
+- **A rule may name an approver role that holds `highrisk.execute`**, and that is checked at write
+  time. A role that loses the permission afterwards leaves approvals nobody can action until they
+  expire.
+
+### Scheduled runs
+
+- **A schedule writes the same queue row a person would**, so tenancy, budgets, audit and approval
+  gates apply unchanged. There is no second entrance.
+- **Runs execute as a named service identity with roles stated on the row**, not as whoever created
+  the schedule — whose access changes and is never re-reviewed on the job's behalf.
+- **A creator cannot give a schedule roles they do not hold.**
+
+Residual risks:
+
+- **Creating a schedule needs `admin.manage`, and that is the whole authorization.** Anyone who can
+  create one can give a job any role they themselves hold, running unattended. The audit entry
+  records which roles were granted.
+- **Scheduled work is unattended by definition.** A prompt-injected document ingested by a nightly
+  job is acted on with nobody watching; the capability gate still applies, but the approval queue
+  may sit unread until morning.
+
+### Sub-agent delegation
+
+- **An allow-list per agent.** Delegation reaches tools the delegating agent was not given, so an
+  agent able to delegate freely would have every tool in the platform through one indirection.
+- **Depth is capped at two**, which bounds cycles without needing to detect them.
+- **The caller is unchanged** and the budget is shared, so delegation cannot reach data the
+  requester could not reach, nor buy a second allowance.
+
+Residual risk:
+
+- **A sub-agent's answer re-enters the parent's context** as tool output. It is model-generated text
+  from a run the parent did not supervise, and the untrusted-content rule applies to it as it does
+  to retrieved documents — but the parent is more likely to treat a colleague agent's answer as
+  established fact than it is a web page.
+
+### A2A
+
+- **Opt-in per agent, off by default**, and only agents that read through a reviewed allow-list are
+  exposed here.
+- **The same authentication and permission check as every other entrance**, and the same queue.
+- **A non-exposed agent returns not-found**, so the surface does not disclose which internal agents
+  exist.
+
+Residual risks:
+
+- **The wire format is unverified.** There is no .NET A2A SDK and no reference peer was available,
+  so the contract is written to the published shape and has not met another implementation. A
+  client that disagrees about the format fails; nothing is exposed that should not be, but interop
+  should not be assumed until it has been demonstrated.
+- **The agent card is anonymous by necessity.** It discloses the names, descriptions and versions of
+  exposed agents to anyone who asks. That is the point of a card, and it is why only deliberately
+  opted-in agents appear on it.
+
+### Outbound MCP credentials
+
+- **Client credentials only**, because this connects from a background process with nobody present
+  to complete an interactive flow.
+- **Which authentication a server uses is logged; the credential never is.** Asserted by a test
+  that configures both an API key and an OAuth secret and greps the log for either.
+
+Residual risk:
+
+- **Credentials live in configuration.** They are supplied by environment variable or secret store
+  and never committed, but a deployment that puts them in a file inherits that file's protection.

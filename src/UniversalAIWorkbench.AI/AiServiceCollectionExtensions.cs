@@ -58,6 +58,10 @@ public static class AiServiceCollectionExtensions
         // IModelRouter when it genuinely needs a non-default model role.
         services.AddSingleton<IChatClient>(sp => sp.GetRequiredService<IModelRouter>().GetClient());
 
+        // Singleton because it holds the "already warned" set: the whole point is that an
+        // unsupported effort is reported once rather than on every call.
+        services.AddSingleton<ModelReasoningPolicy>();
+
         services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(sp =>
         {
             var options = sp.GetRequiredService<IOptions<AiOptions>>().Value;

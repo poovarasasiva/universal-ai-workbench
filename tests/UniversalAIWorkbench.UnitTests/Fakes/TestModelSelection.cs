@@ -24,6 +24,16 @@ internal static class TestModelSelection
             NullLogger<ModelSelectionPolicy>.Instance);
 }
 
+/// <summary>The real reasoning policy with nothing configured: it sends no option at all.</summary>
+internal static class TestReasoning
+{
+    public static UniversalAIWorkbench.AI.Providers.ModelReasoningPolicy Default() =>
+        new(new StaticOptionsMonitor<ModelReasoningOptions>(new ModelReasoningOptions()),
+            new ModelCapabilityRegistry(
+                new StaticOptionsMonitor<ModelCapabilityOptions>(new ModelCapabilityOptions())),
+            NullLogger<UniversalAIWorkbench.AI.Providers.ModelReasoningPolicy>.Instance);
+}
+
 internal sealed class NoTenantOverrides : ITenantAiOverrides
 {
     public string? Resolve(string? tenantId, ModelRole role) => null;

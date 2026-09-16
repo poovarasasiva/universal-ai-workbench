@@ -140,6 +140,7 @@ public class ChatMemoryTests
     private static ChatService CreateService(FakeChatClient client) =>
         new(new FakeModelRouter(client),
             Fakes.TestModelSelection.Default(),
+            Fakes.TestReasoning.Default(),
             new InputGuardrail(new StaticOptionsMonitor<SecurityOptions>(
                 new SecurityOptions { MaxPromptCharacters = 32_000 })),
             new AttachmentGuardrail(new StaticOptionsMonitor<MultimodalOptions>(new MultimodalOptions())),

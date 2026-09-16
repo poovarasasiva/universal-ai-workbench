@@ -12,6 +12,16 @@ public sealed class ModelCapabilities
 
     public bool? Vision { get; set; }
 
+    /// <summary>
+    /// Whether the model honours a reasoning effort setting.
+    ///
+    /// The one capability here that must be opted into rather than assumed. The others cost a
+    /// wasted round trip when guessed wrong; this one takes the request down - Ollama answers a
+    /// thinking request to a model that cannot think with an error, not by ignoring it. So null
+    /// means "do not send it", and only an explicit true turns the setting on.
+    /// </summary>
+    public bool? Reasoning { get; set; }
+
     public bool? Streaming { get; set; }
 
     /// <summary>Context window in tokens, when known. Reporting only; nothing enforces it yet.</summary>
@@ -99,6 +109,7 @@ public sealed class ModelCapabilityRegistry : IModelCapabilityRegistry
             StructuredOutput = SupportsStructuredOutput(modelId),
             Vision = configured?.Vision,
             Streaming = configured?.Streaming,
+            Reasoning = configured?.Reasoning,
             ContextTokens = configured?.ContextTokens
         };
     }

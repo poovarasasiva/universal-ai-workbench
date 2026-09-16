@@ -79,6 +79,9 @@ builder.Services.AddOptions<ApprovalOptions>()
 builder.Services.AddOptions<NotificationOptions>()
     .Bind(builder.Configuration.GetSection(NotificationOptions.SectionName))
     .ValidateDataAnnotations().ValidateOnStart();
+builder.Services.AddOptions<ModelReasoningOptions>()
+    .Bind(builder.Configuration.GetSection(ModelReasoningOptions.SectionName));
+
 builder.Services.AddOptions<ModelSelectionOptions>()
     .Bind(builder.Configuration.GetSection(ModelSelectionOptions.SectionName));
 
@@ -514,6 +517,18 @@ using (var validation = app.Services.CreateScope())
         "{Permissions} permission(s) defined across the platform and {Modules} module(s).",
         permissions.All.Count,
         validation.ServiceProvider.GetRequiredService<ModuleRegistry>().Modules.Count);
+
+    // Reported at startup because the whole failure mode of this setting is looking applied when
+    // it is not. An operator who configured effort and sees nothing here knows immediately that
+    // the section did not bind, rather than concluding the model is ignoring it.
+    var reasoning = validation.ServiceProvider
+        .GetRequiredService<Microsoft.Extensions.Options.IOptions<ModelReasoningOptions>>().Value;
+
+    app.Logger.LogInformation(
+        "Reasoning effort configured for: {Roles}",
+        reasoning.Roles.Count == 0
+            ? "nothing"
+            : string.Join(", ", reasoning.Roles.Select(entry => $"{entry.Key}={entry.Value}")));
 }
 
 app.Run();

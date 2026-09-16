@@ -23,6 +23,7 @@ public sealed class ChatService
 {
     private readonly IModelRouter _router;
     private readonly IModelSelectionPolicy _selection;
+    private readonly ModelReasoningPolicy _reasoning;
     private readonly InputGuardrail _guardrail;
     private readonly AttachmentGuardrail _attachments;
     private readonly IOptionsMonitor<AiOptions> _aiOptions;
@@ -31,6 +32,7 @@ public sealed class ChatService
     public ChatService(
         IModelRouter router,
         IModelSelectionPolicy selection,
+        ModelReasoningPolicy reasoning,
         InputGuardrail guardrail,
         AttachmentGuardrail attachments,
         IOptionsMonitor<AiOptions> aiOptions,
@@ -38,6 +40,7 @@ public sealed class ChatService
     {
         _router = router;
         _selection = selection;
+        _reasoning = reasoning;
         _guardrail = guardrail;
         _attachments = attachments;
         _aiOptions = aiOptions;
@@ -373,6 +376,10 @@ public sealed class ChatService
         return new ChatOptions
         {
             ModelId = modelId,
+
+            // Null when the role is unconfigured, which leaves the provider on its own default.
+            // Sending None everywhere instead would tell every reasoning model not to think.
+            Reasoning = _reasoning.For(role, modelId),
             Temperature = (float)options.Temperature,
             MaxOutputTokens = options.MaxOutputTokens,
             Tools = tools

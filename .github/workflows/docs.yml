@@ -63,13 +63,13 @@ jobs:
 
       # onBrokenLinks is 'throw', so a link to a renamed page fails here rather than reaching a
       # reader who trusts it. That is the whole point of building in CI as well as on Netlify.
-      # Creates the Pages site on first run rather than requiring somebody to find the setting.
-      # Skipped while the repository is private, where it would only produce a 422.
+      # Reads the Pages configuration. It does NOT create the site: enablement:true fails with
+      # "Resource not accessible by integration", because GITHUB_TOKEN cannot create a Pages site
+      # however its permissions are set. The site was created once with an owner credential
+      # (POST /repos/:owner/:repo/pages with build_type=workflow); this step only reads it back.
       - name: Configure Pages
         if: github.event.repository.private == false && github.event_name != 'pull_request'
         uses: actions/configure-pages@v5
-        with:
-          enablement: true
 
       - name: Build
         working-directory: website

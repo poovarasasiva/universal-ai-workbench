@@ -55,9 +55,12 @@ evidence in [PROGRESS.md](PROGRESS.md):
 | 9 | Scheduler, sub-agent delegation, A2A, MCP credentials | Done, with A2A interop unverified |
 
 **596 unit tests, 23 integration tests against a real PostgreSQL, 188 frontend tests and 30 evals
-pass**, and a mutation check confirms the frontend suite would catch five specific regressions. The
-full CI workflow has been run locally end to end; every job passes except CodeQL, which needs
-infrastructure this machine does not have.
+pass**, and a mutation check confirms the frontend suite would catch five specific regressions.
+
+CI is green on GitHub Actions - all eight jobs, including both CodeQL analyses, which had previously
+only been claimed rather than run. The integration tests start their own PostgreSQL through
+Testcontainers on the runner, so the rules enforced by the schema rather than by C# - two approvers
+must be two different people - are checked on every push rather than only on one laptop.
 
 **The honest gaps**, both of the same kind — built, reasoned about, never exercised against the
 real thing:

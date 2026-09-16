@@ -473,6 +473,21 @@ internal sealed class BudgetGuard
             }
         }
 
+        // Money, checked the same way and for the same reason: between steps, because a model call
+        // cannot be stopped halfway and refunded. A run that crosses the line stops with what it
+        // has established rather than failing, which is why this raises an interrupt and not an
+        // error.
+        //
+        // Null cost means no priced call has been made, and a cost budget cannot stop a run whose
+        // price nobody has stated. The token and duration budgets still bound it.
+        if (reason is null
+            && _budget.MaxCost is { } maxCost
+            && AmbientRunTokens.Current?.Cost is { } spentMoney
+            && spentMoney > maxCost)
+        {
+            reason = $"The agent's {maxCost} cost budget was reached after {spentMoney:0.####}.";
+        }
+
         if (reason is not null)
         {
             _logger.LogInformation("Agent run stopped at its budget: {Reason}", reason);

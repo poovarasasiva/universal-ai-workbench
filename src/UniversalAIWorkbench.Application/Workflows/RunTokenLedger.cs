@@ -31,6 +31,49 @@ public sealed class RunTokenLedger
     /// </summary>
     public long ReportedCalls => Interlocked.Read(ref _reportedCalls);
 
+    /// <summary>
+    /// What this run has cost so far, or null when nothing it called had a price.
+    ///
+    /// Accumulated as calls happen rather than derived at the end from token totals, because a run
+    /// can use several models and their prices differ - totalling the tokens and multiplying by one
+    /// price would be wrong in whichever direction the cheaper model was used more.
+    ///
+    /// Null rather than zero when no priced call has been made. "This cost nothing" and "nobody
+    /// has priced what this used" are different facts, and a budget that treats the second as the
+    /// first would never stop anything on an unpriced model.
+    /// </summary>
+    public decimal? Cost
+    {
+        get
+        {
+            lock (_costLock)
+            {
+                return _pricedCalls == 0 ? null : _cost;
+            }
+        }
+    }
+
+    private readonly Lock _costLock = new();
+    private decimal _cost;
+    private long _pricedCalls;
+
+    /// <summary>Adds the cost of one call. Ignored when the model has no price.</summary>
+    public void AddCost(decimal? cost)
+    {
+        if (cost is not { } amount)
+        {
+            return;
+        }
+
+        // A lock rather than Interlocked: decimal is not one of the types Interlocked handles, and
+        // the contention here is a handful of model calls per run.
+        lock (_costLock)
+        {
+            _cost += amount;
+            _pricedCalls++;
+        }
+    }
+
     public void Add(long? inputTokens, long? outputTokens)
     {
         if (inputTokens is null && outputTokens is null)

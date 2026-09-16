@@ -21,9 +21,17 @@ namespace UniversalAIWorkbench.Application.Quotas;
 /// </summary>
 public sealed class TokenQuotaExceededException : Exception
 {
-    public TokenQuotaExceededException(string message) : base(message)
-    {
-    }
+    public TokenQuotaExceededException(string message, string code = "quota.tokens_exhausted")
+        : base(message) => Code = code;
+
+    /// <summary>
+    /// The stable error code, carried so the response says which allowance ran out.
+    ///
+    /// Without it the handler reported every exhausted budget as quota.tokens_exhausted while the
+    /// message spoke about money - a client matching on the code would have handled a spending
+    /// limit as a token limit, and the two have different remedies.
+    /// </summary>
+    public string Code { get; }
 }
 
 /// <param name="Used">Tokens already consumed by this tenant today.</param>
@@ -46,6 +54,10 @@ public interface ITokenQuotaStore
 {
     Task<long> GetUsedAsync(string tenantId, DateOnly day, CancellationToken cancellationToken);
 
+    /// <summary>What the tenant has spent today, and what one of its users has.</summary>
+    Task<(decimal Tenant, decimal User)> GetSpendAsync(
+        string tenantId, string userId, DateOnly day, CancellationToken cancellationToken);
+
     /// <summary>
     /// Adds usage atomically, creating the day's row if it does not exist.
     ///
@@ -53,7 +65,13 @@ public interface ITokenQuotaStore
     /// concurrently, and a lost update here is a tenant that quietly gets more than its budget.
     /// </summary>
     Task AddAsync(
-        string tenantId, DateOnly day, long inputTokens, long outputTokens, CancellationToken cancellationToken);
+        string tenantId,
+        string userId,
+        DateOnly day,
+        long inputTokens,
+        long outputTokens,
+        decimal cost,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -87,7 +105,25 @@ public sealed class TokenQuotaGuard
         _logger = logger;
     }
 
-    public bool IsEnabled => _options.CurrentValue.DailyTokensPerTenant > 0;
+    /// <summary>
+    /// Whether any allowance is configured - tokens or money.
+    ///
+    /// All three, not just the token one. The metering middleware skips both the check and the
+    /// recording when this is false, so a deployment that set only a cost budget would have its
+    /// spend neither counted nor enforced: the budget would sit in configuration looking applied
+    /// and stop nothing. Found by setting exactly that and watching no usage row appear.
+    /// </summary>
+    public bool IsEnabled
+    {
+        get
+        {
+            var options = _options.CurrentValue;
+
+            return options.DailyTokensPerTenant > 0
+                || options.DailyCostPerTenant > 0
+                || options.DailyCostPerUser > 0;
+        }
+    }
 
     public async Task<QuotaState> GetStateAsync(string tenantId, CancellationToken cancellationToken)
     {
@@ -109,30 +145,95 @@ public sealed class TokenQuotaGuard
     /// A Result rather than an exception, because being out of budget is an expected outcome that
     /// a caller should report to the user, not a fault.
     /// </summary>
-    public async Task<Result> CheckAsync(string tenantId, CancellationToken cancellationToken)
+    public async Task<Result> CheckAsync(
+        string tenantId, string? userId, CancellationToken cancellationToken)
     {
         var state = await GetStateAsync(tenantId, cancellationToken).ConfigureAwait(false);
 
-        if (!state.IsExhausted)
+        if (state.IsExhausted)
+        {
+            _logger.LogWarning(
+                "Tenant {TenantId} has used {Used} of {Limit} tokens today; refusing further model calls.",
+                tenantId, state.Used, state.Limit);
+
+            return Error.RateLimited(
+                "quota.tokens_exhausted",
+                $"This tenant has used its daily allowance of {state.Limit:N0} model tokens. "
+                + "It resets at midnight UTC.");
+        }
+
+        return await CheckSpendAsync(tenantId, userId, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Refuses when the tenant or the person has spent their daily money allowance.
+    ///
+    /// Money as well as tokens, because they stop tracking each other as soon as more than one
+    /// model is in use: the same token count is a different bill on a large model than on a small
+    /// one, and it is the bill somebody is accountable for.
+    ///
+    /// Only priced calls count. A deployment running entirely on local models has a spend of zero
+    /// and is bounded by the token allowance instead - which is the honest outcome, since nobody
+    /// has said those calls cost anything.
+    /// </summary>
+    private async Task<Result> CheckSpendAsync(
+        string tenantId, string? userId, CancellationToken cancellationToken)
+    {
+        var options = _options.CurrentValue;
+
+        if (options.DailyCostPerTenant <= 0 && options.DailyCostPerUser <= 0)
         {
             return Result.Success();
         }
 
-        _logger.LogWarning(
-            "Tenant {TenantId} has used {Used} of {Limit} tokens today; refusing further model calls.",
-            tenantId, state.Used, state.Limit);
+        var (tenantSpend, userSpend) = await _store
+            .GetSpendAsync(tenantId, userId ?? string.Empty, Today(), cancellationToken)
+            .ConfigureAwait(false);
 
-        return Error.RateLimited(
-            "quota.tokens_exhausted",
-            $"This tenant has used its daily allowance of {state.Limit:N0} model tokens. "
-            + "It resets at midnight UTC.");
+        if (options.DailyCostPerTenant > 0 && tenantSpend >= options.DailyCostPerTenant)
+        {
+            _logger.LogWarning(
+                "Tenant {TenantId} has spent {Spent} of {Limit} today; refusing further model calls.",
+                tenantId, tenantSpend, options.DailyCostPerTenant);
+
+            return Error.RateLimited(
+                "quota.cost_exhausted",
+                $"This tenant has spent its daily allowance of {options.DailyCostPerTenant}. "
+                + "It resets at midnight UTC.");
+        }
+
+        // The personal allowance applies to a person, so background work - which has no user -
+        // is bounded by the tenant's allowance alone. Charging unattributed work to whichever
+        // person last touched the flow would be worse than not charging it to anybody.
+        if (options.DailyCostPerUser > 0
+            && !string.IsNullOrEmpty(userId)
+            && userSpend >= options.DailyCostPerUser)
+        {
+            _logger.LogWarning(
+                "{UserId} has spent {Spent} of {Limit} today; refusing further model calls.",
+                userId, userSpend, options.DailyCostPerUser);
+
+            return Error.RateLimited(
+                "quota.user_cost_exhausted",
+                $"You have spent your daily allowance of {options.DailyCostPerUser}. "
+                + "It resets at midnight UTC.");
+        }
+
+        return Result.Success();
     }
 
     public Task RecordAsync(
-        string tenantId, long inputTokens, long outputTokens, CancellationToken cancellationToken) =>
+        string tenantId,
+        string? userId,
+        long inputTokens,
+        long outputTokens,
+        decimal cost,
+        CancellationToken cancellationToken) =>
         inputTokens + outputTokens <= 0
             ? Task.CompletedTask
-            : _store.AddAsync(tenantId, Today(), inputTokens, outputTokens, cancellationToken);
+            : _store.AddAsync(
+                tenantId, userId ?? string.Empty, Today(), inputTokens, outputTokens, cost,
+                cancellationToken);
 
     /// <summary>
     /// UTC, not local time.

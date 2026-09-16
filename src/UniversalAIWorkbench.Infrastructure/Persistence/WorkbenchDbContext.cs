@@ -296,11 +296,19 @@ public sealed class WorkbenchDbContext : DbContext
     {
         builder.Entity<TokenUsageRecord>(entity =>
         {
-            // Composite key rather than a surrogate: one row per tenant per day is the whole
-            // model, and the key states it. It also gives the upsert something to conflict on.
-            entity.HasKey(record => new { record.TenantId, record.UsageDate });
+            // Composite key rather than a surrogate: one row per tenant, user and day is the
+            // whole model, and the key states it. It also gives the upsert something to conflict
+            // on.
+            //
+            // The user is in the key so a personal allowance can be enforced. The tenant's own
+            // total is now a SUM over its users rather than one column - a few rows per tenant per
+            // day, indexed by the key's leading columns, which is a cheaper read than the per-user
+            // accounting is worth.
+            entity.HasKey(record => new { record.TenantId, record.UserId, record.UsageDate });
 
             entity.Property(record => record.TenantId).HasMaxLength(64);
+            entity.Property(record => record.UserId).HasMaxLength(128);
+            entity.Property(record => record.Cost).HasPrecision(18, 6);
         });
     }
 

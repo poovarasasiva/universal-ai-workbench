@@ -1,6 +1,8 @@
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using UniversalAIWorkbench.Application.Configuration;
 using UniversalAIWorkbench.Application.Quotas;
 
 namespace UniversalAIWorkbench.AI.Middleware;
@@ -49,7 +51,8 @@ internal sealed class TokenQuotaChatClient : DelegatingChatClient
         var response = await base.GetResponseAsync(messages, options, cancellationToken)
             .ConfigureAwait(false);
 
-        await RecordAsync(tenantId, response.Usage, cancellationToken).ConfigureAwait(false);
+        await RecordAsync(tenantId, response.ModelId ?? options?.ModelId, response.Usage, cancellationToken)
+            .ConfigureAwait(false);
 
         return response;
     }
@@ -70,7 +73,11 @@ internal sealed class TokenQuotaChatClient : DelegatingChatClient
                 {
                     // Recorded as it arrives rather than accumulated, so a stream the caller
                     // abandons halfway still bills for what was generated.
-                    await RecordAsync(tenantId, usage.Details, cancellationToken).ConfigureAwait(false);
+                    await RecordAsync(
+                            tenantId,
+                            update.ModelId ?? options?.ModelId,
+                            usage.Details,
+                            cancellationToken).ConfigureAwait(false);
                 }
             }
 
@@ -106,18 +113,20 @@ internal sealed class TokenQuotaChatClient : DelegatingChatClient
             return null;
         }
 
-        var decision = await guard.CheckAsync(tenantId, cancellationToken).ConfigureAwait(false);
+        var decision = await guard
+            .CheckAsync(tenantId, AmbientUser.Current, cancellationToken)
+            .ConfigureAwait(false);
 
         if (!decision.IsSuccess)
         {
-            throw new TokenQuotaExceededException(decision.Error!.Message);
+            throw new TokenQuotaExceededException(decision.Error!.Message, decision.Error.Code);
         }
 
         return tenantId;
     }
 
     private async Task RecordAsync(
-        string? tenantId, UsageDetails? usage, CancellationToken cancellationToken)
+        string? tenantId, string? modelId, UsageDetails? usage, CancellationToken cancellationToken)
     {
         if (tenantId is null || usage is null)
         {
@@ -131,8 +140,20 @@ internal sealed class TokenQuotaChatClient : DelegatingChatClient
             await scope.ServiceProvider.GetRequiredService<TokenQuotaGuard>()
                 .RecordAsync(
                     tenantId,
+                    AmbientUser.Current,
                     usage.InputTokenCount ?? 0,
                     usage.OutputTokenCount ?? 0,
+
+                    // Priced here, where the model is known. An unpriced model contributes zero,
+                    // which makes the recorded spend a floor on the bill rather than a guess at
+                    // it - the one direction a cost figure may safely be wrong in.
+                    scope.ServiceProvider
+                        .GetRequiredService<IOptionsMonitor<PricingOptions>>()
+                        .CurrentValue
+                        .CostOf(
+                            modelId ?? "unknown",
+                            usage.InputTokenCount ?? 0,
+                            usage.OutputTokenCount ?? 0) ?? 0m,
                     // Not the caller's token: the work is finished and the tokens are spent, so a
                     // cancelled request must still be accounted for. Otherwise cancelling becomes
                     // the way to use the model for free.

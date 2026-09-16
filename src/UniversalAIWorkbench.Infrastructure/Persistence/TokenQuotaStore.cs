@@ -25,14 +25,31 @@ public sealed class TokenQuotaStore : ITokenQuotaStore
         // Scoped by the tenant passed in, never by ambient context. The quota check runs where the
         // ambient tenant may be something else entirely, and a filter that quietly returned zero
         // would hand out an unlimited budget.
-        var used = await db.TokenUsage
+        // A SUM over the tenant's users rather than one column, since the row is now per user.
+        // Still a handful of rows on the key's leading columns.
+        return await db.TokenUsage
             .AsNoTracking()
             .Where(record => record.TenantId == tenantId && record.UsageDate == day)
-            .Select(record => (long?)record.TotalTokens)
-            .FirstOrDefaultAsync(cancellationToken)
+            .SumAsync(record => (long?)record.TotalTokens, cancellationToken)
+            .ConfigureAwait(false) ?? 0;
+    }
+
+    /// <summary>What the tenant has spent today, and what one user of it has.</summary>
+    public async Task<(decimal Tenant, decimal User)> GetSpendAsync(
+        string tenantId, string userId, DateOnly day, CancellationToken cancellationToken)
+    {
+        await using var db = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var rows = await db.TokenUsage
+            .AsNoTracking()
+            .Where(record => record.TenantId == tenantId && record.UsageDate == day)
+            .Select(record => new { record.UserId, record.Cost })
+            .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        return used ?? 0;
+        return (
+            rows.Sum(row => row.Cost),
+            rows.Where(row => row.UserId == userId).Sum(row => row.Cost));
     }
 
     /// <summary>
@@ -45,21 +62,24 @@ public sealed class TokenQuotaStore : ITokenQuotaStore
     /// </summary>
     public async Task AddAsync(
         string tenantId,
+        string userId,
         DateOnly day,
         long inputTokens,
         long outputTokens,
+        decimal cost,
         CancellationToken cancellationToken)
     {
         await using var db = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
-             INSERT INTO "TokenUsage" ("TenantId", "UsageDate", "InputTokens", "OutputTokens", "TotalTokens", "UpdatedAt")
-             VALUES ({tenantId}, {day}, {inputTokens}, {outputTokens}, {inputTokens + outputTokens}, {DateTimeOffset.UtcNow})
-             ON CONFLICT ("TenantId", "UsageDate") DO UPDATE SET
+             INSERT INTO "TokenUsage" ("TenantId", "UserId", "UsageDate", "InputTokens", "OutputTokens", "TotalTokens", "Cost", "UpdatedAt")
+             VALUES ({tenantId}, {userId}, {day}, {inputTokens}, {outputTokens}, {inputTokens + outputTokens}, {cost}, {DateTimeOffset.UtcNow})
+             ON CONFLICT ("TenantId", "UserId", "UsageDate") DO UPDATE SET
                  "InputTokens" = "TokenUsage"."InputTokens" + EXCLUDED."InputTokens",
                  "OutputTokens" = "TokenUsage"."OutputTokens" + EXCLUDED."OutputTokens",
                  "TotalTokens" = "TokenUsage"."TotalTokens" + EXCLUDED."TotalTokens",
+                 "Cost" = "TokenUsage"."Cost" + EXCLUDED."Cost",
                  "UpdatedAt" = EXCLUDED."UpdatedAt"
              """,
             cancellationToken).ConfigureAwait(false);

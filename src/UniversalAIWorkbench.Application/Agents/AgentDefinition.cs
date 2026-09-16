@@ -158,6 +158,20 @@ public sealed class AgentBudget
     [Range(1, 10_000_000)] public long? MaxTokens { get; set; }
 
     [Range(1, 3600)] public int? MaxDurationSeconds { get; set; }
+
+    /// <summary>
+    /// What one run of this agent may cost, in the pricing currency.
+    ///
+    /// Separate from MaxTokens rather than derived from it, because tokens and money stop tracking
+    /// each other the moment a run uses more than one model: the same token budget is a different
+    /// bill on a large model than on a small one. A deployment that cares about the bill should be
+    /// able to say so in the units of the bill.
+    ///
+    /// Only calls on priced models count towards it. A run entirely on unpriced models can never
+    /// exceed a cost budget - which is honest, since nobody has said what it costs - and is still
+    /// bounded by the token, step and duration budgets above.
+    /// </summary>
+    [Range(0.0001, 10_000)] public decimal? MaxCost { get; set; }
 }
 
 /// <summary>

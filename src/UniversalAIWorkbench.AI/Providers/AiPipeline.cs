@@ -32,7 +32,10 @@ internal static class AiPipeline
             .UseOpenTelemetry(loggerFactory, ActivitySourceName)
             // Records prompt/completion tokens where the provider reports them. Local providers
             // may omit usage entirely, which the tracker treats as "unknown", not zero.
-            .Use(next => new TokenUsageChatClient(next, tokenUsage))
+            .Use(next => new TokenUsageChatClient(
+                next,
+                tokenUsage,
+                services.GetRequiredService<IOptionsMonitor<PricingOptions>>()))
             // Above function invocation, so one budget check covers a whole tool-calling
             // conversation rather than each round trip inside it re-checking - and so a tenant
             // that runs out mid-conversation stops rather than finishing the loop it started.

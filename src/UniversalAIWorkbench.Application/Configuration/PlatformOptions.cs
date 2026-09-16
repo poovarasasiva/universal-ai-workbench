@@ -111,6 +111,26 @@ public sealed class QuotaOptions
     /// </summary>
     [Range(0, long.MaxValue)]
     public long DailyTokensPerTenant { get; set; }
+
+    /// <summary>
+    /// Money one tenant may spend per UTC day, in the pricing currency. Zero disables it.
+    ///
+    /// Separate from the token allowance rather than derived from it: the two stop tracking each
+    /// other the moment more than one model is in use, and it is the money somebody is accountable
+    /// for. A deployment on local models spends zero and is bounded by tokens alone.
+    /// </summary>
+    [Range(0, 1_000_000)]
+    public decimal DailyCostPerTenant { get; set; }
+
+    /// <summary>
+    /// Money one person may spend per UTC day. Zero disables it.
+    ///
+    /// Applies to people only. Background work has no user and is bounded by the tenant's
+    /// allowance - charging it to whoever last touched the flow would be worse than charging it to
+    /// nobody.
+    /// </summary>
+    [Range(0, 1_000_000)]
+    public decimal DailyCostPerUser { get; set; }
 }
 
 public sealed class RagOptions

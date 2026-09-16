@@ -110,7 +110,8 @@ public class ModelCapabilityRegistryTests
 
         foreach (var (model, caps) in configured)
         {
-            options.Models[model] = caps;
+            caps.Id = model;
+            options.Models.Add(caps);
         }
 
         return new ModelCapabilityRegistry(new StaticOptionsMonitor<ModelCapabilityOptions>(options));

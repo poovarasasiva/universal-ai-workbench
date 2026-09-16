@@ -74,9 +74,6 @@ public class PricingOptionsTests
 
     private static PricingOptions Priced(string model, decimal input, decimal output) => new()
     {
-        Models = new Dictionary<string, ModelPrice>(StringComparer.OrdinalIgnoreCase)
-        {
-            [model] = new() { InputPerMillion = input, OutputPerMillion = output }
-        }
+        Models = [new ModelPrice { Id = model, InputPerMillion = input, OutputPerMillion = output }]
     };
 }

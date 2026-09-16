@@ -112,7 +112,7 @@ public class WorkbenchAgentsTests
         if (toolCalling is not null)
         {
             // The fake router reports "fake-<role>" as the model id.
-            options.Models["fake-chat"] = new ModelCapabilities { ToolCalling = toolCalling };
+            options.Models.Add(new ModelCapabilities { Id = "fake-chat", ToolCalling = toolCalling });
         }
 
         return new WorkbenchAgents(

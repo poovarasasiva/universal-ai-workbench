@@ -64,3 +64,49 @@ public static class AmbientTenant
         }
     }
 }
+
+/// <summary>
+/// The user this execution path belongs to, or null outside a request.
+///
+/// Beside <see cref="AmbientTenant"/> and set by the same middleware, because the things that need
+/// it are the same singletons: the model pipeline meters every call and has no request to ask.
+/// Passing a user through every layer between an endpoint and a chat client would put an identity
+/// parameter on code whose only involvement is that it happens to sit in between.
+///
+/// Null is a real answer - a scheduled job has no user - and a null user is counted against the
+/// tenant but against nobody's personal allowance. Attributing background work to whichever person
+/// last touched the flow would be worse than not attributing it.
+/// </summary>
+public static class AmbientUser
+{
+    private static readonly AsyncLocal<string?> Value = new();
+
+    public static string? Current => Value.Value;
+
+    public static IDisposable Use(string? userId) => new Scope(userId);
+
+    private sealed class Scope : IDisposable
+    {
+        private readonly string? _previous;
+        private bool _disposed;
+
+        public Scope(string? userId)
+        {
+            _previous = Value.Value;
+            Value.Value = userId;
+        }
+
+        public void Dispose()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            // Restored rather than cleared, for the same reason as the tenant: the background
+            // runner processes one execution after another on the same flow.
+            Value.Value = _previous;
+            _disposed = true;
+        }
+    }
+}

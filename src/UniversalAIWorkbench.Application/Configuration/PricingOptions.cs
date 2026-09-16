@@ -5,6 +5,17 @@ namespace UniversalAIWorkbench.Application.Configuration;
 /// <summary>Price of one model, per million tokens, in <see cref="PricingOptions.Currency"/>.</summary>
 public sealed class ModelPrice
 {
+    /// <summary>
+    /// The model id, as the provider reports it - for example <c>qwen2.5:1.5b</c>.
+    ///
+    /// A value in a list rather than a dictionary key, and that is not a style preference. A colon
+    /// is the configuration path separator, and every Ollama tag contains one: as a key,
+    /// "qwen2.5:1.5b" binds as a section "qwen2.5" containing "1.5b", so the model is never found
+    /// and every priced call silently costs zero. Nobody noticed because the configured prices
+    /// were all zero, which is what you get either way.
+    /// </summary>
+    [Required] public string Id { get; set; } = string.Empty;
+
     [Range(0, 100_000)] public decimal InputPerMillion { get; set; }
     [Range(0, 100_000)] public decimal OutputPerMillion { get; set; }
 }
@@ -32,9 +43,8 @@ public sealed class PricingOptions
     [StringLength(3, MinimumLength = 3)]
     public string Currency { get; set; } = "USD";
 
-    /// <summary>Model id to price. Keys are matched exactly, then case-insensitively.</summary>
-    public IDictionary<string, ModelPrice> Models { get; set; } =
-        new Dictionary<string, ModelPrice>(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Prices, one entry per model. See <see cref="ModelPrice.Id"/> for why a list.</summary>
+    public IList<ModelPrice> Models { get; set; } = [];
 
     /// <summary>
     /// The cost of a call, or null when the model has no price configured.
@@ -45,7 +55,10 @@ public sealed class PricingOptions
     /// </summary>
     public decimal? CostOf(string modelId, long inputTokens, long outputTokens)
     {
-        if (!Models.TryGetValue(modelId, out var price))
+        var price = Models.FirstOrDefault(
+            entry => string.Equals(entry.Id, modelId, StringComparison.OrdinalIgnoreCase));
+
+        if (price is null)
         {
             return null;
         }

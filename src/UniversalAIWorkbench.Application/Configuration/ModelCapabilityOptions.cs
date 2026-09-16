@@ -5,6 +5,15 @@ namespace UniversalAIWorkbench.Application.Configuration;
 /// <summary>What a model can do. Null means nobody has said.</summary>
 public sealed class ModelCapabilities
 {
+    /// <summary>
+    /// The model id, as the provider reports it.
+    ///
+    /// A value rather than a dictionary key for the same reason as ModelPrice.Id: a colon is the
+    /// configuration path separator and every Ollama tag has one, so a keyed entry for
+    /// "qwen2.5:1.5b" is never found at lookup time.
+    /// </summary>
+    public string Id { get; set; } = string.Empty;
+
     public bool? ToolCalling { get; set; }
 
     /// <summary>Whether the provider can constrain decoding to a JSON schema.</summary>
@@ -47,8 +56,7 @@ public sealed class ModelCapabilityOptions
 {
     public const string SectionName = "ModelCapabilities";
 
-    public IDictionary<string, ModelCapabilities> Models { get; set; } =
-        new Dictionary<string, ModelCapabilities>(StringComparer.OrdinalIgnoreCase);
+    public IList<ModelCapabilities> Models { get; set; } = [];
 }
 
 /// <summary>
@@ -115,5 +123,6 @@ public sealed class ModelCapabilityRegistry : IModelCapabilityRegistry
     }
 
     private ModelCapabilities? Configured(string modelId) =>
-        _options.CurrentValue.Models.TryGetValue(modelId, out var capabilities) ? capabilities : null;
+        _options.CurrentValue.Models.FirstOrDefault(
+            entry => string.Equals(entry.Id, modelId, StringComparison.OrdinalIgnoreCase));
 }

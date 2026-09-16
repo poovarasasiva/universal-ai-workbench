@@ -1187,8 +1187,16 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<string>("UserId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
                     b.Property<DateOnly>("UsageDate")
                         .HasColumnType("date");
+
+                    b.Property<decimal>("Cost")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)");
 
                     b.Property<long>("InputTokens")
                         .HasColumnType("bigint");
@@ -1202,7 +1210,7 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.HasKey("TenantId", "UsageDate");
+                    b.HasKey("TenantId", "UserId", "UsageDate");
 
                     b.ToTable("TokenUsage");
                 });

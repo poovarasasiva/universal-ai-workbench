@@ -434,6 +434,15 @@ public sealed class TokenUsageRecord
 {
     public required string TenantId { get; set; }
 
+    /// <summary>
+    /// Who spent it, or empty for work no person asked for - a schedule, a background reconcile.
+    ///
+    /// Empty rather than null because it is part of the key, and a nullable key column makes every
+    /// upsert conflict clause conditional. "Nobody" is a real and common case here, and it gets one
+    /// row per tenant per day like any other spender.
+    /// </summary>
+    public string UserId { get; set; } = string.Empty;
+
     /// <summary>The UTC day this covers. UTC so a budget resets at one moment for every tenant.</summary>
     public DateOnly UsageDate { get; set; }
 
@@ -443,6 +452,15 @@ public sealed class TokenUsageRecord
 
     /// <summary>Denormalised so the quota check is a single column read on the hot path.</summary>
     public long TotalTokens { get; set; }
+
+    /// <summary>
+    /// What those tokens cost, for the calls that had a price.
+    ///
+    /// Accumulated rather than derived, because a day's tokens may span several models at
+    /// different prices and no single multiplication recovers that afterwards. Unpriced calls add
+    /// nothing, so this is a floor on the bill and never an overstatement.
+    /// </summary>
+    public decimal Cost { get; set; }
 
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 }

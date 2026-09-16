@@ -21,12 +21,86 @@ public class TokenQuotaGuardTests
             new StaticOptionsMonitor<QuotaOptions>(new QuotaOptions { DailyTokensPerTenant = dailyLimit }),
             NullLogger<TokenQuotaGuard>.Instance);
 
+    private static TokenQuotaGuard CostGuard(
+        FakeStore store, decimal perTenant = 0, decimal perUser = 0) =>
+        new(store,
+            new StaticOptionsMonitor<QuotaOptions>(new QuotaOptions
+            {
+                DailyCostPerTenant = perTenant,
+                DailyCostPerUser = perUser
+            }),
+            NullLogger<TokenQuotaGuard>.Instance);
+
+    [Fact]
+    public async Task RefusesWhenTheTenantHasSpentItsDailyMoney()
+    {
+        var store = new FakeStore { TenantSpend = 12.50m };
+
+        var decision = await CostGuard(store, perTenant: 10m)
+            .CheckAsync("acme", "alice", CancellationToken.None);
+
+        decision.IsSuccess.Should().BeFalse();
+        decision.Error!.Code.Should().Be("quota.cost_exhausted");
+    }
+
+    [Fact]
+    public async Task RefusesWhenOnePersonHasSpentTheirs()
+    {
+        // The tenant still has room; this person does not. Without a personal allowance one user
+        // can consume the whole organisation's budget before anyone else starts work.
+        var store = new FakeStore { TenantSpend = 12m, UserSpend = 6m };
+
+        var decision = await CostGuard(store, perTenant: 100m, perUser: 5m)
+            .CheckAsync("acme", "alice", CancellationToken.None);
+
+        decision.IsSuccess.Should().BeFalse();
+        decision.Error!.Code.Should().Be("quota.user_cost_exhausted");
+    }
+
+    [Fact]
+    public async Task BackgroundWorkIsBoundedByTheTenantAllowanceOnly()
+    {
+        // A schedule has no user. Charging it to whoever last touched the flow would be worse than
+        // charging it to nobody, so the personal allowance simply does not apply.
+        var store = new FakeStore { TenantSpend = 1m, UserSpend = 99m };
+
+        var decision = await CostGuard(store, perTenant: 100m, perUser: 5m)
+            .CheckAsync("acme", userId: null, CancellationToken.None);
+
+        decision.IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task SpendIsNotCheckedWhenNoMoneyBudgetIsSet()
+    {
+        // The default, and the laptop case. A deployment on local models spends zero and must not
+        // pay for a database read on every model call to establish that.
+        var store = new FakeStore { TenantSpend = 999m };
+
+        var decision = await CostGuard(store)
+            .CheckAsync("acme", "alice", CancellationToken.None);
+
+        decision.IsSuccess.Should().BeTrue();
+        store.SpendReads.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task TheRecordedCostIsCarriedThrough()
+    {
+        var store = new FakeStore();
+
+        await Guard(store, 1000)
+            .RecordAsync("acme", "alice", 600, 100, 0.0042m, CancellationToken.None);
+
+        store.WrittenCosts.Should().Equal(0.0042m);
+    }
+
     [Fact]
     public async Task AllowsACallWhenTheBudgetHasRoom()
     {
         var store = new FakeStore { Used = 400 };
 
-        var decision = await Guard(store, 1000).CheckAsync("acme", CancellationToken.None);
+        var decision = await Guard(store, 1000).CheckAsync("acme", "alice", CancellationToken.None);
 
         decision.IsSuccess.Should().BeTrue();
     }
@@ -36,7 +110,7 @@ public class TokenQuotaGuardTests
     {
         var store = new FakeStore { Used = 1000 };
 
-        var decision = await Guard(store, 1000).CheckAsync("acme", CancellationToken.None);
+        var decision = await Guard(store, 1000).CheckAsync("acme", "alice", CancellationToken.None);
 
         decision.IsSuccess.Should().BeFalse();
         decision.Error!.Code.Should().Be("quota.tokens_exhausted");
@@ -52,7 +126,7 @@ public class TokenQuotaGuardTests
     {
         // Off-by-one on a budget is the difference between "1000 tokens" meaning 1000 and 1001.
         var decision = await Guard(new FakeStore { Used = 1000 }, 1000)
-            .CheckAsync("acme", CancellationToken.None);
+            .CheckAsync("acme", "alice", CancellationToken.None);
 
         decision.IsSuccess.Should().BeFalse();
     }
@@ -65,7 +139,7 @@ public class TokenQuotaGuardTests
         var guard = Guard(new FakeStore { Used = long.MaxValue }, dailyLimit: 0);
 
         guard.IsEnabled.Should().BeFalse();
-        (await guard.CheckAsync("acme", CancellationToken.None)).IsSuccess.Should().BeTrue();
+        (await guard.CheckAsync("acme", "alice", CancellationToken.None)).IsSuccess.Should().BeTrue();
     }
 
     [Fact]
@@ -75,7 +149,7 @@ public class TokenQuotaGuardTests
         // to learn a number nobody uses.
         var store = new FakeStore { Used = 5 };
 
-        await Guard(store, dailyLimit: 0).CheckAsync("acme", CancellationToken.None);
+        await Guard(store, dailyLimit: 0).CheckAsync("acme", "alice", CancellationToken.None);
 
         store.Reads.Should().Be(0);
     }
@@ -87,7 +161,7 @@ public class TokenQuotaGuardTests
         // having no quota: the failure lands on people who did nothing.
         var store = new FakeStore();
 
-        await Guard(store, 1000).RecordAsync("acme", 600, 100, CancellationToken.None);
+        await Guard(store, 1000).RecordAsync("acme", "alice", 600, 100, 0m, CancellationToken.None);
 
         store.Written.Should().ContainSingle()
             .Which.Should().Be(("acme", 600L, 100L));
@@ -100,7 +174,7 @@ public class TokenQuotaGuardTests
         // fill the table with nothing and make "used 0 tokens" indistinguishable from "never asked".
         var store = new FakeStore();
 
-        await Guard(store, 1000).RecordAsync("acme", 0, 0, CancellationToken.None);
+        await Guard(store, 1000).RecordAsync("acme", "alice", 0, 0, 0m, CancellationToken.None);
 
         store.Written.Should().BeEmpty();
     }
@@ -137,16 +211,39 @@ public class TokenQuotaGuardTests
 
         public List<(string Tenant, long Input, long Output)> Written { get; } = [];
 
+        /// <summary>What the tenant and the user have spent, for the cost-budget tests.</summary>
+        public decimal TenantSpend { get; set; }
+
+        public decimal UserSpend { get; set; }
+
+        public List<decimal> WrittenCosts { get; } = [];
+
         public Task<long> GetUsedAsync(string tenantId, DateOnly day, CancellationToken cancellationToken)
         {
             Reads++;
             return Task.FromResult(Used);
         }
 
+        public int SpendReads { get; private set; }
+
+        public Task<(decimal Tenant, decimal User)> GetSpendAsync(
+            string tenantId, string userId, DateOnly day, CancellationToken cancellationToken)
+        {
+            SpendReads++;
+            return Task.FromResult((TenantSpend, UserSpend));
+        }
+
         public Task AddAsync(
-            string tenantId, DateOnly day, long inputTokens, long outputTokens, CancellationToken cancellationToken)
+            string tenantId,
+            string userId,
+            DateOnly day,
+            long inputTokens,
+            long outputTokens,
+            decimal cost,
+            CancellationToken cancellationToken)
         {
             Written.Add((tenantId, inputTokens, outputTokens));
+            WrittenCosts.Add(cost);
             return Task.CompletedTask;
         }
     }

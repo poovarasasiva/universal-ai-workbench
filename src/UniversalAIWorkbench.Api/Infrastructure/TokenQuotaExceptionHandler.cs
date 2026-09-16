@@ -50,7 +50,7 @@ public sealed class TokenQuotaExceptionHandler : IExceptionHandler
                 Detail = quota.Message,
                 Extensions =
                 {
-                    ["code"] = "quota.tokens_exhausted",
+                    ["code"] = quota.Code,
                     ["correlationId"] = context.Items[CorrelationIdMiddleware.HeaderName] as string
                 }
             },

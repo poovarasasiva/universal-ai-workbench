@@ -123,7 +123,8 @@ public class ModelReasoningPolicyTests
 
         foreach (var (model, described) in capabilities ?? [])
         {
-            registry.Models[model] = described;
+            described.Id = model;
+            registry.Models.Add(described);
         }
 
         return new ModelReasoningPolicy(

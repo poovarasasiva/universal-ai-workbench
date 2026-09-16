@@ -29,7 +29,12 @@ public sealed class AmbientTenantMiddleware
             ? context.User.FindFirstValue(CallerContextResolver.TenantClaim)
             : null;
 
+        var userId = context.User.Identity?.IsAuthenticated == true
+            ? context.User.FindFirstValue(System.Security.Claims.ClaimTypes.NameIdentifier)
+            : null;
+
         using var ambient = AmbientTenant.Use(tenantId);
+        using var ambientUser = AmbientUser.Use(userId);
 
         await _next(context);
     }

@@ -194,6 +194,10 @@ builder.Services.AddHostedService<StaleWorkflowReconciler>();
 // person who was never coming, indistinguishable in the queue from one still being considered.
 builder.Services.AddHostedService<ApprovalTimeoutService>();
 
+// Starts scheduled work by writing to the same queue a person would, so a scheduled run carries
+// the same tenancy, budgets and audit trail as one somebody asked for.
+builder.Services.AddHostedService<ScheduleService>();
+
 // Runs whether or not tracing is on, so that switching it off clears what was already collected
 // rather than leaving it until somebody switches it back on.
 builder.Services.AddHostedService<TraceRetentionService>();
@@ -462,6 +466,7 @@ app.MapTraceEndpoints();
 app.MapAgentEndpoints();
 app.MapMemoryEndpoints();
 app.MapUsageEndpoints();
+app.MapScheduleEndpoints();
 app.MapEvaluationEndpoints();
 app.MapFeedbackEndpoints();
 app.MapDocumentEndpoints();

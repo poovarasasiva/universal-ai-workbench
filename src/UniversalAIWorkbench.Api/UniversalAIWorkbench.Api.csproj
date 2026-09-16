@@ -5,6 +5,7 @@
     <ProjectReference Include="..\UniversalAIWorkbench.Modules.HrPolicy\UniversalAIWorkbench.Modules.HrPolicy.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="Cronos" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" />

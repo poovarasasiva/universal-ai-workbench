@@ -16,6 +16,10 @@
     <PackageVersion Include="Azure.Storage.Blobs" Version="12.29.2" />
     <PackageVersion Include="Azure.Extensions.AspNetCore.Configuration.Secrets" Version="1.5.2" />
     <PackageVersion Include="Azure.Monitor.OpenTelemetry.Exporter" Version="1.9.0" />
+    <!-- Cron parsing only. Schedule arithmetic looks trivial and is not: DST transitions, the
+         29th of February, and "last weekday of the month" are where hand-rolled versions quietly
+         fire twice or not at all. -->
+    <PackageVersion Include="Cronos" Version="0.13.0" />
     <PackageVersion Include="ModelContextProtocol" Version="2.2.0" />
     <!-- Validates an external MCP server's declared input schema against the arguments a model
          produced, before the call is made. Hand-rolling this would be both more code and less

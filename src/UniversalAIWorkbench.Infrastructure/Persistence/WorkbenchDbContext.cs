@@ -35,6 +35,7 @@ public sealed class WorkbenchDbContext : DbContext
     public DbSet<RunEvent> RunEvents => Set<RunEvent>();
     public DbSet<RunCheckpoint> RunCheckpoints => Set<RunCheckpoint>();
     public DbSet<CapabilityExecution> CapabilityExecutions => Set<CapabilityExecution>();
+    public DbSet<Schedule> Schedules => Set<Schedule>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -240,6 +241,22 @@ public sealed class WorkbenchDbContext : DbContext
 
             entity.HasQueryFilter(approval => _tenantProvider.TenantId == null
                 || approval.TenantId == _tenantProvider.TenantId);
+        });
+
+        builder.Entity<Schedule>(entity =>
+        {
+            entity.Property(schedule => schedule.Name).HasMaxLength(128).IsRequired();
+            entity.Property(schedule => schedule.Cron).HasMaxLength(128).IsRequired();
+            entity.Property(schedule => schedule.Target).HasMaxLength(128).IsRequired();
+            entity.Property(schedule => schedule.RunAsUser).HasMaxLength(128).IsRequired();
+            entity.Property(schedule => schedule.RunAsRoles).HasMaxLength(256).IsRequired();
+            entity.Property(schedule => schedule.CreatedBy).HasMaxLength(128).IsRequired();
+
+            // The sweep's only query: enabled schedules that are due. Indexed so it stays an
+            // indexed range scan rather than a table scan every minute of every day.
+            entity.HasIndex(schedule => new { schedule.Enabled, schedule.NextDueAt });
+
+            ApplyTenantConventions(entity);
         });
 
         builder.Entity<ApprovalVote>(entity =>

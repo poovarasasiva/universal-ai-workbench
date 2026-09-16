@@ -5,6 +5,8 @@ using Microsoft.EntityFrameworkCore;
 using UniversalAIWorkbench.AI.Agents;
 using UniversalAIWorkbench.Api.Infrastructure;
 using UniversalAIWorkbench.Application.Agents;
+using UniversalAIWorkbench.Application.Audit;
+using UniversalAIWorkbench.Domain.Security;
 using UniversalAIWorkbench.Application.Workflows;
 using UniversalAIWorkbench.Domain.Common;
 using UniversalAIWorkbench.Domain.Entities;
@@ -20,6 +22,20 @@ public sealed record StartWorkflowRequest
 
     /// <summary>Explicit workflow name. When omitted the intent router chooses one.</summary>
     public string? Workflow { get; init; }
+}
+
+/// <summary>An answer to the question a paused run asked.</summary>
+public sealed record WorkflowAnswerRequest
+{
+    /// <summary>
+    /// What the person said.
+    ///
+    /// Bounded because it goes into a model prompt: an unbounded answer is a way to push the rest
+    /// of the run's context out of the window, which would make the agent forget the task it was
+    /// answering a question about.
+    /// </summary>
+    [Required, StringLength(2_000, MinimumLength = 1)]
+    public string Answer { get; init; } = string.Empty;
 }
 
 public static class WorkflowEndpoints
@@ -75,6 +91,10 @@ public static class WorkflowEndpoints
             .WithName("ResumeWorkflow")
             .WithSummary("Returns a paused run to the queue.")
             .RequireRateLimiting(RateLimiting.Api);
+
+        group.MapPost("/{id:guid}/answer", AnswerAsync)
+            .WithName("AnswerWorkflowQuestion")
+            .WithSummary("Answers the question a paused run asked, and lets it continue.");
 
         group.MapPost("/{id:guid}/cancel", CancelAsync)
             .WithName("CancelWorkflow")
@@ -410,6 +430,91 @@ public static class WorkflowEndpoints
         runner.Notify();
 
         return TypedResults.Accepted($"/api/workflows/{id}", new { workflowId = id, status = "Pending" });
+    }
+
+    /// <summary>
+    /// Answers the question a run asked, and puts it back on the queue.
+    ///
+    /// <b>Only the person who started the run may answer it.</b> That is not politeness about
+    /// whose run it is: the answer is appended to the input of a run executing under the
+    /// requester's permissions, so anyone else who could answer would have a way to put chosen
+    /// text into another person's model context and have it acted on with their access. The
+    /// question is also, by construction, for something only they know.
+    ///
+    /// A colleague who does know the answer tells the requester, who answers. That is a worse
+    /// workflow and a much better boundary.
+    /// </summary>
+    private static async Task<IResult> AnswerAsync(
+        Guid id,
+        [FromBody] WorkflowAnswerRequest request,
+        HttpContext context,
+        WorkbenchDbContext db,
+        IBackgroundWorkflowRunner runner,
+        IAuditSink audit,
+        TenantProvider tenantProvider,
+        IHostEnvironment environment,
+        CancellationToken cancellationToken)
+    {
+        var caller = CallerContextResolver.Resolve(context, environment);
+        tenantProvider.Assign(caller.TenantId);
+
+        var run = await db.WorkflowExecutions
+            .FirstOrDefaultAsync(record => record.Id == id, cancellationToken);
+
+        if (run is null)
+        {
+            return Error.NotFound("workflow.not_found", "No such workflow run.").ToProblem(context);
+        }
+
+        if (run.Status != WorkflowStatus.WaitingForInput || run.PendingQuestion is null)
+        {
+            return Error.Conflict(
+                    "workflow.not_waiting_for_input", "That run is not waiting for an answer.")
+                .ToProblem(context);
+        }
+
+        if (!string.Equals(run.RequestedBy, caller.UserId, StringComparison.OrdinalIgnoreCase))
+        {
+            return Error.Forbidden(
+                    "workflow.not_your_question",
+                    "Only the person who started this run can answer its questions.")
+                .ToProblem(context);
+        }
+
+        run.Answer = request.Answer.Trim();
+        run.AnsweredBy = caller.UserId;
+        run.AnsweredAt = DateTimeOffset.UtcNow;
+
+        // Back to Pending, and released, so any worker can pick it up - the one that parked it
+        // may be long gone.
+        run.Status = WorkflowStatus.Pending;
+        run.ClaimedBy = null;
+        run.LeaseExpiresAt = null;
+
+        await db.SaveChangesAsync(cancellationToken);
+
+        // Audited because the answer becomes part of how the run reached its conclusion. A
+        // record showing the agent asking, and then a decision, with nobody having answered,
+        // describes something that did not happen.
+        await audit.WriteAsync(
+            new AuditEntry
+            {
+                CorrelationId = caller.CorrelationId,
+                TenantId = caller.TenantId,
+                UserId = caller.UserId,
+                Action = "workflow.question_answered",
+                Resource = id.ToString(),
+                Risk = RiskLevel.Read,
+                Result = "answered",
+                TimestampUtc = DateTimeOffset.UtcNow,
+            },
+            cancellationToken);
+
+        runner.Notify();
+
+        return TypedResults.Accepted(
+            $"/api/workflows/{id}",
+            new { workflowId = id, status = "Pending", answered = true });
     }
 
     private static IResult CancelAsync(

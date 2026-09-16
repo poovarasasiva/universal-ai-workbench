@@ -21,6 +21,25 @@ public static class PlanErrors
     /// interrupt event for every one of them, all saying the same thing.
     /// </summary>
     public const string BudgetExhausted = "agent.budget_exhausted";
+
+    /// <summary>
+    /// The agent asked the person a question and cannot continue until it is answered.
+    ///
+    /// Stops the plan for the same reason a budget does, and for a sharper one: an agent that
+    /// asked a question and then kept going would answer it itself, which is exactly the guess the
+    /// question was raised to avoid.
+    /// </summary>
+    public const string NeedsClarification = "agent.needs_clarification";
+
+    /// <summary>
+    /// Whether this error means "stop the run" rather than "this step failed".
+    ///
+    /// A set rather than a chain of comparisons, because the executor asks this in two places and
+    /// the two drifted apart the first time a code was added - one of them kept walking the plan
+    /// after the other had decided to stop.
+    /// </summary>
+    public static bool StopsTheRun(string? code) =>
+        code is BudgetExhausted or NeedsClarification;
 }
 
 /// <summary>What happened to one step.</summary>

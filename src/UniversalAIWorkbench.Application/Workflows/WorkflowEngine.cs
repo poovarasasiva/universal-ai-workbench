@@ -178,6 +178,29 @@ public sealed class WorkflowEngine
                 return result;
             }
 
+            if (result.Value.AnswerRequired)
+            {
+                // Suspended waiting on the requester, not on an approver. Durable for the same
+                // reason: a person may answer minutes later, from a different request, and quite
+                // possibly against a different process.
+                await _stateStore
+                    .MarkWaitingForInputAsync(
+                        executionId, result.Value.PendingQuestion!.Question, cancellationToken)
+                    .ConfigureAwait(false);
+
+                await _journal
+                    .AppendAsync(executionId, RunEventType.InterruptRaised, cancellationToken,
+                        definition.Name,
+                        new { kind = "clarification", question = result.Value.PendingQuestion.Question })
+                    .ConfigureAwait(false);
+
+                _logger.LogInformation(
+                    "Workflow {Workflow} suspended after {Elapsed}ms: it asked a question.",
+                    definition.Name, stopwatch.ElapsedMilliseconds);
+
+                return result;
+            }
+
             if (result.Value.ApprovalRequired)
             {
                 // Suspended, not finished. The state is durable so the run can be resumed by a

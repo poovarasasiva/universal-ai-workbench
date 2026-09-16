@@ -262,6 +262,10 @@ public interface IWorkflowStateStore
 
     Task MarkWaitingForApprovalAsync(Guid executionId, CancellationToken cancellationToken);
 
+    /// <summary>Suspends the run with a question only the requester can answer.</summary>
+    Task MarkWaitingForInputAsync(
+        Guid executionId, string question, CancellationToken cancellationToken);
+
     Task<Guid> BeginStepAsync(
         Guid executionId, int sequence, string actor, string name, CancellationToken cancellationToken);
 

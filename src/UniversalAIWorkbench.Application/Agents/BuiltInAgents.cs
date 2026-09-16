@@ -42,6 +42,10 @@ public static class BuiltInAgents
                 // reaching the internet, whoever is asking.
                 Capabilities =
                 [
+                    // First on purpose. Small models weight tool order, and the one that prevents
+                    // a fabricated identifier is worth more than any of the lookups below it.
+                    "ask_user",
+
                     "get_order_status",
                     "get_customer_orders",
                     "search_orders",
@@ -56,7 +60,16 @@ public static class BuiltInAgents
 
                     Rules:
                     - Use a tool for every factual claim about orders, customers or incidents.
-                    - Never guess an identifier. If you do not have one, use a search tool to find it.
+                    - Never invent an identifier. If the request does not contain one, you do not
+                      have one: do not put a plausible-looking code into a tool call.
+                    - When you need an identifier the request did not give you, call ask_user. Do
+                      this BEFORE calling any other tool, not after one fails.
+                    - If a search returns several things the request could mean, call ask_user
+                      rather than choosing one. Picking the likeliest is a guess in a confident tone.
+                    - Do not answer a question in prose when you could call ask_user. Writing
+                      "could you confirm the order code?" as your final answer ends the run and
+                      nobody is asked; calling ask_user actually asks them.
+                    - Do not use ask_user for anything a tool could tell you.
                     - Report exactly what the tool returned, including when it returned nothing.
                     - A not-found result means the record does not exist or is not visible to this user.
                       Report that plainly; do not substitute a similar record.

@@ -35,6 +35,27 @@ public sealed class WorkflowExecution : TenantEntity
     /// <summary>Serialized final result, populated only on completion.</summary>
     public string? Result { get; set; }
 
+    /// <summary>
+    /// What the agent asked the requester, while it is waiting for an answer.
+    ///
+    /// Cleared when answered, so a run carries at most one open question - see
+    /// <see cref="ClarificationCollector"/> for why one rather than a queue.
+    /// </summary>
+    public string? PendingQuestion { get; set; }
+
+    /// <summary>
+    /// What they said.
+    ///
+    /// Kept after the run resumes rather than consumed, because it is part of how the run reached
+    /// its answer: an audit that shows the agent asking and then shows a conclusion, with the
+    /// human's contribution missing, describes a decision nobody can reconstruct.
+    /// </summary>
+    public string? Answer { get; set; }
+
+    public string? AnsweredBy { get; set; }
+
+    public DateTimeOffset? AnsweredAt { get; set; }
+
     /// <summary>Safe error message. Internal detail stays in the logs.</summary>
     public string? Error { get; set; }
 
@@ -181,7 +202,17 @@ public enum WorkflowStatus
     /// meaning. The claim query matches Pending and lapsed-lease Running only, so a paused row is
     /// invisible to workers without the query knowing this value exists.
     /// </summary>
-    Paused = 6
+    Paused = 6,
+
+    /// <summary>
+    /// Stopped because the agent asked the requester a question.
+    ///
+    /// Distinct from WaitingForApproval, which it superficially resembles. The difference is who
+    /// is being asked and what for: an approval asks a second person to permit something, a
+    /// question asks the requester for a fact only they have. Collapsing them would put questions
+    /// into the approvers' queue, where the people who can answer are not the people looking.
+    /// </summary>
+    WaitingForInput = 7
 }
 
 /// <summary>

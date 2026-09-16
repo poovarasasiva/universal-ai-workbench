@@ -183,6 +183,10 @@ public sealed class AgentRuntime
     {
         var interrupted = AgentInterrupt.None;
 
+        // Scoped to this run. The tool factory and the chat pipeline are cached singletons, so
+        // there is no per-run object to hand a collector to - see AmbientClarification.
+        var clarification = AmbientClarification.Begin();
+
         var execution = await _planner.ExecuteAsync(
                 goal,
                 definition.Capabilities.ToList(),
@@ -203,8 +207,29 @@ public sealed class AgentRuntime
                         return Error.Workflow(PlanErrors.BudgetExhausted, reason!);
                     }
 
-                    return await RunStepAsync(definition, step, inputs, context, token)
+                    var outcome = await RunStepAsync(definition, step, inputs, context, token)
                         .ConfigureAwait(false);
+
+                    // Checked after the step, not before: the question is raised by a tool call
+                    // inside it, and the step that asked has still done useful work worth keeping.
+                    //
+                    // Stopping here rather than letting the plan run on is the whole point. An
+                    // agent that asked a question and then carried on would answer it itself,
+                    // which is precisely the guess the tool exists to replace.
+                    if (clarification.Request is { } question)
+                    {
+                        interrupted = AgentInterrupt.NeedsClarification;
+
+                        await _journal
+                            .AppendAsync(context.ExecutionId, RunEventType.InterruptRaised, token,
+                                definition.Name,
+                                new { kind = "clarification", question = question.Question })
+                            .ConfigureAwait(false);
+
+                        return Error.Workflow(PlanErrors.NeedsClarification, question.Question);
+                    }
+
+                    return outcome;
                 },
                 cancellationToken)
             .ConfigureAwait(false);
@@ -233,9 +258,17 @@ public sealed class AgentRuntime
         return Result<AgentRunResult>.Success(new AgentRunResult(
             Compose(goal, plan, interrupted),
             interrupted,
-            interrupted == AgentInterrupt.BudgetExhausted
-                ? "The run reached its budget and stopped with what it had established."
-                : null,
+            interrupted switch
+            {
+                AgentInterrupt.BudgetExhausted =>
+                    "The run reached its budget and stopped with what it had established.",
+
+                // The question itself, verbatim. This is what a person is shown and what they
+                // answer, so paraphrasing it here would change what they were asked.
+                AgentInterrupt.NeedsClarification => clarification.Request?.Question,
+
+                _ => null
+            },
             plan.Steps.Count,
             execution.Value.Replans,
             evidence));

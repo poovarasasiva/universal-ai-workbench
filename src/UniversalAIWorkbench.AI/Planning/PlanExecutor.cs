@@ -175,7 +175,7 @@ public sealed class PlanExecutor
                 }))
                 .ConfigureAwait(false);
 
-            if (outcomes.Any(outcome => outcome == StepOutcome.OutOfBudget))
+            if (outcomes.Any(outcome => outcome == StepOutcome.Interrupted))
             {
                 // The engine refused a step. Answering with what we have is the right behaviour at
                 // a ceiling - throwing would discard the work already done to enforce a bound that
@@ -290,7 +290,13 @@ public sealed class PlanExecutor
         Failed,
 
         /// <summary>The engine refused the step because the run is at its ceiling.</summary>
-        OutOfBudget
+        /// <summary>
+        /// The run stopped for a reason that is not this step's fault - a budget ceiling, or a
+        /// question waiting on a person. Named for the category rather than for the budget,
+        /// because it covers both and a name that mentions only one invites the next reader to
+        /// add a second nearly-identical outcome.
+        /// </summary>
+        Interrupted
     }
 
     private static async Task<StepOutcome> RunOneAsync(
@@ -309,7 +315,7 @@ public sealed class PlanExecutor
 
         if (scope is null)
         {
-            return StepOutcome.OutOfBudget;
+            return StepOutcome.Interrupted;
         }
 
         step.Status = PlanStepStatus.Running;
@@ -325,14 +331,17 @@ public sealed class PlanExecutor
 
         var result = await runStep(step, inputs, cancellationToken).ConfigureAwait(false);
 
-        if (!result.IsSuccess && result.Error!.Code == PlanErrors.BudgetExhausted)
+        if (!result.IsSuccess && PlanErrors.StopsTheRun(result.Error!.Code))
         {
-            // Not this step's failure - the run's. Every remaining step would fail identically, so
-            // the plan stops here instead of walking the rest of the graph to say so repeatedly.
+            // Not this step's failure - the run's. Either the budget is gone or the agent is
+            // waiting on a person, and in both cases every remaining step would end the same way,
+            // so the plan stops here rather than walking the rest of the graph to say so
+            // repeatedly. Left Pending, not Failed: nothing about this step went wrong, and a
+            // resumed run should be able to pick it up.
             step.Status = PlanStepStatus.Pending;
             await scope.FailAsync(result.Error.Message, cancellationToken).ConfigureAwait(false);
 
-            return StepOutcome.OutOfBudget;
+            return StepOutcome.Interrupted;
         }
 
         if (result.IsSuccess)

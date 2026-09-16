@@ -57,7 +57,13 @@ public sealed class AgentRunWorkflow : IWorkflow
             "get_customer",
             "search_customers",
             "search_incidents",
-            "lookup_hr_policy"
+            "lookup_hr_policy",
+
+            // The workflow allow-list is the outer bound; an agent definition narrows it further.
+            // ask_user has to be permitted here or an agent that asks would have its question
+            // refused by the layer above it, and would fall back to guessing - which is the one
+            // behaviour the tool exists to remove.
+            "ask_user"
         },
 
         RequiredPermission = Permissions.WorkflowExecute,
@@ -97,7 +103,16 @@ public sealed class AgentRunWorkflow : IWorkflow
 
         return Result<WorkflowResult>.Success(new WorkflowResult
         {
-            Answer = run.Value.Answer
+            Answer = run.Value.Answer,
+
+            // A question suspends the run rather than ending it, the same way an approval does.
+            // The answer is the requester's to give, and until they do there is nothing to report
+            // but what was established on the way to asking.
+            PendingQuestion = run.Value.Interrupt == AgentInterrupt.NeedsClarification
+                ? new ClarificationRequest(
+                    run.Value.InterruptDetail ?? "The agent needs more information.",
+                    "The agent could not continue without this.")
+                : null
         });
     }
 

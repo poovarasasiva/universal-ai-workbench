@@ -252,6 +252,24 @@ public sealed class WorkflowStateStore : IWorkflowStateStore
             cancellationToken);
 
     /// <summary>
+    /// Suspends the run with a question for the person who started it.
+    ///
+    /// The question is stored on the run rather than in a queue of its own, because only the
+    /// requester can answer it: it belongs to their run in a way an approval, which is somebody
+    /// else's to decide, does not.
+    /// </summary>
+    public Task MarkWaitingForInputAsync(
+        Guid executionId, string question, CancellationToken cancellationToken) =>
+        UpdateAsync(
+            executionId,
+            execution =>
+            {
+                execution.Status = WorkflowStatus.WaitingForInput;
+                execution.PendingQuestion = question;
+            },
+            cancellationToken);
+
+    /// <summary>
     /// Records a step, numbering it from what is already persisted rather than from the caller's
     /// counter.
     ///

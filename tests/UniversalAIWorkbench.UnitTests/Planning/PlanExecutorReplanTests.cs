@@ -287,6 +287,10 @@ public class PlanExecutorReplanTests
         public Task MarkWaitingForApprovalAsync(Guid executionId, CancellationToken cancellationToken) =>
             Task.CompletedTask;
 
+        public Task MarkWaitingForInputAsync(
+            Guid executionId, string question, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
         public Task<Guid> BeginStepAsync(
             Guid executionId, int sequence, string actor, string name, CancellationToken cancellationToken) =>
             Task.FromResult(Guid.CreateVersion7());

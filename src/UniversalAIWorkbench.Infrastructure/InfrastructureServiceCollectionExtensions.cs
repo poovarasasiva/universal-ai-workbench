@@ -185,6 +185,10 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<ILexicalIndexWriter>(services => services.GetRequiredService<LexicalSearchStore>());
         services.AddScoped<ICapability, RememberCapability>();
         services.AddScoped<ICapability, ForgetCapability>();
+
+        // Available to every agent, deliberately. An agent that can act but cannot ask has only
+        // one way to handle not knowing something, and that is to guess.
+        services.AddScoped<ICapability, AskUserCapability>();
         services.AddScoped<IRunJournal, RunJournalStore>();
         services.AddScoped<IRunCheckpointStore, RunCheckpointStore>();
         services.AddScoped<ICapabilityIdempotencyStore, CapabilityIdempotencyStore>();

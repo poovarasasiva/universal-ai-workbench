@@ -100,6 +100,13 @@ public sealed record WorkflowResult
     public ApprovalRequest? PendingApproval { get; init; }
 
     public bool ApprovalRequired => PendingApproval is not null;
+
+    /// <summary>
+    /// Set when the run stopped to ask the requester something. Nothing has been decided for them.
+    /// </summary>
+    public Agents.ClarificationRequest? PendingQuestion { get; init; }
+
+    public bool AnswerRequired => PendingQuestion is not null;
 }
 
 /// <summary>

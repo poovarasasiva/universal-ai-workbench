@@ -1216,6 +1216,15 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
                     b.Property<bool>("Abandoned")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("Answer")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("AnsweredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("AnsweredBy")
+                        .HasColumnType("text");
+
                     b.Property<int>("Attempts")
                         .HasColumnType("integer");
 
@@ -1252,6 +1261,9 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
 
                     b.Property<long?>("OutputTokens")
                         .HasColumnType("bigint");
+
+                    b.Property<string>("PendingQuestion")
+                        .HasColumnType("text");
 
                     b.Property<string>("Provenance")
                         .HasColumnType("text");

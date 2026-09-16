@@ -233,6 +233,11 @@ Residual risks:
 - **Scheduled work is unattended by definition.** A prompt-injected document ingested by a nightly
   job is acted on with nobody watching; the capability gate still applies, but the approval queue
   may sit unread until morning.
+- **A scheduled run's question cannot be answered.** Only the requester may answer a question, and a
+  schedule's requester is a service identity nobody can sign in as, so an agent that asks for a
+  missing fact under a schedule has asked nobody. It is not a leak - the run makes no progress - but
+  it is silent failure, and until `Approvals:QuestionExpiryMinutes` existed it was a run that waited
+  for ever. The run is now closed as `Cancelled`/`Timeout` with the reason stated.
 
 ### Sub-agent delegation
 

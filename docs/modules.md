@@ -54,7 +54,7 @@ rules those features have to follow.
 A module's permission exists the moment the module is installed. **Nobody holds it.**
 
 ```
-15 permission(s) defined across the platform and 1 module(s).
+16 permission(s) defined across the platform and 1 module(s).
 ```
 
 Until a role is granted `hr.policy.read`, the capability is invisible to every caller — it does not
@@ -125,7 +125,7 @@ The sample module, against the running stack:
 
 | Check | Result |
 |---|---|
-| Startup validation | `15 permission(s) ... 1 module(s)` |
+| Startup validation | `16 permission(s) ... 1 module(s)` |
 | `lookup_hr_policy` in `/api/capabilities` | after the grant, yes |
 | Invoked from chat | audit records `lookup_hr_policy → succeeded`, risk `Read` |
 | Visible to a Viewer | no — the permission is not granted to that role |

@@ -100,16 +100,33 @@ function Demo-Order([string]$token) {
 function Demo-Knowledge([string]$token) {
     Write-Heading 'Ask a question the knowledge base cannot answer'
     Write-Host '  > What is our refund policy for orbital lasers?'
-    Write-Detail 'Nothing clears the relevance threshold, so the model is never called at all.'
+    Write-Detail 'There are refund documents, so passages are retrieved. None of them mention this.'
 
     $response = Invoke-Api '/api/knowledge/ask' $token 'Post' `
         @{ question = 'What is our refund policy for orbital lasers?' }
 
     Write-Host ''
     Write-Host "  $($response.answer)" -ForegroundColor Green
-    Write-Host "  grounded : $($response.grounded)" -ForegroundColor Yellow
-    Write-Host "  citations: $($response.citations.Count)"
-    Write-Detail 'Refusing is the correct answer. Inventing one would be the failure.'
+    Write-Host "  grounding : $($response.grounding)" -ForegroundColor Yellow
+    Write-Host "  grounded  : $($response.grounded)" -ForegroundColor Yellow
+    Write-Host "  citations : $($response.citations.Count)  consulted: $($response.consulted.Count)"
+
+    foreach ($warning in $response.warnings) {
+        Write-Host "  ! $warning" -ForegroundColor Yellow
+    }
+
+    # Read from the response rather than asserted in advance. This caption used to claim the model
+    # was never called, which was false - refund passages clear the threshold easily, and what
+    # actually happens is Uncited: an answer, admitted to be unsupported, with the passages listed
+    # so a reader can check. Saying "never called" while the model was called is the same class of
+    # dishonesty the grounding states exist to prevent.
+    switch ($response.grounding) {
+        'NoEvidence' { Write-Detail 'Nothing cleared the relevance threshold, so the model was never called.' }
+        'Uncited' { Write-Detail 'The model answered but marked nothing, so the platform says so and shows its sources.' }
+        'Cited' { Write-Detail 'The answer carried citations into the retrieved passages.' }
+    }
+
+    Write-Detail 'In every case the claim travels with its evidence, or with the admission that it has none.'
 }
 
 function Demo-Tenant {

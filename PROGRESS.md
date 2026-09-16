@@ -2170,3 +2170,38 @@ genuinely over-budget tenant - 5.574 of 5.00 - with the bar clamped rather than 
 The lesson is about self-assessment rather than about either bug. Both were visible in evidence I
 had already produced and presented as passing; what was missing was reading my own output as
 carefully as I read the code.
+
+## Two more things waiting for a person who was never coming
+
+Found by looking again after saying the work was complete, which is now twice that asking the
+question a second time was worth more than the first answer.
+
+**Nothing swept `WaitingForInput`.** `grep -rn "WaitingForInput" src/UniversalAIWorkbench.Api/Infrastructure/`
+returned nothing. Two commits earlier I had written the identical diagnosis for approvals - that
+waiting for a person and waiting for a person who is never coming look the same in the run list -
+and did not carry it across to the other thing a run can wait for. The engine's own timeout does not
+cover it: that applies while a run executes, and a suspended run has already returned.
+
+**A scheduled run's question is unanswerable by construction.** The requester is
+`schedule:nightly-knowledge`, a synthetic identity nobody can sign in as, and my own rule is that
+only the requester may answer. So the mechanism was not merely unattended; there was no possible
+answerer.
+
+Fixed with `QuestionAskedAt`, a separate `Approvals:QuestionExpiryMinutes`, and a sweep in the
+existing timeout service - paced by the shorter of the two deadlines rather than gaining a second
+background service differing only in which table it reads. Closed as `Cancelled`/`Timeout`, not
+`Failed`: nothing went wrong and nothing was changed.
+
+Verified against the running stack with the expiry set to one minute. The model would not call
+`ask_user` on demand, so the suspended state was written directly in SQL - legitimate here because
+the sweep was under test, not tool selection:
+
+```
+before: Status 7 (WaitingForInput), RequestedBy schedule:nightly-knowledge
+after:  Status 5 (Cancelled) | StopReason 3 (Timeout)
+        "The run asked a question and nobody answered before the deadline."
+audit:  workflow.question_unanswered | cancelled | system
+```
+
+Attributed to `system` rather than to the requester, because nobody did it.
+

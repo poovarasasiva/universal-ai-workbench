@@ -178,12 +178,66 @@ import { RiskIndicatorComponent } from '../capabilities/risk-indicator';
                 bound by hash
               </span>
             </div>
-            <pre>{{ pretty(approval.arguments) }}</pre>
-            <p class="note">
-              The approval is bound to these arguments. Approving this cannot authorise a different
-              order.
-            </p>
+            @if (editing() === approval.approvalId) {
+              <textarea
+                class="edit"
+                rows="6"
+                [value]="draft()"
+                (input)="draft.set($any($event.target).value)"
+                aria-label="Corrected arguments"
+              ></textarea>
+
+              <p class="note warn">
+                Saving these replaces what will run and <strong>discards approvals already
+                given</strong> — they were agreement to the previous arguments. The corrected action
+                is re-checked against policy, so it may need more approvers than this one did.
+              </p>
+
+              <div class="edit-actions">
+                <button
+                  class="secondary small"
+                  [disabled]="deciding() === approval.approvalId"
+                  (click)="saveEdit(approval)"
+                >
+                  Save arguments
+                </button>
+                <button class="subtle small" (click)="editing.set(null)">Cancel</button>
+              </div>
+            } @else {
+              <pre>{{ pretty(approval.arguments) }}</pre>
+              <p class="note">
+                The approval is bound to these arguments. Approving this cannot authorise a different
+                order.
+                @if (approval.editedBy) {
+                  <strong>{{ approval.editedBy }} corrected them</strong>, so this is what will run
+                  rather than what the model proposed.
+                }
+              </p>
+
+              <button
+                class="subtle small"
+                [disabled]="deciding() === approval.approvalId"
+                (click)="startEditing(approval)"
+              >
+                Correct these arguments
+              </button>
+            }
           </div>
+
+          @if (approval.approvalsRequired > 1 || approval.approverRole) {
+            <!-- An approver has to know their click is not the last word, or they will walk away
+                 believing the action has run. -->
+            <div class="notice info quorum">
+              <app-icon name="approvals" [size]="14" />
+              <span>
+                Needs {{ approval.approvalsRequired }} separate approvals
+                @if (approval.approverRole) {
+                  from people holding <strong>{{ approval.approverRole }}</strong>
+                }
+                &mdash; {{ approval.approvalsRecorded }} so far. It will not run until the last one.
+              </span>
+            </div>
+          }
 
           <div class="section">
             <div class="section-label">Stated reason</div>
@@ -250,6 +304,8 @@ export class ApprovalsPage {
   protected readonly approvals = signal<readonly PendingApproval[]>([]);
   protected readonly busy = signal(false);
   protected readonly deciding = signal<string | null>(null);
+  protected readonly editing = signal<string | null>(null);
+  protected readonly draft = signal('');
   protected readonly problem = signal<ProblemDetails | null>(null);
 
   protected reasons: Record<string, string> = {};
@@ -298,6 +354,42 @@ export class ApprovalsPage {
       this.approvals.update((list) =>
         list.filter((item) => item.approvalId !== approval.approvalId),
       );
+    } catch (error: unknown) {
+      this.problem.set(toProblem(error));
+    } finally {
+      this.deciding.set(null);
+    }
+  }
+
+  protected startEditing(approval: PendingApproval): void {
+    // Seeded with the formatted arguments, so a correction starts from what is actually there
+    // rather than from an empty box somebody has to retype.
+    this.draft.set(this.pretty(approval.arguments));
+    this.editing.set(approval.approvalId);
+  }
+
+  /**
+   * Sends corrected arguments. Deliberately does not approve.
+   *
+   * An approver who could edit and approve in one action could raise an amount past the rule that
+   * gated it and authorise it in the same click. The server enforces this too; the screen simply
+   * should not offer it.
+   */
+  protected async saveEdit(approval: PendingApproval): Promise<void> {
+    this.deciding.set(approval.approvalId);
+    this.problem.set(null);
+
+    try {
+      await firstValueFrom(
+        this.api.approve(
+          approval.workflowExecutionId,
+          this.reasons[approval.approvalId] ?? '',
+          this.draft(),
+        ),
+      );
+
+      this.editing.set(null);
+      await this.refresh();
     } catch (error: unknown) {
       this.problem.set(toProblem(error));
     } finally {

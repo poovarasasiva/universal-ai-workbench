@@ -60,6 +60,16 @@ namespace UniversalAIWorkbench.Infrastructure.Persistence.Migrations
                     b.Property<string>("DecisionReason")
                         .HasColumnType("text");
 
+                    b.Property<string>("EditedArguments")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("EditedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EditedBy")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
                     b.Property<DateTimeOffset?>("EscalatedAt")
                         .HasColumnType("timestamp with time zone");
 

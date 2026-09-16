@@ -280,6 +280,133 @@ public class ApprovalStoreTests
         other.Should().BeNull();
     }
 
+
+    [Fact]
+    public async Task EditingTheArgumentsDiscardsApprovalsAlreadyGiven()
+    {
+        // The property this whole feature turns on. An approval is consent to particular
+        // arguments; after an edit they are not those arguments. Carrying the votes across would
+        // let a second approver raise the amount after the first had agreed to the original - one
+        // person's agreement becoming authority for an action nobody agreed to.
+        var (store, runId) = await SetupAsync();
+
+        var approvalId = await RequestAsync(store, runId, approvalsRequired: 2);
+
+        await store.DecideAsync(approvalId, true, null, Caller("manager-one"), CancellationToken.None);
+
+        var edited = """{"orderCode":"ORD-9999"}""";
+
+        var revised = await store.ReviseAsync(
+            approvalId,
+            edited,
+            ArgumentsHasher.Hash(edited),
+            approvalsRequired: 2,
+            approverRole: null,
+            Caller("manager-two"),
+            CancellationToken.None);
+
+        revised.IsSuccess.Should().BeTrue();
+
+        // The earlier approval is gone, so the next one is the first of two again.
+        var next = await store.DecideAsync(
+            approvalId, true, null, Caller("manager-one"), CancellationToken.None);
+
+        next.IsSuccess.Should().BeTrue();
+        next.Value.Approved.Should().BeFalse();
+        next.Value.Outstanding.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task TheGrantAfterAnEditCoversTheEditedArgumentsAndOnlyThose()
+    {
+        var (store, runId) = await SetupAsync();
+
+        var approvalId = await RequestAsync(store, runId, approvalsRequired: 1);
+
+        var edited = """{"orderCode":"ORD-9999"}""";
+
+        await store.ReviseAsync(
+            approvalId, edited, ArgumentsHasher.Hash(edited), 1, null,
+            Caller("manager-two"), CancellationToken.None);
+
+        await store.DecideAsync(approvalId, true, null, Caller("manager-one"), CancellationToken.None);
+
+        var forEdited = await store.FindGrantAsync(
+            runId, "cancel_order", ArgumentsHasher.Hash(edited), CancellationToken.None);
+
+        var forOriginal = await store.FindGrantAsync(
+            runId, "cancel_order", Hash(), CancellationToken.None);
+
+        forEdited.Should().NotBeNull();
+
+        // Approving the corrected action must not authorise the one it replaced.
+        forOriginal.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TheEditedArgumentsAreWhatTheCapabilityLayerWillRun()
+    {
+        var (store, runId) = await SetupAsync();
+
+        var approvalId = await RequestAsync(store, runId, approvalsRequired: 1);
+
+        var edited = """{"orderCode":"ORD-9999"}""";
+
+        await store.ReviseAsync(
+            approvalId, edited, ArgumentsHasher.Hash(edited), 1, null,
+            Caller("manager-two"), CancellationToken.None);
+
+        var found = await store.FindEditedArgumentsAsync(
+            runId, "cancel_order", CancellationToken.None);
+
+        found.Should().Be(edited);
+    }
+
+    [Fact]
+    public async Task AnEditOnARejectedRequestDoesNotSteerALaterCall()
+    {
+        // A rejection applied to those arguments too. Leaving the override readable afterwards
+        // would let a dead request quietly redirect a fresh call made later in the same run.
+        var (store, runId) = await SetupAsync();
+
+        var approvalId = await RequestAsync(store, runId, approvalsRequired: 1);
+
+        var edited = """{"orderCode":"ORD-9999"}""";
+
+        await store.ReviseAsync(
+            approvalId, edited, ArgumentsHasher.Hash(edited), 1, null,
+            Caller("manager-two"), CancellationToken.None);
+
+        await store.DecideAsync(
+            approvalId, approve: false, "no", Caller("manager-one"), CancellationToken.None);
+
+        var found = await store.FindEditedArgumentsAsync(
+            runId, "cancel_order", CancellationToken.None);
+
+        found.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ADecidedApprovalCannotBeEdited()
+    {
+        // Editing after the fact would rewrite what was agreed to, and the decision may already
+        // have authorised an execution.
+        var (store, runId) = await SetupAsync();
+
+        var approvalId = await RequestAsync(store, runId, approvalsRequired: 1);
+
+        await store.DecideAsync(approvalId, true, null, Caller("manager-one"), CancellationToken.None);
+
+        var edited = """{"orderCode":"ORD-9999"}""";
+
+        var revised = await store.ReviseAsync(
+            approvalId, edited, ArgumentsHasher.Hash(edited), 1, null,
+            Caller("manager-two"), CancellationToken.None);
+
+        revised.IsSuccess.Should().BeFalse();
+        revised.Error!.Code.Should().Be("approval.already_decided");
+    }
+
     // ---- helpers -----------------------------------------------------------
 
     private static string Hash() => ArgumentsHasher.Hash("""{"orderCode":"ORD-1005"}""");

@@ -31,6 +31,10 @@ describe('ApprovalsPage', () => {
       requestedBy: 'alice',
       requestedAt: '2026-09-14T13:02:00Z',
       expiresAt: '2026-09-15T13:02:00Z',
+      approvalsRequired: 1,
+      approvalsRecorded: 0,
+      approverRole: null,
+      editedBy: null,
       ...partial,
     };
   }
@@ -211,6 +215,65 @@ describe('ApprovalsPage', () => {
       const buttons = [...element.querySelectorAll('button')].map((b) => b.textContent ?? '');
 
       expect(buttons.some((label) => /approve|reject/i.test(label))).toBe(false);
+    });
+  });
+
+  describe('correcting the arguments', () => {
+    it('sends an edit without approving anything', async () => {
+      // The property worth protecting. An approver who could edit and approve in one action could
+      // raise an amount past the rule that gated it and authorise it in the same click, so the
+      // screen must send the correction and stop.
+      const page = TestBed.runInInjectionContext(() => new ApprovalsPage());
+      await Promise.resolve();
+
+      const pending = page['approvals']()[0];
+      page['startEditing'](pending);
+      page['draft'].set('{"orderCode":"ORD-9999"}');
+
+      await page['saveEdit'](pending);
+
+      expect(api.approve).toHaveBeenCalledWith('w-1', '', '{"orderCode":"ORD-9999"}');
+
+      // One call: the edit. Not an edit followed by an approval.
+      expect(api.approve).toHaveBeenCalledTimes(1);
+    });
+
+    it('starts the correction from what is actually there', async () => {
+      // An empty box would have somebody retyping an order code from memory, which is how the
+      // wrong order gets cancelled by the person who was supposed to prevent that.
+      const page = TestBed.runInInjectionContext(() => new ApprovalsPage());
+      await Promise.resolve();
+
+      page['startEditing'](page['approvals']()[0]);
+
+      expect(page['draft']()).toContain('ORD-1005');
+    });
+
+    it('says that a quorum is still outstanding rather than implying the action ran', async () => {
+      api.approvals = vi.fn(() =>
+        of({
+          approvals: [approval({ approvalsRequired: 2, approvalsRecorded: 1, approverRole: 'Admin' })],
+        }),
+      );
+
+      const fixture = await render();
+      const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+
+      expect(text).toContain('2 separate approvals');
+      expect(text).toContain('1 so far');
+      expect(text).toMatch(/will not run until the last one/i);
+    });
+
+    it('says who corrected the arguments, when somebody did', async () => {
+      // Otherwise the next approver reads the model's proposal and a colleague's correction as the
+      // same thing, and cannot tell which they are agreeing to.
+      api.approvals = vi.fn(() => of({ approvals: [approval({ editedBy: 'manager-one' })] }));
+
+      const fixture = await render();
+      const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+
+      expect(text).toContain('manager-one');
+      expect(text).toMatch(/corrected them/i);
     });
   });
 });

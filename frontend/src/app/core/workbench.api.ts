@@ -148,8 +148,18 @@ export class WorkbenchApi {
     return this.http.get<{ approvals: PendingApproval[] }>(`${API_BASE}/api/approvals`);
   }
 
-  approve(workflowId: string, reason: string): Observable<unknown> {
-    return this.http.post(`${API_BASE}/api/workflows/${workflowId}/approve`, { reason });
+  /**
+   * Approves a pending action, or - with `argumentsJson` - corrects its arguments first.
+   *
+   * Sending arguments does not approve anything. The server replaces them, recalculates how many
+   * approvals the corrected action needs, and discards every approval already given, because those
+   * were agreement to the previous arguments.
+   */
+  approve(workflowId: string, reason: string, argumentsJson?: string): Observable<unknown> {
+    return this.http.post(`${API_BASE}/api/workflows/${workflowId}/approve`, {
+      reason,
+      ...(argumentsJson ? { arguments: argumentsJson } : {}),
+    });
   }
 
   reject(workflowId: string, reason: string): Observable<unknown> {

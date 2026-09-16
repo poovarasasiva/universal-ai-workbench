@@ -146,6 +146,13 @@ export interface PendingApproval {
   requestedBy: string;
   requestedAt: string;
   expiresAt: string;
+  /** How many distinct people must approve before this runs. */
+  approvalsRequired: number;
+  approvalsRecorded: number;
+  /** A role an approver must hold, or null for anyone who can reach this queue. */
+  approverRole: string | null;
+  /** Set when somebody corrected the arguments. What is shown is then theirs, not the model's. */
+  editedBy: string | null;
 }
 
 export interface AuditEntry {

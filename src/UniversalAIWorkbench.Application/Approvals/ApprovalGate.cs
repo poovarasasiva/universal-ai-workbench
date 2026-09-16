@@ -49,6 +49,35 @@ public interface IApprovalGate
     /// Marks an approval consumed so it cannot authorise a second execution.
     /// </summary>
     Task ConsumeAsync(Guid approvalId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Arguments a person substituted for the model's, for this run and capability, or null.
+    ///
+    /// Consulted before the arguments are hashed, because the workflow re-runs from the top when an
+    /// approval arrives and the model produces its original arguments again. Without this the
+    /// approver's edit would be discarded and the action would run exactly as first proposed - the
+    /// worst possible outcome, since the screen would have shown the edit being approved.
+    /// </summary>
+    Task<string?> FindEditedArgumentsAsync(
+        Guid workflowExecutionId, string capabilityName, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Replaces a pending approval's arguments and terms, discarding every vote cast so far.
+    /// </summary>
+    /// <remarks>
+    /// Votes are discarded because an approval is consent to <em>specific</em> arguments. Carrying
+    /// an approval across an edit would let a second approver change the amount after the first had
+    /// agreed to it - consent for one action becoming authority for another, which is the exact
+    /// substitution the argument hash exists to prevent.
+    /// </remarks>
+    Task<Result> ReviseAsync(
+        Guid approvalId,
+        string arguments,
+        string argumentsHash,
+        int approvalsRequired,
+        string? approverRole,
+        CallerContext editor,
+        CancellationToken cancellationToken);
 }
 
 /// <param name="DecidedBy">
@@ -153,7 +182,9 @@ public sealed record PendingApproval(
     DateTimeOffset ExpiresAt,
     int ApprovalsRequired = 1,
     int ApprovalsRecorded = 0,
-    string? ApproverRole = null);
+    string? ApproverRole = null,
+    /// <summary>Who changed the arguments, when somebody did. Arguments above are then theirs.</summary>
+    string? EditedBy = null);
 
 public interface IApprovalService
 {

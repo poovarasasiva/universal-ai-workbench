@@ -110,6 +110,45 @@ public sealed class CapabilityInvoker
         span?.SetTag("workbench.risk", descriptor.Risk.ToString());
         span?.SetTag("workbench.tenant", caller.TenantId);
 
+        // An approver may have changed the arguments. Substituted here, before anything reads them,
+        // so authorization, policy, the hash, the audit entry and the execution all see the same
+        // values - the ones a person actually agreed to.
+        //
+        // This matters because a workflow re-runs from the top when an approval arrives: the model
+        // produces its original arguments again, and without this the edit would be discarded and
+        // the action would run exactly as first proposed, having been shown to the approver as
+        // edited. That is worse than refusing the edit outright.
+        //
+        // One query per capability call inside a run. Runs make a handful of these, and correctness
+        // is worth more here than the round trip.
+        if (context.WorkflowExecutionId is { } editedRunId)
+        {
+            var edited = await _approvalGate
+                .FindEditedArgumentsAsync(editedRunId, descriptor.Name, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (edited is not null)
+            {
+                try
+                {
+                    arguments = JsonDocument.Parse(edited).RootElement.Clone();
+                }
+                catch (JsonException ex)
+                {
+                    // Stored arguments that will not parse are a corrupt override, not a reason to
+                    // fall back to the model's version: the approver's intent is unknown, and
+                    // running the unedited call would be doing the thing they declined to approve.
+                    _logger.LogError(
+                        ex, "Edited arguments for {Capability} on run {RunId} could not be read.",
+                        descriptor.Name, editedRunId);
+
+                    return Result<CapabilityInvocation>.Failure(Error.Dependency(
+                        "capability.edited_arguments_unreadable",
+                        "The approved arguments for this action could not be read, so it was not run."));
+                }
+            }
+        }
+
         var authorization = _authorizer.Authorize(descriptor, caller, context.AllowedCapabilities);
         if (!authorization.IsSuccess)
         {

@@ -254,6 +254,23 @@ public sealed class Approval
     /// <summary>Hash of the arguments, compared at execution time to detect substitution.</summary>
     public required string ArgumentsHash { get; set; }
 
+    /// <summary>
+    /// Arguments an approver changed before approving, or null if nobody changed them.
+    ///
+    /// Held separately from <see cref="Arguments"/> so the record keeps both what the model asked
+    /// for and what a person decided it should be. Collapsing them would lose the more interesting
+    /// half of the story - that a human disagreed with the model and by how much.
+    ///
+    /// This is also what the capability layer executes. The workflow re-runs from the top after an
+    /// approval, and the model would produce its original arguments again, so without an override
+    /// the edit would be silently discarded and the action would run as first proposed.
+    /// </summary>
+    public string? EditedArguments { get; set; }
+
+    public string? EditedBy { get; set; }
+
+    public DateTimeOffset? EditedAt { get; set; }
+
     /// <summary>Model-stated reason, shown to the approver as an unverified claim.</summary>
     public required string Rationale { get; set; }
 

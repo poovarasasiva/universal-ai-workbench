@@ -233,6 +233,7 @@ public sealed class WorkbenchDbContext : DbContext
             entity.Property(approval => approval.ArgumentsHash).HasMaxLength(128).IsRequired();
             entity.Property(approval => approval.DecidedBy).HasMaxLength(128);
             entity.Property(approval => approval.RequestedBy).HasMaxLength(128).IsRequired();
+            entity.Property(approval => approval.EditedBy).HasMaxLength(128);
             entity.Property(approval => approval.ApproverRole).HasMaxLength(64);
 
             entity.HasIndex(approval => new { approval.TenantId, approval.Status, approval.RequestedAt });

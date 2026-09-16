@@ -511,6 +511,69 @@ public class CapabilityInvokerTests
         audit.Entries.Should().ContainSingle(entry => entry.Result == "denied");
     }
 
+    [Fact]
+    public async Task ExecutesTheArgumentsAPersonApproved_NotTheOnesTheModelProposed()
+    {
+        // The workflow re-runs from the top once an approval arrives, so the model proposes its
+        // original arguments again. If the invoker used those, an approver who corrected the order
+        // code would have watched the screen accept their edit and then seen the original order
+        // cancelled - the failure mode this substitution exists to prevent.
+        var audit = new RecordingAuditSink();
+        var gate = new FakeApprovalGate();
+        var capability = new StubCapability(RiskLevel.HighRiskWrite, Permissions.OrderWrite);
+
+        var approved = Json("ORD-9999");
+        gate.Edits[capability.Descriptor.Name] = approved;
+
+        // The grant is bound to the hash of the EDITED arguments, as the store records it.
+        gate.Grant(
+            ExecutionId,
+            capability.Descriptor.Name,
+            ArgumentsHasher.Hash(JsonSerializer.Deserialize<JsonElement>(approved)));
+
+        var invoker = Create(capability, audit, gate: gate);
+
+        var result = await invoker.InvokeAsync(
+            capability.Descriptor.Name,
+            // What the model asked for, which is not what was approved.
+            JsonSerializer.Deserialize<JsonElement>(Json("ORD-1005")),
+            Caller,
+            new CapabilityInvocationContext(WorkflowExecutionId: ExecutionId),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.RequiresApproval.Should().BeFalse();
+        capability.Executed.Should().BeTrue();
+
+        capability.ReceivedArguments.Should().Contain("ORD-9999");
+        capability.ReceivedArguments.Should().NotContain("ORD-1005");
+    }
+
+    [Fact]
+    public async Task RefusesRatherThanFallingBackWhenTheApprovedArgumentsAreUnreadable()
+    {
+        // Falling back to the model's arguments would mean running the thing the approver declined
+        // to approve. Refusing is the only safe direction when their intent cannot be recovered.
+        var audit = new RecordingAuditSink();
+        var gate = new FakeApprovalGate();
+        var capability = new StubCapability(RiskLevel.HighRiskWrite, Permissions.OrderWrite);
+
+        gate.Edits[capability.Descriptor.Name] = "{ this is not json";
+
+        var invoker = Create(capability, audit, gate: gate);
+
+        var result = await invoker.InvokeAsync(
+            capability.Descriptor.Name,
+            JsonSerializer.Deserialize<JsonElement>(Json("ORD-1005")),
+            Caller,
+            new CapabilityInvocationContext(WorkflowExecutionId: ExecutionId),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeFalse();
+        result.Error!.Code.Should().Be("capability.edited_arguments_unreadable");
+        capability.Executed.Should().BeFalse();
+    }
+
     private static string Json(string orderCode) => "{\"orderCode\":\"" + orderCode + "\"}";
 
     private static JsonElement Arguments() => JsonSerializer.Deserialize<JsonElement>("{}");
@@ -584,6 +647,22 @@ internal sealed class FakeApprovalGate : IApprovalGate
         Consumed.Add(approvalId);
         return Task.CompletedTask;
     }
+
+    /// <summary>Arguments an approver substituted, keyed by capability. Set by a test.</summary>
+    public Dictionary<string, string> Edits { get; } = new(StringComparer.Ordinal);
+
+    public Task<string?> FindEditedArgumentsAsync(
+        Guid workflowExecutionId, string capabilityName, CancellationToken cancellationToken) =>
+        Task.FromResult(Edits.GetValueOrDefault(capabilityName));
+
+    public Task<Result> ReviseAsync(
+        Guid approvalId,
+        string arguments,
+        string argumentsHash,
+        int approvalsRequired,
+        string? approverRole,
+        CallerContext editor,
+        CancellationToken cancellationToken) => Task.FromResult(Result.Success());
 
     private static string Key(Guid executionId, string capabilityName, string argumentsHash) =>
         $"{executionId:N}|{capabilityName}|{argumentsHash}";
@@ -682,6 +761,9 @@ internal sealed class StubCapability : ICapability
 
     public bool Executed { get; private set; }
 
+    /// <summary>The arguments the handler was actually given, for the approve-with-edits tests.</summary>
+    public string ReceivedArguments { get; private set; } = string.Empty;
+
     /// <summary>How many times the effect actually happened. The number the retry tests are about.</summary>
     public int ExecutionCount { get; private set; }
 
@@ -690,6 +772,7 @@ internal sealed class StubCapability : ICapability
     {
         Executed = true;
         ExecutionCount++;
+        ReceivedArguments = arguments.ToString();
         return Task.FromResult(Result<CapabilityOutput>.Success(new CapabilityOutput(_payload, "done")));
     }
 }

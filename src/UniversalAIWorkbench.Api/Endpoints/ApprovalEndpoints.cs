@@ -2,7 +2,9 @@ using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using UniversalAIWorkbench.Api.Infrastructure;
+using System.Text.Json;
 using UniversalAIWorkbench.Application.Approvals;
+using UniversalAIWorkbench.Application.Capabilities;
 using Microsoft.Extensions.Options;
 using UniversalAIWorkbench.Application.Configuration;
 using UniversalAIWorkbench.Domain.Common;
@@ -16,6 +18,17 @@ public sealed record ApprovalDecisionRequest
 {
     [StringLength(500)]
     public string? Reason { get; init; }
+
+    /// <summary>
+    /// Corrected arguments, when the approver wants the action run differently.
+    ///
+    /// Sending these does not approve anything. They replace the arguments, the terms are
+    /// recalculated for them, and every approval recorded so far is discarded - see
+    /// <see cref="IApprovalGate.ReviseAsync"/>. Whoever edits then approves as one person, like
+    /// anybody else.
+    /// </summary>
+    [StringLength(8_000)]
+    public string? Arguments { get; init; }
 }
 
 public static class ApprovalEndpoints
@@ -79,28 +92,138 @@ public static class ApprovalEndpoints
         [FromBody] ApprovalDecisionRequest request,
         HttpContext context,
         IApprovalService approvals,
+        IApprovalGate gate,
+        CapabilityRegistry registry,
+        CapabilityPolicyEvaluator policy,
         WorkbenchDbContext db,
         IBackgroundWorkflowRunner runner,
         TenantProvider tenantProvider,
         IOptionsMonitor<ApprovalOptions> approvalOptions,
         IHostEnvironment environment,
         CancellationToken cancellationToken) =>
-        DecideAsync(id, approve: true, request, context, approvals, db, runner, tenantProvider,
-            approvalOptions, environment, cancellationToken);
+        DecideAsync(id, approve: true, request, context, approvals, gate, registry, policy, db, runner,
+            tenantProvider, approvalOptions, environment, cancellationToken);
 
     private static Task<IResult> RejectAsync(
         Guid id,
         [FromBody] ApprovalDecisionRequest request,
         HttpContext context,
         IApprovalService approvals,
+        IApprovalGate gate,
+        CapabilityRegistry registry,
+        CapabilityPolicyEvaluator policy,
         WorkbenchDbContext db,
         IBackgroundWorkflowRunner runner,
         TenantProvider tenantProvider,
         IOptionsMonitor<ApprovalOptions> approvalOptions,
         IHostEnvironment environment,
         CancellationToken cancellationToken) =>
-        DecideAsync(id, approve: false, request, context, approvals, db, runner, tenantProvider,
-            approvalOptions, environment, cancellationToken);
+        DecideAsync(id, approve: false, request, context, approvals, gate, registry, policy, db, runner,
+            tenantProvider, approvalOptions, environment, cancellationToken);
+
+    /// <summary>
+    /// Replaces a pending approval's arguments with an approver's corrected version.
+    ///
+    /// Three things have to be true for this to be safe, and each is easy to get wrong:
+    ///
+    /// The edit must not approve anything. An approver who can edit and approve in one step can
+    /// move an action past the threshold that gated it - raise an amount above a rule's limit and
+    /// authorise it in the same click - so this records the edit and returns, leaving the request
+    /// pending.
+    ///
+    /// The terms must be recomputed against the new arguments. They are what the policy rules read,
+    /// so an edit can legitimately make an action need two approvers when it needed one. Inheriting
+    /// the terms the original arguments earned would let the edit buy a weaker gate.
+    ///
+    /// Approvals already given must be discarded, which <see cref="IApprovalGate.ReviseAsync"/>
+    /// does. Consent was to particular arguments; these are not those arguments.
+    /// </summary>
+    private static async Task<IResult> ReviseAsync(
+        Approval pending,
+        string arguments,
+        CallerContext caller,
+        HttpContext context,
+        CapabilityRegistry registry,
+        CapabilityPolicyEvaluator policy,
+        IApprovalGate gate,
+        CancellationToken cancellationToken)
+    {
+        JsonElement parsed;
+
+        try
+        {
+            parsed = JsonDocument.Parse(arguments).RootElement.Clone();
+        }
+        catch (JsonException ex)
+        {
+            return Error.Validation(
+                    "approval.arguments_invalid",
+                    $"Those arguments are not valid JSON: {ex.Message}")
+                .ToProblem(context);
+        }
+
+        if (parsed.ValueKind != JsonValueKind.Object)
+        {
+            return Error.Validation(
+                    "approval.arguments_invalid",
+                    "Arguments must be a JSON object, like {\"orderCode\": \"ORD-1005\"}.")
+                .ToProblem(context);
+        }
+
+        var resolved = registry.Resolve(pending.CapabilityName);
+
+        if (!resolved.IsSuccess)
+        {
+            return resolved.Error!.ToProblem(context);
+        }
+
+        // Re-evaluated against what will now run. This is the step that stops an edit being a way
+        // round a rule.
+        var decision = await policy.EvaluateAsync(
+            resolved.Value.Descriptor, caller, parsed, cancellationToken);
+
+        if (!decision.IsSuccess)
+        {
+            return decision.Error!.ToProblem(context);
+        }
+
+        if (decision.Value.Effect == PolicyEffect.Deny)
+        {
+            return Error.Forbidden(
+                    "approval.edit_denied",
+                    "A policy rule refuses the action with those arguments, so the edit was not saved.")
+                .ToProblem(context);
+        }
+
+        var revised = await gate.ReviseAsync(
+            pending.Id,
+            ArgumentsHasher.Canonicalise(parsed),
+            ArgumentsHasher.Hash(parsed),
+            decision.Value.ApprovalsRequired,
+            decision.Value.ApproverRole,
+            caller,
+            cancellationToken);
+
+        if (!revised.IsSuccess)
+        {
+            return revised.Error!.ToProblem(context);
+        }
+
+        return TypedResults.Ok(new
+        {
+            workflowId = pending.WorkflowExecutionId,
+            approvalId = pending.Id,
+            decision = "edited",
+            approvalsRequired = decision.Value.ApprovalsRequired,
+            approverRole = decision.Value.ApproverRole,
+            message =
+                "Arguments updated. Any approvals already given were discarded, because they were "
+                + $"agreement to the previous ones. {decision.Value.ApprovalsRequired} approval"
+                + (decision.Value.ApprovalsRequired == 1 ? "" : "s")
+                + " now needed, and you can be one of them.",
+            correlationId = caller.CorrelationId
+        });
+    }
 
     private static async Task<IResult> DecideAsync(
         Guid workflowId,
@@ -108,6 +231,9 @@ public static class ApprovalEndpoints
         ApprovalDecisionRequest request,
         HttpContext context,
         IApprovalService approvals,
+        IApprovalGate gate,
+        CapabilityRegistry registry,
+        CapabilityPolicyEvaluator policy,
         WorkbenchDbContext db,
         IBackgroundWorkflowRunner runner,
         TenantProvider tenantProvider,
@@ -161,6 +287,13 @@ public static class ApprovalEndpoints
                     + "permission to approve must decide. You can still reject it, which withdraws "
                     + "your own request.")
                 .ToProblem(context);
+        }
+
+        // An edit, if one came with this request. Handled before the decision, and instead of it.
+        if (approve && request.Arguments is { Length: > 0 })
+        {
+            return await ReviseAsync(
+                pending, request.Arguments, caller, context, registry, policy, gate, cancellationToken);
         }
 
         var decision = await approvals.DecideAsync(

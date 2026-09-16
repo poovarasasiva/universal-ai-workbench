@@ -171,7 +171,9 @@ public sealed class ApprovalStore : IApprovalGate, IApprovalService
                 record.WorkflowExecutionId,
                 record.CapabilityName,
                 record.Risk.ToString(),
-                record.Arguments,
+                // The edited arguments when there are any: an approver must be looking at what
+                // will actually run, not at the version a colleague already rejected.
+                record.EditedArguments ?? record.Arguments,
                 record.Rationale,
                 record.ExpectedEffect,
                 db.WorkflowExecutions
@@ -182,9 +184,116 @@ public sealed class ApprovalStore : IApprovalGate, IApprovalService
                 record.ExpiresAt,
                 record.ApprovalsRequired,
                 db.ApprovalVotes.Count(vote => vote.ApprovalId == record.Id && vote.Approved),
-                record.ApproverRole))
+                record.ApproverRole,
+                record.EditedBy))
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The arguments a person substituted for the model's, for this run and capability.
+    ///
+    /// Looks only at approvals that are Pending or Approved. An edit attached to a rejected or
+    /// expired request must not resurface later and quietly steer a fresh call - the decision that
+    /// killed it applied to those arguments too.
+    /// </summary>
+    public async Task<string?> FindEditedArgumentsAsync(
+        Guid workflowExecutionId, string capabilityName, CancellationToken cancellationToken)
+    {
+        await using var db = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        return await db.Approvals
+            .AsNoTracking()
+            .Where(record =>
+                record.WorkflowExecutionId == workflowExecutionId
+                && record.CapabilityName == capabilityName
+                && record.EditedArguments != null
+                && (record.Status == ApprovalStatus.Pending || record.Status == ApprovalStatus.Approved))
+            .OrderByDescending(record => record.EditedAt)
+            .Select(record => record.EditedArguments)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Replaces a pending approval's arguments and terms, and discards every vote cast so far.
+    /// </summary>
+    public async Task<Result> ReviseAsync(
+        Guid approvalId,
+        string arguments,
+        string argumentsHash,
+        int approvalsRequired,
+        string? approverRole,
+        CallerContext editor,
+        CancellationToken cancellationToken)
+    {
+        await using var db = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var approval = await db.Approvals
+            .FirstOrDefaultAsync(
+                record => record.Id == approvalId && record.TenantId == editor.TenantId, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (approval is null)
+        {
+            return Error.NotFound("approval.not_found", "No such approval.");
+        }
+
+        if (approval.Status != ApprovalStatus.Pending)
+        {
+            return Error.Conflict(
+                "approval.already_decided",
+                $"This approval was already {approval.Status.ToString().ToLowerInvariant()}.");
+        }
+
+        var votes = await db.ApprovalVotes
+            .Where(vote => vote.ApprovalId == approvalId)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        // Every vote goes. An approval is consent to specific arguments, and these are no longer
+        // those arguments - keeping the votes would let one approver change the amount after
+        // another had agreed to it, turning consent for one action into authority for a different
+        // one. That is precisely the substitution the argument hash exists to prevent, and it would
+        // be worse coming from inside the approval screen than from a model.
+        db.ApprovalVotes.RemoveRange(votes);
+
+        approval.EditedArguments = arguments;
+        approval.EditedBy = editor.UserId;
+        approval.EditedAt = DateTimeOffset.UtcNow;
+
+        // The hash follows the arguments, so the grant the capability layer looks for is the one
+        // for what will actually run.
+        approval.ArgumentsHash = argumentsHash;
+
+        // Recomputed by the caller against the edited arguments, because an edit can cross a
+        // threshold: raising an amount past a rule's limit must bring that rule's stricter terms
+        // with it rather than inheriting the looser ones the original arguments earned.
+        approval.ApprovalsRequired = Math.Max(1, approvalsRequired);
+        approval.ApproverRole = approverRole;
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        await _audit.WriteAsync(new AuditEntry
+        {
+            CorrelationId = editor.CorrelationId,
+            TenantId = editor.TenantId,
+            UserId = editor.UserId,
+            Action = "approval.edited",
+            Resource = approval.WorkflowExecutionId.ToString(),
+            Tool = approval.CapabilityName,
+            Risk = approval.Risk,
+            Result = "edited",
+            ReasonCode = $"approvals_discarded:{votes.Count}",
+            TimestampUtc = DateTimeOffset.UtcNow
+        }, cancellationToken).ConfigureAwait(false);
+
+        _logger.LogInformation(
+            "Approval {ApprovalId} for {Capability} was edited by {Editor}; {Discarded} approval(s) "
+            + "discarded and {Required} now needed.",
+            approvalId, approval.CapabilityName, editor.UserId, votes.Count, approval.ApprovalsRequired);
+
+        return Result.Success();
     }
 
     public async Task<Result<ApprovalDecision>> DecideAsync(

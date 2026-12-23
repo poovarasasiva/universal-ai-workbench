@@ -1,0 +1,115 @@
+@let item = approval();
+@let words = wording();
+
+<article class="card approval">
+  <header>
+    <h2>{{ words.question }}</h2>
+    <app-risk-indicator [risk]="item.risk" />
+  </header>
+
+  <p class="who">
+    Requested by <strong>{{ item.requestedBy }}</strong> · {{ item.requestedAt | date: 'd MMM, HH:mm' }}
+  </p>
+
+  <p class="why">
+    <span>Because:</span> {{ item.rationale || 'No reason given.' }}
+    <small>Stated by the assistant: an unverified claim.</small>
+  </p>
+
+  <dl>
+    <div class="yes">
+      <dt>If you approve</dt>
+      <dd>
+        @if (moreNeeded()) {
+          Once every approval is in:
+        }
+        {{ words.ifYes }}
+      </dd>
+    </div>
+    <div class="no">
+      <dt>If you reject</dt>
+      <dd>{{ words.ifNo }}</dd>
+    </div>
+  </dl>
+
+  @if (item.approvalsRequired > 1 || item.approverRole) {
+    @if (item.approvalsRequired > 1) {
+    <!-- An approver has to know their click is not the last word. -->
+    <p class="quorum">
+      <app-icon name="approvals" [size]="13" />
+      <span>
+        Needs {{ item.approvalsRequired }} separate approvals
+        @if (item.approverRole) {
+          from people holding <strong>{{ item.approverRole }}</strong>
+        }
+        — {{ item.approvalsRecorded }} so far. It will not run until the last one.
+      </span>
+    </p>
+    }
+  }
+
+  @if (item.editedBy) {
+    <p class="quorum">
+      <app-icon name="info" [size]="13" />
+      <span><strong>{{ item.editedBy }} corrected them</strong>: the values below replace what the model proposed.</span>
+    </p>
+  }
+
+  <details [open]="editing()">
+    <summary>Technical details</summary>
+    <p class="hint">
+      Exactly what will run. It is shown so you never have to trust a summary: your decision is
+      bound to these values by hash, so it cannot authorise a different order.
+    </p>
+
+    @if (editing()) {
+      <textarea
+        class="edit"
+        rows="5"
+        [value]="draft()"
+        (input)="draft.set($any($event.target).value)"
+        aria-label="Corrected arguments"
+      ></textarea>
+      <p class="hint warn">
+        Saving replaces what will run and <strong>discards approvals already given</strong>. It does
+        not approve anything, and may then need more approvers.
+      </p>
+      <div class="edit-actions">
+        <button class="secondary small" [disabled]="busy()" (click)="editSaved.emit()">Save arguments</button>
+        <button class="subtle small" (click)="editCancelled.emit()">Cancel</button>
+      </div>
+    } @else {
+      <pre><code>{{ argumentsText() }}</code></pre>
+      <div class="edit-actions">
+        <span class="hint">Action: <code>{{ item.capabilityName }}</code></span>
+        <button class="subtle small" [disabled]="busy()" (click)="editRequested.emit()">Correct these values</button>
+      </div>
+    }
+  </details>
+
+  <input
+    [value]="reason()"
+    (input)="reasonChange.emit($any($event.target).value)"
+    aria-label="Decision note (optional), recorded in the audit trail"
+    placeholder="Add a note (optional)"
+  />
+  <small style="display: block; margin-top: 4px; color: var(--text-subtlest)">
+    Your decision and note are saved to the audit trail.
+  </small>
+
+  <div class="decide">
+    <button class="secondary approve" (click)="decided.emit(true)" [disabled]="busy()">
+      <app-icon [name]="busy() ? 'running' : 'check'" [size]="14" [class.spin]="busy()" />
+      {{ words.yes }}
+    </button>
+    <button class="secondary reject" (click)="decided.emit(false)" [disabled]="busy()">
+      <app-icon name="close" [size]="14" />
+      {{ words.no }}
+    </button>
+  </div>
+
+  <footer>
+    <a [routerLink]="['/workflows', item.workflowExecutionId]">View the run</a>
+    <span>Expires {{ item.expiresAt | date: 'd MMM, HH:mm' }}</span>
+  </footer>
+</article>

@@ -4,6 +4,7 @@ import { WorkbenchApi } from './workbench.api';
 import { ActivityItem, ChatStream } from './chat-stream';
 import { Session } from './session';
 import { toProblem } from './problem';
+import { trimRepetition } from './repetition';
 import { AuditEntry, ChatResult, ChatTurn, ProblemDetails } from './api.types';
 
 /** A message in the thread, plus what the platform recorded about producing it. */
@@ -21,6 +22,8 @@ export interface Message {
   correlationId?: string;
   /** Set instead of text when the turn failed. */
   problem?: ProblemDetails;
+  /** Why the answer was cut short, when the app stopped it. */
+  notice?: string;
   readonly at: Date;
 }
 
@@ -309,6 +312,11 @@ export class Conversation {
    * nobody can see. Everything still arrives - the buffer is only ever delayed by a frame.
    */
   private appendToken(token: string): void {
+    // Events already read from the same network chunk still arrive after a stop.
+    if (this.abort?.signal.aborted) {
+      return;
+    }
+
     this.buffer += token;
 
     if (this.frame !== undefined) {
@@ -348,6 +356,22 @@ export class Conversation {
     const pending = this.buffer;
     this.buffer = '';
     this.streamingText.update((text) => text + pending);
+    this.stopIfRepeating();
+  }
+
+  private stopIfRepeating(): void {
+    const id = this.streaming();
+    const trimmed = trimRepetition(this.streamingText());
+
+    if (id === null || trimmed === null) {
+      return;
+    }
+
+    this.streamingText.set(trimmed);
+    this.patch(id, (message) => {
+      message.notice = 'Stopped here: the model started repeating itself. Try asking again.';
+    });
+    this.abort?.abort();
   }
 
   /** Replaces one message immutably, so the signal actually notifies. */

@@ -1,0 +1,113 @@
+<app-page-header
+  title="Workflows"
+  guide="workflows"
+  subtitle="Hand a multi-step job to an agent. It keeps working if you leave this page."
+>
+  <div class="tabs" role="tablist" aria-label="Workflows view">
+    <button type="button" role="tab" class="plain tab" [class.picked]="tab() === 'start'" [attr.aria-selected]="tab() === 'start'" (click)="tab.set('start')">
+      Start a run
+    </button>
+    <button type="button" role="tab" class="plain tab" [class.picked]="tab() === 'runs'" [attr.aria-selected]="tab() === 'runs'" (click)="tab.set('runs')">
+      Runs
+      @if (progressingCount() > 0) {
+        <span class="count"><span class="pip"></span>{{ progressingCount() }}</span>
+      }
+      @if (waitingCount() > 0) {
+        <span class="count waiting">{{ waitingCount() }}</span>
+      }
+    </button>
+  </div>
+</app-page-header>
+
+@if (tab() === 'start') {
+  <div class="workspace">
+    <div class="agents">
+      @if (definitionsProblem(); as failure) {
+        <div class="notice error">
+          <app-icon name="failed" [size]="14" />
+          <div>
+            <strong>The agents did not load</strong>
+            <div>{{ failure.detail }}</div>
+            <button type="button" class="secondary small" (click)="loadDefinitions()">Try again</button>
+          </div>
+        </div>
+      } @else if (definitions() === null) {
+        <div class="loading" aria-label="Loading agents">
+          @for (row of [1, 2, 3, 4, 5]; track row) {
+            <span class="skeleton"></span>
+          }
+        </div>
+      } @else {
+        <app-agent-picker [choices]="choices()" [(selected)]="workflow" />
+      }
+    </div>
+
+    <div class="card panel">
+      <app-agent-detail [choice]="agent()">
+        <app-run-composer [agent]="agent()" [(goal)]="goal" [busy]="busy()" (start)="start()" />
+        @if (problem(); as failure) {
+          <div class="notice error">
+            <app-icon name="failed" [size]="14" />
+            <div>
+              <strong>{{ failure.title }}</strong>
+              <div>{{ failure.detail }}</div>
+              @if (failure.code === 'rate_limit.exceeded') {
+                <div class="dim">Starting a run draws on a small burst budget. Watching one does not.</div>
+              }
+            </div>
+          </div>
+        }
+      </app-agent-detail>
+    </div>
+  </div>
+} @else {
+<div class="runs-head">
+  <h2>Runs</h2>
+  @if (progressingCount() > 0) {
+    <span class="live"><span class="pip"></span>{{ progressingCount() }} running</span>
+  }
+  @if (waitingCount() > 0) {
+    <span class="live waiting">
+      {{ waitingCount() }} {{ waitingCount() === 1 ? 'run is' : 'runs are' }} waiting for a decision
+    </span>
+  }
+
+  <div class="filters" role="group" aria-label="Filter runs by status">
+    @for (option of filters; track option.value) {
+      <button
+        type="button"
+        class="plain filter"
+        [class.picked]="filter() === option.value"
+        [attr.aria-pressed]="filter() === option.value"
+        (click)="setFilter(option.value)"
+      >
+        {{ option.label }}
+      </button>
+    }
+  </div>
+
+  <button
+    type="button"
+    class="subtle small icon-only"
+    (click)="loadRuns()"
+    [disabled]="refreshing()"
+    aria-label="Refresh runs"
+    title="Refresh"
+  >
+    <app-icon name="refresh" [size]="14" [class.spin]="refreshing()" />
+  </button>
+</div>
+
+@if (listProblem(); as failure) {
+  <div class="notice error">
+    <app-icon name="failed" [size]="14" />
+    <div>
+      <strong>{{ failure.title }}</strong>
+      <div>{{ failure.detail }}</div>
+      <button type="button" class="secondary small" (click)="loadRuns()">Try again</button>
+    </div>
+  </div>
+} @else {
+  <app-run-list [runs]="runs()" [loading]="!loaded()" [filtered]="filter() !== ''" />
+}
+}

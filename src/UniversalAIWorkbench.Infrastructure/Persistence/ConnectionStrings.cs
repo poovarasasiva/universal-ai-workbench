@@ -153,8 +153,15 @@ public static class ConnectionStrings
             var key = Uri.UnescapeDataString(parts[0]);
             var value = Uri.UnescapeDataString(parts[1]);
 
-            // sslmode is the one every provider sends and the one Npgsql spells differently.
-            yield return (key.Equals("sslmode", StringComparison.OrdinalIgnoreCase) ? "SSL Mode" : key, value);
+            // libpq spellings that Npgsql does not accept as written. Providers put both of these in
+            // the URI they hand out.
+            yield return key.ToLowerInvariant() switch
+            {
+                // verify-ca and verify-full are VerifyCA and VerifyFull to Npgsql.
+                "sslmode" => ("SSL Mode", value.Replace("-", string.Empty, StringComparison.Ordinal)),
+                "channel_binding" => ("Channel Binding", value),
+                _ => (key, value)
+            };
         }
     }
 

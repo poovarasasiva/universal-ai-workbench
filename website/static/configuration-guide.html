@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Workbench: configure and run</title>
+<style>
+  :root { --bg:#f6f7fb; --card:#fff; --text:#1a2030; --muted:#5d667a; --line:#e2e5ee; --accent:#2f5be8; --code:#0f1422; --codetext:#dbe4ff; --warn:#8a5a00; --warnbg:#fff6e0; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0b0e16; --card:#131826; --text:#e6e9f2; --muted:#97a0b5; --line:#252c3f; --accent:#6c8dff; --code:#070a11; --warn:#f2c66d; --warnbg:#2a2210; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 system-ui, "Segoe UI", sans-serif; }
+  main { max-width:920px; margin:0 auto; padding:32px 20px 80px; }
+  h1 { margin:0 0 4px; font-size:28px; }
+  h2 { margin:40px 0 12px; font-size:20px; }
+  h3 { margin:0 0 8px; font-size:16px; }
+  p { margin:6px 0 10px; }
+  .muted { color:var(--muted); }
+  nav a { margin-right:16px; }
+  a { color:var(--accent); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px 20px; margin:12px 0; }
+  .choices { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:14px; }
+  label { display:block; font-weight:600; margin-bottom:4px; }
+  select, input { width:100%; padding:8px 10px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--text); font:inherit; }
+  .tabs button, .copy { border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:8px; padding:6px 12px; cursor:pointer; font:inherit; }
+  .tabs button[aria-pressed="true"] { background:var(--accent); border-color:var(--accent); color:#fff; }
+  pre { position:relative; background:var(--code); color:var(--codetext); border-radius:10px; padding:14px 16px; overflow-x:auto; font:13px/1.55 Consolas, monospace; margin:10px 0; }
+  code { font-family:Consolas, monospace; font-size:.92em; }
+  .warn { background:var(--warnbg); color:var(--warn); border-radius:10px; padding:10px 14px; margin:10px 0; }
+  table { width:100%; border-collapse:collapse; }
+  td code { overflow-wrap:anywhere; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Configure and run AI Workbench</h1>
+  <p class="muted">Choose what you want to connect to, copy the settings, then start the app. No code changes are needed.</p>
+  <nav><a href="#configure">1. Configure</a><a href="#run">2. Run</a><a href="#features">3. Features</a><a href="#extend">4. Extend</a></nav>
+
+  <h2 id="configure">1. Configure</h2>
+  <div class="card">
+    <div class="choices">
+      <div><label for="llm">AI model provider</label>
+        <select id="llm"><option value="Ollama">Ollama (local, free)</option><option value="OpenAI">OpenAI or compatible</option><option value="AzureOpenAI">Azure OpenAI</option></select></div>
+      <div><label for="vector">Vector search</label>
+        <select id="vector"><option value="docker">Qdrant in Docker</option><option value="cloud">Qdrant Cloud</option><option value="azure">Azure AI Search</option></select></div>
+      <div><label for="db">PostgreSQL</label>
+        <select id="db"><option value="docker">In Docker</option><option value="online">Online (Neon, Supabase, RDS, Azure...)</option></select></div>
+      <div><label for="redis">Redis</label>
+        <select id="redis"><option value="docker">In Docker</option><option value="online">Online</option><option value="none">None (in memory, one instance)</option></select></div>
+      <div><label for="telemetry">Monitoring</label>
+        <select id="telemetry"><option value="default">Default</option><option value="otlp">OpenTelemetry collector (also AWS CloudWatch)</option><option value="azure">Azure Application Insights</option></select></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Your settings</h3>
+    <p class="tabs">
+      <button type="button" data-format="secrets" aria-pressed="true">User secrets (recommended)</button>
+      <button type="button" data-format="env" aria-pressed="false">PowerShell variables</button>
+      <button type="button" data-format="json" aria-pressed="false">appsettings JSON</button>
+    </p>
+    <p class="muted" id="where"></p>
+    <pre id="output"></pre>
+    <button type="button" class="copy" id="copy">Copy</button>
+    <div id="notes"></div>
+  </div>
+
+  <div class="card">
+    <h3>Which value wins</h3>
+    <p><code>appsettings.json</code> &lt; <code>appsettings.Development.json</code> &lt; user secrets &lt; environment variables. Later ones override earlier ones, so you never have to edit the committed files.</p>
+    <div class="warn">Never put a password or API key in an <code>appsettings</code> file. Use user secrets on your machine, and your host's secret store (or Azure Key Vault) when deployed.</div>
+  </div>
+
+  <h2 id="run">2. Run</h2>
+  <div class="card">
+    <h3>First time</h3>
+    <p>Install the .NET 10 SDK, Node.js 24 and Docker Desktop. Then:</p>
+    <pre>npm install --prefix frontend</pre>
+    <h3>Command line: everything at once</h3>
+    <p>From the project folder. Starts the containers, the API and the web app, and waits until each answers.</p>
+    <pre>./scripts/start.ps1                  # first run also downloads the local models
+./scripts/start.ps1 -SkipModelPull   # later runs</pre>
+    <p>Web app: <code>http://localhost:4200</code> &nbsp; API: <code>http://localhost:5080</code> &nbsp; API reference: <code>http://localhost:4200/scalar/v1</code></p>
+    <h3>Command line: one part at a time</h3>
+    <pre>docker compose up -d
+dotnet run --project src/UniversalAIWorkbench.Api</pre>
+    <p>In a second terminal:</p>
+    <pre>npm start --prefix frontend</pre>
+    <p class="muted">Using only online services? Skip <code>docker compose up</code> and <code>start.ps1</code>, and just run the API and the web app.</p>
+  </div>
+
+  <div class="card">
+    <h3>Visual Studio (.NET back end)</h3>
+    <ol>
+      <li>Use a version that supports .NET 10 (Visual Studio 2026). Start Docker Desktop, then run <code>docker compose up -d</code> once.</li>
+      <li>Open <code>UniversalAIWorkbench.slnx</code>.</li>
+      <li>Right-click <code>UniversalAIWorkbench.Api</code> and choose <b>Set as Startup Project</b>.</li>
+      <li>Pick the <b>http</b> profile and press <b>F5</b> to debug, or <b>Ctrl+F5</b> to run.</li>
+      <li>For secrets: right-click the API project, <b>Manage User Secrets</b>, and paste the appsettings JSON from above.</li>
+      <li>Tests: <b>Test</b> menu, <b>Test Explorer</b>, <b>Run All</b>. Integration tests need Docker.</li>
+    </ol>
+  </div>
+
+  <div class="card">
+    <h3>VS Code (Angular front end)</h3>
+    <ol>
+      <li>Open the <code>frontend</code> folder.</li>
+      <li>Open a terminal (<b>Ctrl+`</b>) and run <code>npm start</code>. Saving a file reloads the page.</li>
+      <li>Tests: <code>npm test</code>. Production build: <code>npm run build</code>.</li>
+    </ol>
+    <p>API running somewhere else? Change the <code>target</code> addresses in <code>frontend/proxy.conf.json</code> and restart <code>npm start</code>.</p>
+  </div>
+
+  <div class="card">
+    <h3>Going online</h3>
+    <ul>
+      <li><b>Database tables.</b> They are created automatically only in the Development environment. For a deployed database, generate a script and run it against that database:
+        <pre>dotnet ef migrations script --idempotent --project src/UniversalAIWorkbench.Infrastructure --startup-project src/UniversalAIWorkbench.Api -o migrate.sql</pre></li>
+      <li><b>Sign-in.</b> The account picker is for local development only, and the API refuses that mode outside Development. Set <code>Identity:Mode</code> to <code>JwtBearer</code> with your <code>Authority</code> and <code>Audience</code>. The web app has no real identity-provider sign-in yet, so that must be added before a public launch.</li>
+      <li><b>Files.</b> Uploaded documents are stored on local disk unless <code>Documents:Storage</code> is <code>AzureBlobStorage</code>.</li>
+    </ul>
+  </div>
+
+  <h2 id="features">3. Turn features on and off</h2>
+  <div class="card">
+    <table>
+      <tr><th>Setting</th><th>Default</th><th>What it does</th></tr>
+      <tr><td><code>Modules:hr-policy:Enabled</code></td><td>true</td><td>The example HR module.</td></tr>
+      <tr><td><code>Features:Mcp</code></td><td>true</td><td>Serve tools to other AI apps at <code>/mcp</code>.</td></tr>
+      <tr><td><code>Memory:Enabled</code></td><td>false</td><td>Remember facts about a user between chats.</td></tr>
+      <tr><td><code>Planning:Enabled</code></td><td>true</td><td>Break a large goal into steps.</td></tr>
+      <tr><td><code>Multimodal:Enabled</code></td><td>false</td><td>Images. Also set <code>AI:Models:Vision</code>.</td></tr>
+      <tr><td><code>CodeExecution:Enabled</code></td><td>false</td><td>Run model-written Python in a sandbox. Needs Docker.</td></tr>
+      <tr><td><code>Research:Provider</code></td><td>none</td><td><code>searxng</code> or <code>brave</code> for web research.</td></tr>
+      <tr><td><code>Mcp:Enabled</code></td><td>false</td><td>Use tools from other MCP servers.</td></tr>
+    </table>
+    <p class="muted">A single tool can also be switched off for your organisation on the Capabilities screen, without restarting.</p>
+  </div>
+
+  <h2 id="extend">4. Add something new</h2>
+  <div class="card">
+    <table>
+      <tr><th>To add</th><th>Do this (paths under <code>src/UniversalAIWorkbench.*</code>)</th></tr>
+      <tr><td>A tool the AI can use</td><td>Implement <code>ICapability</code> and register it in <code>Infrastructure/InfrastructureServiceCollectionExtensions.cs</code>, or in a module.</td></tr>
+      <tr><td>A feature module</td><td>Implement <code>IWorkbenchModule</code> (copy <code>Modules.HrPolicy</code>), reference it from the API and list it in <code>Api/Setup/ModuleCatalog.cs</code>.</td></tr>
+      <tr><td>Another AI provider</td><td>Implement <code>ILlmProvider</code> in <code>AI/Providers</code>, add it to the <code>AiProvider</code> enum and register it in <code>AI/AiServiceCollectionExtensions.cs</code>.</td></tr>
+      <tr><td>Another vector database (MongoDB...)</td><td>Implement <code>IVectorStore</code>, add it to <code>VectorStoreProvider</code>, register it in <code>Infrastructure/Rag/VectorStoreRegistration.cs</code> and add a health check in <code>Api/Setup/HealthSetup.cs</code>. MongoDB is not included today.</td></tr>
+      <tr><td>A workflow</td><td>One line in <code>Api/Setup/WorkflowSetup.cs</code>.</td></tr>
+    </table>
+  </div>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  let format = 'secrets';
+
+  // Each choice contributes settings (key: value) and notes. Keys use ":" as .NET does.
+  const CHOICES = {
+    llm: {
+      Ollama: { settings: { 'AI:Provider': 'Ollama', 'AI:Ollama:Endpoint': 'http://localhost:11434' },
+        notes: [] },
+      OpenAI: { settings: { 'AI:Provider': 'OpenAI', 'AI:OpenAI:ApiKey': '<your-api-key>',
+          'AI:Models:Chat': 'gpt-4.1-mini', 'AI:Models:Fast': 'gpt-4.1-mini', 'AI:Models:Reasoning': 'gpt-4.1-mini',
+          'AI:Models:Embedding': 'text-embedding-3-small', 'AI:Models:EmbeddingDimensions': 1536 },
+        notes: ['Model names are examples; use any your account offers.', 'For an OpenAI-compatible service, also set AI:OpenAI:Endpoint to its address.', 'embedding'] },
+      AzureOpenAI: { settings: { 'AI:Provider': 'AzureOpenAI', 'AI:AzureOpenAI:Endpoint': 'https://<name>.openai.azure.com/',
+          'AI:AzureOpenAI:UseManagedIdentity': false, 'AI:AzureOpenAI:ApiKey': '<your-api-key>',
+          'AI:Models:Chat': '<deployment-name>', 'AI:Models:Fast': '<deployment-name>', 'AI:Models:Reasoning': '<deployment-name>',
+          'AI:Models:Embedding': '<embedding-deployment>', 'AI:Models:EmbeddingDimensions': 1536 },
+        notes: ['Inside Azure, set UseManagedIdentity to true and drop the API key.', 'embedding'] },
+    },
+    vector: {
+      docker: { settings: { 'Rag:VectorStore': 'Qdrant', 'ConnectionStrings:Qdrant': 'http://localhost:6334' }, notes: [] },
+      cloud: { settings: { 'Rag:VectorStore': 'Qdrant', 'ConnectionStrings:Qdrant': 'https://<cluster>.cloud.qdrant.io:6334', 'Rag:QdrantApiKey': '<qdrant-api-key>' },
+        notes: ['Use the gRPC port (6334).'] },
+      azure: { settings: { 'Rag:VectorStore': 'AzureAISearch', 'Azure:Search:Endpoint': 'https://<name>.search.windows.net',
+          'Azure:Search:IndexName': 'workbench-chunks', 'Azure:Search:UseManagedIdentity': false, 'Azure:Search:ApiKey': '<search-key>' }, notes: [] },
+    },
+    db: {
+      docker: { settings: {}, notes: [] },
+      online: { settings: { 'ConnectionStrings:Postgres': 'postgres://<user>:<password>@<host>:5432/<database>?sslmode=require' },
+        notes: ['Create the tables first: see "Going online" below.'] },
+    },
+    redis: {
+      docker: { settings: {}, notes: [] },
+      online: { settings: { 'ConnectionStrings:Redis': 'rediss://default:<password>@<host>:6379' }, notes: ['rediss:// means TLS.'] },
+      none: { settings: { 'ConnectionStrings:Redis': '' }, notes: [] },
+    },
+    telemetry: {
+      default: { settings: {}, notes: [] },
+      otlp: { settings: { 'OTEL_EXPORTER_OTLP_ENDPOINT': 'http://localhost:4317' },
+        notes: ['For CloudWatch, point this at an AWS Distro for OpenTelemetry (ADOT) collector. It carries traces and metrics; logs are written to the console, which CloudWatch can collect from a container.'] },
+      azure: { settings: { 'Azure:Monitor:ConnectionString': '<application-insights-connection-string>' }, notes: [] },
+    },
+  };
+
+  const EMBEDDING_NOTE = 'Changing the embedding model changes the vector size. Delete the old index (Qdrant: the "workbench_chunks" collection) and upload your documents again.';
+
+  const toJson = (settings) => {
+    const root = {};
+    for (const [key, value] of Object.entries(settings)) {
+      const path = key.split(':');
+      const last = path.pop();
+      path.reduce((node, part) => (node[part] ??= {}), root)[last] = value;
+    }
+    return JSON.stringify(root, null, 2);
+  };
+
+  const quote = (value) => `'${String(value).replaceAll("'", "''")}'`;
+
+  const FORMATS = {
+    secrets: {
+      where: 'Run in the project folder. Kept on your machine, outside the repository. Read only in the Development environment.',
+      render: (s) => ['cd src/UniversalAIWorkbench.Api', 'dotnet user-secrets init',
+        ...Object.entries(s).map(([k, v]) => `dotnet user-secrets set ${quote(k)} ${quote(v)}`)].join('\n'),
+    },
+    env: {
+      where: 'Set in the terminal you start the app from. They last until you close it. Also how a server or container is configured.',
+      render: (s) => Object.entries(s).map(([k, v]) => `$env:${k.replaceAll(':', '__')} = ${quote(v)}`).join('\n'),
+    },
+    json: {
+      where: 'The same settings as JSON, for Manage User Secrets in Visual Studio.',
+      render: toJson,
+    },
+  };
+
+  function render() {
+    const picked = Object.keys(CHOICES).map((id) => CHOICES[id][$(id).value]);
+    const settings = Object.assign({}, ...picked.map((p) => p.settings));
+    const notes = picked.flatMap((p) => p.notes).map((n) => (n === 'embedding' ? EMBEDDING_NOTE : n));
+    $('where').textContent = FORMATS[format].where;
+    $('output').textContent = Object.keys(settings).length ? FORMATS[format].render(settings) : '# Nothing to set: the defaults already do this.';
+    $('notes').replaceChildren(...notes.map((text) => Object.assign(document.createElement('div'), { className: 'warn', textContent: text })));
+  }
+
+  document.querySelectorAll('select').forEach((select) => select.addEventListener('change', render));
+  document.querySelectorAll('[data-format]').forEach((button) => button.addEventListener('click', () => {
+    format = button.dataset.format;
+    document.querySelectorAll('[data-format]').forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
+    render();
+  }));
+  $('copy').addEventListener('click', async () => {
+    await navigator.clipboard.writeText($('output').textContent);
+    $('copy').textContent = 'Copied';
+    setTimeout(() => ($('copy').textContent = 'Copy'), 1500);
+  });
+  render();
+</script>
+</body>
+</html>

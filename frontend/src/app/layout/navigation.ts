@@ -1,4 +1,4 @@
-import { IconName } from '../core/ui/icon';
+import { IconName } from '../shared/ui/icon';
 
 /** One destination in the left navigation. */
 export interface NavItem {
@@ -12,13 +12,7 @@ export interface NavSection {
   readonly items: readonly NavItem[];
 }
 
-/**
- * The navigation, as data.
- *
- * Separated from the shell component so adding a section is a data edit rather than a template
- * edit - the difference between a new feature touching one obvious file and a new feature
- * touching the layout everyone else is also working in.
- */
+/** The navigation as data: adding a screen is an edit here, not in the shell template. */
 export const NAVIGATION: readonly NavSection[] = [
   {
     label: 'Workspace',

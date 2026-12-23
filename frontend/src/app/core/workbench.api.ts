@@ -1,11 +1,12 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpEvent, HttpParams } from '@angular/common/http';
-import { Observable, shareReplay } from 'rxjs';
+import { Observable, shareReplay, tap } from 'rxjs';
 import { API_BASE } from './api-base';
+import { Session } from './session';
 import {
   AuditEntry,
   Capability,
-  CapabilityPolicyRow,
+  CapabilityAccess,
   DocumentFormats,
   DocumentSummary,
   UploadResult,
@@ -32,7 +33,32 @@ export class WorkbenchApi {
   /** See documentFormats. Static for the life of the page, so fetched once. */
   private formats?: Observable<DocumentFormats>;
 
+  private readonly session = inject(Session);
+  private readonly cache = new Map<string, Observable<unknown>>();
+  private cacheOwner: string | null = null;
+
   constructor(private readonly http: HttpClient) {}
+
+  /**
+   * One request per URL per signed-in identity, for answers that do not change while someone works.
+   * Screens ask for these again on every visit, and each repeat counts against the rate limit.
+   * A failure is not kept: shareReplay starts again on the next subscribe.
+   */
+  private once<T>(url: string): Observable<T> {
+    if (this.session.bearer() !== this.cacheOwner) {
+      this.cache.clear();
+      this.cacheOwner = this.session.bearer();
+    }
+
+    let response = this.cache.get(url) as Observable<T> | undefined;
+
+    if (!response) {
+      response = this.http.get<T>(url).pipe(shareReplay({ bufferSize: 1, refCount: false }));
+      this.cache.set(url, response);
+    }
+
+    return response;
+  }
 
   // ---- Chat ----------------------------------------------------------------
 
@@ -130,9 +156,7 @@ export class WorkbenchApi {
   }
 
   workflowDefinitions(): Observable<{ workflows: WorkflowDefinition[] }> {
-    return this.http.get<{ workflows: WorkflowDefinition[] }>(
-      `${API_BASE}/api/workflows/definitions`,
-    );
+    return this.once(`${API_BASE}/api/workflows/definitions`);
   }
 
   workflow(id: string): Observable<WorkflowRun> {
@@ -170,14 +194,12 @@ export class WorkbenchApi {
   // ---- Capabilities and audit ---------------------------------------------
 
   capabilities(): Observable<Capability[]> {
-    return this.http.get<Capability[]>(`${API_BASE}/api/capabilities`);
+    return this.once(`${API_BASE}/api/capabilities`);
   }
 
-  /** Every registered capability with this tenant's policy. Needs admin.manage. */
-  capabilityPolicies(): Observable<{ capabilities: CapabilityPolicyRow[]; roles: string[] }> {
-    return this.http.get<{ capabilities: CapabilityPolicyRow[]; roles: string[] }>(
-      `${API_BASE}/api/capabilities/policies`,
-    );
+  /** Every registered capability, this tenant's policy for it, and what each role holds. */
+  capabilityAccess(): Observable<CapabilityAccess> {
+    return this.http.get<CapabilityAccess>(`${API_BASE}/api/capabilities/policies`);
   }
 
   /**
@@ -193,11 +215,12 @@ export class WorkbenchApi {
     allowedRoles: string[],
     rules: PolicyRule[],
   ): Observable<unknown> {
-    return this.http.put(`${API_BASE}/api/capabilities/policies/${encodeURIComponent(name)}`, {
-      enabled,
-      allowedRoles,
-      rules,
-    });
+    const url = `${API_BASE}/api/capabilities/policies/${encodeURIComponent(name)}`;
+
+    // A policy change alters what the cached lists should say.
+    return this.http
+      .put(url, { enabled, allowedRoles, rules })
+      .pipe(tap(() => this.cache.clear()));
   }
 
   /** Today's tokens and spend, from the same store the quota guard decides on. */
@@ -206,7 +229,10 @@ export class WorkbenchApi {
   }
 
   audit(correlationId?: string): Observable<{ entries: AuditEntry[] }> {
-    const params = correlationId ? new HttpParams().set('correlationId', correlationId) : undefined;
+    // Without a correlation id this feeds the usage console, which needs more than the default 50.
+    const params = correlationId
+      ? new HttpParams().set('correlationId', correlationId)
+      : new HttpParams().set('limit', 200);
     return this.http.get<{ entries: AuditEntry[] }>(`${API_BASE}/api/audit`, { params });
   }
 

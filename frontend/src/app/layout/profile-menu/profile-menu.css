@@ -1,0 +1,93 @@
+/* Class names here avoid the global .meta/.step/.answer helpers, which would leak in. */
+:host { position: relative; display: block; }
+
+button.trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  height: 38px;
+  padding: 0 10px 0 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+}
+
+button.trigger:hover:not(:disabled) { background: var(--surface-hover); }
+
+.avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--grad);
+  color: var(--on-accent);
+  font-weight: 700;
+  font-size: 13px;
+  text-transform: uppercase;
+}
+
+.avatar.large { width: 40px; height: 40px; font-size: 16px; }
+.trigger-name { font-size: 13px; font-weight: 650; text-transform: capitalize; }
+.trigger-tenant { padding: 0 8px; border-radius: var(--radius-pill); background: var(--accent-subtle); color: var(--accent-text); font-size: 11px; font-weight: 650; line-height: 18px; }
+.chevron { color: var(--text-subtlest); }
+
+.panel {
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 10px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(460px, calc(100vw - 20px));
+  height: min(520px, calc(100dvh - var(--topbar-height) - 20px));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--surface-overlay);
+  box-shadow: var(--shadow-overlay);
+  overflow: hidden;
+  animation: drop var(--medium) var(--spring);
+  transform-origin: top right;
+}
+
+@keyframes drop { from { opacity: 0; transform: translateY(-8px) scale(0.96); } }
+
+header { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--border); }
+.identity { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.identity strong { font-size: 14.5px; text-transform: capitalize; }
+.identity span { display: flex; align-items: center; gap: 5px; color: var(--text-subtle); font-size: 12px; white-space: nowrap; }
+.signout { flex: none; }
+
+.search { position: relative; display: flex; align-items: center; margin: var(--s3) var(--s4) var(--s2); }
+.search > app-icon { position: absolute; left: 10px; color: var(--text-subtlest); }
+.search input { height: 34px; padding: 0 52px 0 32px; font-size: 13px; }
+.count { position: absolute; right: 10px; color: var(--text-subtlest); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 var(--s4) var(--s2); }
+button.tab { padding: 3px 10px; border: 1px solid var(--border); border-radius: var(--radius-pill); color: var(--text-subtle); font-size: 12px; font-weight: 600; }
+button.tab small { color: var(--text-subtlest); }
+button.tab.on, button.tab.on:hover:not(:disabled) { border-color: transparent; background: var(--accent-subtle); color: var(--accent-text); }
+
+.permissions { flex: 1; min-height: 0; margin: 0; padding: 0 var(--s4) var(--s2); overflow-y: auto; list-style: none; }
+.permissions li { display: flex; align-items: center; gap: var(--s3); padding: 7px 0; }
+.permissions li + li { border-top: 1px solid var(--border-subtle); }
+.glyph { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: var(--radius-sm); background: var(--accent-subtle); color: var(--accent-text); }
+.what { display: flex; flex: 1; flex-direction: column; min-width: 0; line-height: 1.35; }
+.what strong { font-size: 12.5px; font-weight: 600; }
+.what small { overflow: hidden; color: var(--text-subtle); font-size: 11.5px; white-space: nowrap; text-overflow: ellipsis; }
+.permissions code { flex: none; color: var(--text-subtlest); font: 10.5px var(--font-mono); }
+.permissions li.none { flex-direction: column; padding: var(--s6); color: var(--text-subtle); font-size: 13px; }
+
+footer { display: flex; align-items: center; justify-content: space-between; padding: var(--s2) var(--s4); border-top: 1px solid var(--border); color: var(--text-subtle); font-size: 12.5px; }
+button.switch { display: flex; width: 34px; height: 20px; padding: 2px; border-radius: var(--radius-pill); background: var(--surface-pressed); }
+button.switch i { width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: var(--shadow-raised); transition: transform var(--medium) var(--spring); }
+button.switch[aria-checked='true'], button.switch[aria-checked='true']:hover:not(:disabled) { background: var(--accent); }
+button.switch[aria-checked='true'] i { transform: translateX(14px); }
+
+@media (max-width: 640px) {
+  .trigger-name, .trigger-tenant, .chevron { display: none; }
+  button.trigger { padding-right: 4px; }
+  .panel { position: fixed; top: calc(var(--topbar-height) + 6px); right: 10px; }
+  .permissions code { display: none; }
+}

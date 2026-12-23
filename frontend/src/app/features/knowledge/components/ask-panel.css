@@ -1,0 +1,80 @@
+.box {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-input);
+  transition:
+    border-color var(--fast),
+    box-shadow var(--fast);
+}
+
+.box:focus-within {
+  border-color: var(--border-focus);
+  box-shadow: var(--glow);
+}
+
+textarea {
+  flex: 1;
+  height: 38px;
+  min-height: 0;
+  resize: none;
+  border: none;
+  background: transparent;
+  box-shadow: none !important;
+  font-size: 14.5px;
+}
+
+.go {
+  height: 38px;
+  padding: 0 var(--s4);
+}
+
+/* Busy is disabled, but must still read as working. */
+.go:disabled:has(.ring) {
+  opacity: 1;
+  background: var(--grad);
+  color: var(--on-accent);
+}
+
+.ring {
+  width: 14px;
+  height: 14px;
+  border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+.examples {
+  display: flex;
+  gap: 6px;
+  margin-top: var(--s2);
+  flex-wrap: wrap;
+}
+
+.chip {
+  flex: 0 0 auto;
+  max-width: 100%;
+  padding: 4px 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--text-subtle);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chip:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}

@@ -1,0 +1,23 @@
+<div class="list" role="radiogroup" aria-label="Agent">
+  @for (choice of choices(); track choice.name) {
+    <button
+      type="button"
+      role="radio"
+      class="plain agent"
+      [class.picked]="choice.name === selected()"
+      [attr.aria-checked]="choice.name === selected()"
+      [disabled]="!!choice.unavailable"
+      [title]="choice.unavailable ?? choice.solves"
+      (click)="selected.set(choice.name)"
+    >
+      <span class="glyph"><app-icon [name]="choice.icon" [size]="15" /></span>
+      <span class="text">
+        <span class="title">{{ choice.title }}</span>
+        <span class="summary">{{ choice.unavailable ? 'Not set up here' : choice.summary }}</span>
+      </span>
+      @if (choice.approval) {
+        <app-icon name="approvals" [size]="12" class="flag" label="May need approval" />
+      }
+    </button>
+  }
+</div>

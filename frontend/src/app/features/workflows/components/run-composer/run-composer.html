@@ -1,0 +1,43 @@
+<div class="composer">
+  <label for="goal">What should <strong>{{ agent().title }}</strong> do?</label>
+  <textarea
+    id="goal"
+    rows="2"
+    [value]="goal()"
+    (input)="goal.set($any($event.target).value)"
+    (keydown.control.enter)="submit()"
+    (keydown.meta.enter)="submit()"
+    [placeholder]="agent().placeholder"
+  ></textarea>
+
+  @if (agent().examples.length > 0) {
+    <div class="examples">
+      <span class="dim">Examples</span>
+      @for (example of agent().examples.slice(0, 2); track example) {
+        <button type="button" class="plain chip" (click)="goal.set(example)">
+          <app-icon name="idea" [size]="12" />
+          {{ example }}
+        </button>
+      }
+    </div>
+  }
+
+  <div class="actions">
+    <span class="hint dim" id="start-hint">
+      @if (agent().unavailable) {
+        {{ agent().unavailable }}
+      } @else if (!goal().trim()) {
+        Describe the goal to start.
+      } @else {
+        Runs in the background. Ctrl + Enter also starts it.
+      }
+    </span>
+    <button type="button" [disabled]="!ready()" aria-describedby="start-hint" (click)="submit()">
+      @if (busy()) {
+        <span class="ring" aria-hidden="true"></span> Starting…
+      } @else {
+        <app-icon name="launch" [size]="14" /> Start run
+      }
+    </button>
+  </div>
+</div>

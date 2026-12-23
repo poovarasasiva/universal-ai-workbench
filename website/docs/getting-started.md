@@ -54,6 +54,9 @@ cd frontend && npm install && npm start                 # 3. frontend, another t
 
 </details>
 
+Using Visual Studio, VS Code, or online services instead of Docker? The
+[configuration and run guide](pathname:///configuration-guide.html) covers each, and builds the settings for you.
+
 ## 2️⃣ Verify
 
 | | URL |
@@ -71,6 +74,8 @@ cd frontend && npm install && npm start                 # 3. frontend, another t
 
 Tenant `acme`, user `alice`, role **Admin**. The roles are real — signing in as `Viewer` genuinely
 removes access rather than hiding buttons.
+
+![Choosing an account on the sign-in screen](/img/screens/sign-in.png)
 
 ## 4️⃣ Five things worth trying
 

@@ -11,6 +11,11 @@ artifacts/
 *.env.local
 appsettings.Local.json
 secrets.json
+*.pem
+*.pfx
+*.p12
+*.key
+.claude/
 
 # Logs
 logs/

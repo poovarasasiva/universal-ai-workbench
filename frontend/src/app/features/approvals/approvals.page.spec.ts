@@ -82,6 +82,15 @@ describe('ApprovalsPage', () => {
     ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
 
   describe('someone who may decide', () => {
+    it('asks a plain question and says what each answer does', async () => {
+      const rendered = text(await render());
+
+      expect(rendered).toContain('Cancel order ORD-1005?');
+      expect(rendered).toMatch(/if you approve/i);
+      expect(rendered).toMatch(/if you reject/i);
+      expect(rendered).toContain('No, keep the order');
+    });
+
     it('shows the exact arguments that will run, not a summary', async () => {
       // The design rule of the screen. An approver must never have to trust a description of
       // what is about to happen.
@@ -134,7 +143,7 @@ describe('ApprovalsPage', () => {
       fixture.detectChanges();
 
       const approve = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].find(
-        (b) => b.textContent?.includes('Approve'),
+        (b) => b.textContent?.includes('Yes, cancel the order'),
       ) as HTMLButtonElement;
 
       approve.click();
@@ -147,7 +156,7 @@ describe('ApprovalsPage', () => {
       const fixture = await render();
 
       const approve = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].find(
-        (b) => b.textContent?.includes('Approve'),
+        (b) => b.textContent?.includes('Yes, cancel the order'),
       ) as HTMLButtonElement;
 
       approve.click();
@@ -214,7 +223,8 @@ describe('ApprovalsPage', () => {
       const element = (await render()).nativeElement as HTMLElement;
       const buttons = [...element.querySelectorAll('button')].map((b) => b.textContent ?? '');
 
-      expect(buttons.some((label) => /approve|reject/i.test(label))).toBe(false);
+      expect(buttons.some((label) => /approve|reject|yes,|no,/i.test(label))).toBe(false);
+      expect(element.querySelector('app-approval-card')).toBeNull();
     });
   });
 

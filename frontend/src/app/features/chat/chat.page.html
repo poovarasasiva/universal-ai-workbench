@@ -1,0 +1,43 @@
+<div class="head">
+  <app-page-header title="Chat" guide="chat">
+    @if (!conversation.isEmpty()) {
+      <button type="button" class="plain new-chat" [disabled]="conversation.busy()" (click)="conversation.reset()">
+        <span class="plus"><app-icon name="add" [size]="13" /></span>
+        New chat
+      </button>
+    }
+  </app-page-header>
+</div>
+
+<div class="thread" #thread (scroll)="onScroll()">
+  <div class="flow" #flow [class.empty-thread]="conversation.isEmpty()">
+    @if (conversation.isEmpty()) {
+      <app-chat-welcome (picked)="send($event)" />
+    }
+
+    @for (message of conversation.messages(); track message.id) {
+      @if (message.role === 'user') {
+        <div class="user" animate.enter="turn-in">
+          <div class="bubble">{{ message.text }}</div>
+        </div>
+      } @else {
+        @let live = isStreaming(message);
+        <app-assistant-turn
+          animate.enter="turn-in"
+          [message]="message"
+          [text]="textFor(message)"
+          [streaming]="live"
+          [stage]="stage()"
+          [elapsed]="live ? conversation.elapsed() : 0"
+        />
+      }
+    }
+  </div>
+</div>
+
+<app-chat-composer
+  class="composer"
+  [busy]="conversation.busy()"
+  (send)="send($event)"
+  (stopped)="conversation.cancel()"
+/>

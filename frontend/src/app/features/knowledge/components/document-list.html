@@ -1,0 +1,52 @@
+@if (documents().length > 0) {
+  <table>
+    <thead>
+      <tr>
+        <th>Document</th>
+        <th>Version</th>
+        <th>Updated</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (document of documents(); track document.id) {
+        <tr class="rise" [style.--i]="$index">
+          <td>
+            <div class="title">
+              <app-file-badge [name]="document.name" />
+              <span class="name" [title]="document.name">{{ document.name }}</span>
+            </div>
+          </td>
+          <td [title]="document.versions + ' version(s)'">v{{ document.currentVersion }}</td>
+          <td [title]="'Uploaded by ' + document.uploadedBy">
+            {{ document.updatedAt | date: 'd MMM, HH:mm' }}
+          </td>
+          <td>
+            <span
+              class="status"
+              [class.live]="document.status === 'Ready' || document.status === 'Active'"
+            >
+              <i></i>{{ document.status }}
+            </span>
+          </td>
+        </tr>
+      }
+    </tbody>
+  </table>
+} @else if (loading()) {
+  @for (row of [1, 2, 3, 4]; track row) {
+    <div class="skeleton bar"></div>
+  }
+} @else if (failed()) {
+  <app-empty-state
+    icon="failed"
+    title="Could not load documents"
+    detail="Use refresh to try again."
+  />
+} @else {
+  <app-empty-state
+    icon="document"
+    title="Nothing indexed yet"
+    detail="Add a document and it becomes answerable."
+  />
+}

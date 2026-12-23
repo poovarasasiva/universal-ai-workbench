@@ -44,7 +44,7 @@ public static class CapabilityPolicyEndpoints
 
         group.MapGet("/", ListAsync)
             .WithName("ListCapabilityPolicies")
-            .WithSummary("Every registered capability with the tenant's policy for it.");
+            .WithSummary("Every capability, its policy, and which permissions each role holds.");
 
         group.MapPut("/{name}", UpdateAsync)
             .WithName("UpdateCapabilityPolicy")
@@ -63,6 +63,7 @@ public static class CapabilityPolicyEndpoints
         HttpContext context,
         CapabilityRegistry registry,
         ICapabilityPolicyStore store,
+        Microsoft.Extensions.Options.IOptionsMonitor<UniversalAIWorkbench.Application.Configuration.WorkbenchIdentityOptions> identity,
         TenantProvider tenantProvider,
         IHostEnvironment environment,
         CancellationToken cancellationToken)
@@ -70,12 +71,9 @@ public static class CapabilityPolicyEndpoints
         var caller = CallerContextResolver.Resolve(context, environment);
         tenantProvider.Assign(caller.TenantId);
 
-        if (!caller.Has(Permissions.AdminManage))
-        {
-            return Error.Forbidden(
-                    "capability.policy_not_authorized", "You may not read capability settings.")
-                .ToProblem(context);
-        }
+        // Everyone may see who can do what. Only administrators see the rule details and who
+        // changed them: a threshold is worth knowing to somebody trying to stay just under it.
+        var canEdit = caller.Has(Permissions.AdminManage);
 
         var policies = await store.GetAllAsync(caller.TenantId, cancellationToken);
 
@@ -93,12 +91,14 @@ public static class CapabilityPolicyEndpoints
                     capability.RequiredPermission,
                     requiresApproval = capability.Risk >= RiskLevel.HighRiskWrite,
                     capability.ExposeViaMcp,
+                    arguments = ArgumentNames(capability.InputSchema),
                     policy.Enabled,
                     policy.AllowedRoles,
-                    rules = policy.RuleList,
+                    rules = canEdit ? policy.RuleList : [],
+                    ruleCount = policy.RuleList.Count,
                     policy.Version,
-                    policy.UpdatedBy,
-                    policy.UpdatedAt,
+                    UpdatedBy = canEdit ? policy.UpdatedBy : null,
+                    UpdatedAt = canEdit ? policy.UpdatedAt : null,
                     // Whether anything has been stored, so the UI can distinguish "left at the
                     // default" from "deliberately set to the same values".
                     configured = policies.ContainsKey(capability.Name),
@@ -113,6 +113,8 @@ public static class CapabilityPolicyEndpoints
             // The roles that can be assigned, so the UI offers a closed set rather than a free
             // text box: a typo in a role name would silently restrict a capability to nobody.
             roles = new[] { Roles.Viewer, Roles.User, Roles.Support, Roles.Analyst, Roles.Admin },
+            rolePermissions = identity.CurrentValue.RolePermissions,
+            canEdit,
             correlationId = caller.CorrelationId,
         });
     }
@@ -168,6 +170,14 @@ public static class CapabilityPolicyEndpoints
                 .ToProblem(context);
         }
 
+        // A role list never shuts administrators out. They can always lift a restriction, so
+        // excluding them would only lock the person managing it out of their own tenant's tools.
+        // Turning a capability off is the way to stop everyone, and it says so.
+        if (roles.Count > 0 && !roles.Contains(Roles.Admin, StringComparer.OrdinalIgnoreCase))
+        {
+            roles.Add(Roles.Admin);
+        }
+
         var rules = update.Rules ?? [];
 
         // Only roles that can actually approve may be named as approvers. See Validate.
@@ -176,7 +186,7 @@ public static class CapabilityPolicyEndpoints
             .Select(pair => pair.Key)
             .ToList();
 
-        var invalid = Validate(rules, known, canApprove);
+        var invalid = Validate(rules, known, canApprove, ArgumentNames(resolved.Value.Descriptor.InputSchema));
 
         if (invalid is not null)
         {
@@ -220,6 +230,13 @@ public static class CapabilityPolicyEndpoints
         });
     }
 
+    /// <summary>The argument names in a capability's input schema, which rules may test.</summary>
+    private static List<string> ArgumentNames(System.Text.Json.JsonElement schema) =>
+        schema.ValueKind == System.Text.Json.JsonValueKind.Object
+        && schema.TryGetProperty("properties", out var properties)
+            ? properties.EnumerateObject().Select(property => property.Name).ToList()
+            : [];
+
     /// <summary>
     /// Refuses a rule set that would not do what its author thinks.
     ///
@@ -231,7 +248,8 @@ public static class CapabilityPolicyEndpoints
     private static Error? Validate(
         IReadOnlyList<PolicyRule> rules,
         IReadOnlyList<string> knownRoles,
-        IReadOnlyList<string> rolesThatCanApprove)
+        IReadOnlyList<string> rolesThatCanApprove,
+        IReadOnlyList<string> arguments)
     {
         string[] fields =
         [
@@ -288,6 +306,15 @@ public static class CapabilityPolicyEndpoints
                         $"Rule '{rule.Name}' tests '{condition.Field}', which nothing supplies, so the "
                         + "rule would never apply. Use argument.<name>, caller.role, caller.permission "
                         + "or time.hour.");
+                }
+
+                if (condition.Field.StartsWith("argument.", StringComparison.OrdinalIgnoreCase)
+                    && !arguments.Contains(condition.Field["argument.".Length..], StringComparer.Ordinal))
+                {
+                    return Error.Validation(
+                        "capability.rule_unknown_argument",
+                        $"Rule '{rule.Name}' tests '{condition.Field}', which this capability does not "
+                        + $"take, so the rule would never apply. It takes: {string.Join(", ", arguments)}.");
                 }
             }
         }

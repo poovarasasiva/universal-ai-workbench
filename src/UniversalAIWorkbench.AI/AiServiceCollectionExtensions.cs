@@ -52,6 +52,11 @@ public static class AiServiceCollectionExtensions
                     TimeSpan.FromSeconds(Math.Max(aiOptions.TimeoutSeconds * 2, 30));
             });
 
+        // One registration per AI vendor. AI:Provider picks which is used.
+        services.AddSingleton<ILlmProvider, OllamaLlmProvider>();
+        services.AddSingleton<ILlmProvider, AzureOpenAiLlmProvider>();
+        services.AddSingleton<ILlmProvider, OpenAiLlmProvider>();
+
         services.AddSingleton<IModelRouter, ModelRouter>();
 
         // Application code injects IChatClient directly for the common case and only reaches for
@@ -70,7 +75,7 @@ public static class AiServiceCollectionExtensions
         services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(sp =>
         {
             var options = sp.GetRequiredService<IOptions<AiOptions>>().Value;
-            var generator = ChatClientFactory.CreateEmbeddingGenerator(options, sp);
+            var generator = LlmProviders.For(sp, options.Provider).CreateEmbeddingGenerator(options);
 
             // Wrapped rather than called explicitly, so every caller benefits without knowing -
             // ingestion, retrieval and anything added later. The cache is a property of embedding,

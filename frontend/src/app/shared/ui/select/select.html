@@ -1,0 +1,43 @@
+<button
+  type="button"
+  class="plain trigger"
+  aria-haspopup="listbox"
+  [attr.aria-expanded]="open()"
+  [attr.aria-label]="label()"
+  (click)="toggle()"
+>
+  @let current = selected();
+  @if (current?.icon; as icon) {
+    <span class="glyph"><app-icon [name]="icon" [size]="16" /></span>
+  }
+  <span class="text" [class.placeholder]="!current">{{ current?.label ?? placeholder() }}</span>
+  <app-icon name="chevronDown" [size]="16" class="chevron" />
+</button>
+
+@if (open()) {
+  <ul role="listbox" [attr.aria-label]="label()">
+    @for (option of options(); track option.value; let index = $index) {
+      <li
+        role="option"
+        [attr.aria-selected]="option.value === value()"
+        [attr.aria-disabled]="option.disabled || null"
+        [class.cursor]="index === cursor()"
+        (mouseenter)="cursor.set(index)"
+        (click)="pick(option)"
+      >
+        @if (option.icon; as icon) {
+          <span class="glyph"><app-icon [name]="icon" [size]="16" /></span>
+        }
+        <span class="copy">
+          <span class="name">{{ option.label }}</span>
+          @if (option.description) {
+            <span class="description">{{ option.description }}</span>
+          }
+        </span>
+        @if (option.value === value()) {
+          <app-icon name="check" [size]="15" class="tick" />
+        }
+      </li>
+    }
+  </ul>
+}

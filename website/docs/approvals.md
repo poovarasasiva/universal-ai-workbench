@@ -22,6 +22,8 @@ Nothing in the queue has happened yet.
 </ol>
 </div>
 
+![The approval queue](/img/screens/approvals.png)
+
 ## The flow
 
 ```mermaid

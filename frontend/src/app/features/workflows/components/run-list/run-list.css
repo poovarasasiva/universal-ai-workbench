@@ -1,0 +1,37 @@
+:host { display: block; }
+
+.frame { padding: 0; overflow-x: auto; }
+
+tbody tr { cursor: pointer; }
+td { vertical-align: middle; }
+
+.agent { white-space: nowrap; font-weight: 600; color: var(--text); }
+
+.glyph {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-right: var(--s2);
+  border-radius: var(--radius-sm);
+  background: var(--accent-subtle);
+  color: var(--accent-text);
+  vertical-align: middle;
+}
+
+.request { width: 100%; max-width: 0; min-width: 180px; }
+.request .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.request .error { margin-top: 2px; color: var(--danger-text); font-size: 12px; }
+
+.nowrap { white-space: nowrap; }
+.unknown { cursor: help; }
+
+.go { width: 32px; color: var(--text-subtlest); }
+.go app-icon { opacity: 0; transition: opacity var(--fast), transform var(--fast) var(--ease); }
+tr:hover .go app-icon,
+tr:focus-visible .go app-icon { opacity: 1; transform: translateX(2px); }
+
+.skeletons { padding: var(--s2) var(--s4); }
+.skeleton-row { display: flex; gap: var(--s5); padding: var(--s4) 0; border-bottom: 1px solid var(--border-subtle); }
+.skeleton-row:last-child { border-bottom: none; }
+.skeleton { height: 14px; }

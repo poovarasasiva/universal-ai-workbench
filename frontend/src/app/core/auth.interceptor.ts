@@ -1,6 +1,6 @@
 import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
-import { catchError, throwError } from 'rxjs';
+import { catchError, retry, throwError, timer } from 'rxjs';
 import { Session } from './session';
 
 /**
@@ -27,6 +27,34 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
       }
 
       return throwError(() => error);
+    }),
+  );
+};
+
+const RETRIES = 3;
+const MAX_WAIT_SECONDS = 30;
+
+/**
+ * Waits out a rate limit on reads, so a busy minute looks like a slow load rather than a failure.
+ * Only GETs: repeating anything else could repeat its effect.
+ */
+export const rateLimitRetryInterceptor: HttpInterceptorFn = (request, next) => {
+  if (request.method !== 'GET') {
+    return next(request);
+  }
+
+  return next(request).pipe(
+    retry({
+      count: RETRIES,
+      delay: (error: HttpErrorResponse, attempt) => {
+        if (error.status !== 429) {
+          return throwError(() => error);
+        }
+
+        // The sliding window limiter does not always say when to return, so back off: 5, 10, 15s.
+        const seconds = Number(error.headers?.get('Retry-After')) || attempt * 5;
+        return timer(Math.min(seconds, MAX_WAIT_SECONDS) * 1000);
+      },
     }),
   );
 };

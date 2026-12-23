@@ -1,0 +1,31 @@
+<div class="card explain">
+  <div class="explain-head">
+    <span class="glyph"><app-icon name="guardrail" [size]="20" /></span>
+    <div>
+      <h2>Your role may request a high-risk action, but not authorise one</h2>
+      <p>
+        Approving needs the <span class="mono">highrisk.execute</span> permission, which only Admin
+        holds. Someone who could not perform an action should not be able to permit it — otherwise
+        the approval gate becomes a way around the permission it exists to reinforce.
+      </p>
+    </div>
+  </div>
+
+  <div class="steps">
+    @for (step of steps; track step.title) {
+      <div class="step-row rise" [style.--i]="$index">
+        <span class="num"><app-icon [name]="step.icon" [size]="16" /></span>
+        <strong>{{ step.title }}</strong>
+        <p>{{ step.detail }}</p>
+      </div>
+    }
+  </div>
+
+  <div class="explain-actions">
+    <a class="go" routerLink="/workflows">
+      <app-icon name="workflows" [size]="14" />
+      See your runs and their status
+    </a>
+    <span class="dim">A run waiting on a decision shows as “Waiting for approval”.</span>
+  </div>
+</div>

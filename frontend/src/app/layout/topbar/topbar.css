@@ -1,0 +1,37 @@
+:host {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  height: var(--topbar-height);
+  padding: 0 var(--s4) 0 17px;
+  background: var(--surface-glass);
+  border-bottom: 1px solid var(--border);
+  backdrop-filter: blur(14px) saturate(1.4);
+}
+
+.brand { display: flex; align-items: center; gap: var(--s3); color: var(--text); text-decoration: none; }
+.brand app-brand-mark { transition: transform var(--medium) var(--spring); }
+.brand:hover app-brand-mark { transform: rotate(-5deg) scale(1.06); }
+.words { display: flex; flex-direction: column; line-height: 1.15; }
+.name { font: 700 15.5px var(--font-display); letter-spacing: -0.02em; }
+.tagline { color: var(--text-subtlest); font-size: 11px; font-weight: 520; }
+.spacer { flex: 1; }
+
+.link {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius);
+  color: var(--text-subtle);
+  transition: background var(--fast), color var(--fast);
+}
+
+.link:hover { background: var(--surface-hover); color: var(--text); }
+
+@media (max-width: 640px) {
+  .words, .link { display: none; }
+}

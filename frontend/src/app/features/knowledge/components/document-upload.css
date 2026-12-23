@@ -1,0 +1,179 @@
+.dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s4);
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface-sunken);
+  text-align: center;
+  cursor: pointer;
+  transition:
+    border-color var(--fast),
+    background-color var(--fast),
+    box-shadow var(--medium),
+    scale var(--medium) var(--spring);
+}
+
+/* Hover and drag only tint the existing surface, so both themes keep their contrast. */
+.dropzone:hover,
+.dropzone:focus-visible {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface-sunken));
+}
+
+.dropzone.over {
+  border-style: solid;
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface-sunken));
+  box-shadow: var(--glow);
+  scale: 1.015;
+}
+
+/* Children must not steal drag events from the zone. */
+.dropzone.over * {
+  pointer-events: none;
+}
+
+.mark {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: var(--s1);
+  border-radius: var(--radius-lg);
+  background: var(--accent-subtle);
+  color: var(--accent-text);
+  transition: translate var(--medium) var(--spring);
+}
+
+.dropzone:hover .mark {
+  translate: 0 -3px;
+}
+
+.dropzone.over .mark {
+  background: var(--grad);
+  color: var(--on-accent);
+  animation: bob 0.9s ease-in-out infinite;
+}
+
+@keyframes bob {
+  50% {
+    translate: 0 -8px;
+  }
+}
+
+.formats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s1);
+}
+
+.format {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  color: var(--text-subtle);
+  font: 11px var(--font-mono);
+}
+
+.limit,
+.note {
+  color: var(--text-subtlest);
+  font-size: 12px;
+}
+.note {
+  margin: var(--s2) 0 0;
+}
+
+.uploads {
+  display: grid;
+  gap: var(--s2);
+  margin: var(--s3) 0 var(--s2);
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  display: flex;
+  gap: var(--s3);
+  padding: var(--s3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+}
+
+li.done {
+  border-color: color-mix(in srgb, var(--success-bold) 45%, var(--border));
+}
+li.failed {
+  border-color: color-mix(in srgb, var(--danger-bold) 45%, var(--border));
+}
+
+.detail {
+  flex: 1;
+  min-width: 0;
+}
+.filename {
+  font-weight: 600;
+  font-size: 13.5px;
+  word-break: break-all;
+}
+.size {
+  margin-left: 6px;
+  color: var(--text-subtlest);
+  font-weight: 400;
+  font-size: 12px;
+}
+.state {
+  margin-top: 3px;
+  color: var(--text-subtlest);
+  font-size: 12px;
+}
+.state.ok {
+  color: var(--success-text);
+}
+.state.bad {
+  color: var(--danger-text);
+}
+
+.bar {
+  height: 5px;
+  margin-top: var(--s2);
+  border-radius: var(--radius-pill);
+  background: var(--surface-pressed);
+  overflow: hidden;
+}
+.bar i {
+  display: block;
+  height: 100%;
+  background: var(--grad);
+  transition: width var(--fast);
+}
+.bar.indeterminate i {
+  width: 40%;
+  animation: slide 1.1s ease-in-out infinite;
+}
+
+@keyframes slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+.status {
+  align-self: center;
+  color: var(--text-subtlest);
+}
+li.done .status {
+  color: var(--success-bold);
+}
+li.failed .status {
+  color: var(--danger-bold);
+}

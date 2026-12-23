@@ -1,0 +1,18 @@
+:host { display: block; min-width: 0; padding: var(--s3); background: var(--surface-raised); }
+h3 { margin: 0 0 var(--s2); font-size: 13px; }
+/* About eleven rows before it scrolls. */
+.scroll { max-height: 420px; overflow: auto; }
+table { width: 100%; font-size: 12px; }
+th, td { padding: 8px var(--s2); white-space: nowrap; }
+th { position: sticky; top: 0; background: var(--surface-raised); }
+.name { max-width: 190px; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-mono); }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.bad { color: var(--danger-text); font-weight: 650; }
+td i { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 2px; }
+.succeeded { background: var(--accent); }
+.waiting { background: var(--warning-bold); }
+.failed { background: var(--danger-bold); }
+
+/* Stepped down for dark surfaces: the warning token is too light to sit beside the other two. */
+:host-context([data-theme='dark']) .waiting { background: #c98e14; }
+:host-context([data-theme='dark']) .failed { background: #d93f4c; }

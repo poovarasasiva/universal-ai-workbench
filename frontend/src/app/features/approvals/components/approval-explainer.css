@@ -1,0 +1,122 @@
+/* ============================================================================
+   The page for a non-approver
+   ========================================================================== */
+
+.explain {
+  max-width: 760px;
+  padding: var(--s6);
+}
+
+.explain-head {
+  display: flex;
+  gap: var(--s4);
+  align-items: flex-start;
+}
+
+.explain-head .glyph {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--accent-subtle);
+  color: var(--accent-text);
+}
+
+.explain-head h2 {
+  margin: 0 0 var(--s2);
+  font-size: 16px;
+}
+
+.explain-head p {
+  margin: 0;
+  max-width: 62ch;
+  color: var(--text-subtle);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+/*
+ * What happens instead.
+ *
+ * The reason this is here rather than a bare refusal: someone who cannot approve still needs to
+ * know the process exists and works, or the feature looks broken from their seat. Three steps is
+ * enough to explain the gate without turning the page into documentation.
+ */
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  margin: var(--s5) 0;
+  padding: var(--s4);
+  background: var(--surface-sunken);
+  border-radius: var(--radius);
+}
+
+.step-row {
+  display: flex;
+  gap: var(--s3);
+  align-items: flex-start;
+}
+
+.step-row .num {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  color: var(--text-subtle);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.step-row strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.step-row p {
+  margin: 2px 0 0;
+  color: var(--text-subtle);
+  font-size: 12.5px;
+}
+
+.explain-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s3);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--border-subtle);
+  font-size: 12.5px;
+}
+
+/* A link that reads as an action without pretending to be a primary button - the primary action
+   on this page belongs to somebody else. */
+a.go {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s1) var(--s2);
+  margin-left: calc(var(--s2) * -1);
+  border-radius: var(--radius);
+  color: var(--link);
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color var(--fast) var(--ease);
+}
+
+a.go:hover {
+  background: var(--surface-hover);
+  text-decoration: none;
+}
+
+
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); background: none; padding: 0; }
+.step-row { flex-direction: column; gap: var(--s2); padding: var(--s4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-sunken); }
+.step-row .num { width: 34px; height: 34px; border: none; background: var(--accent-subtle); color: var(--accent-text); }
+.explain { max-width: 820px; }

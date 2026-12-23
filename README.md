@@ -54,7 +54,7 @@ evidence in [PROGRESS.md](PROGRESS.md):
 | 8 | Model selection, per-tenant models, reasoning controls, embedding cache, cost budgets | Done |
 | 9 | Scheduler, sub-agent delegation, A2A, MCP credentials | Done, with A2A interop unverified |
 
-**596 unit tests, 23 integration tests against a real PostgreSQL, 193 frontend tests and 47 evals
+**600 unit tests, 23 integration tests against a real PostgreSQL, 194 frontend tests and 47 evals
 pass**, and a mutation check confirms the frontend suite would catch five specific regressions.
 
 CI is green on GitHub Actions - all eight jobs, including both CodeQL analyses, which had previously
@@ -79,6 +79,17 @@ choose a tool**. `qwen2.5:1.5b` was asked an ambiguous question and invented an 
 than calling `ask_user`; it later called `delegate_to_agent` with both required fields empty. The
 platform's half of those features is tested deterministically; whether a small model reaches for
 them is a property of the model.
+
+---
+
+## What it looks like
+
+| | |
+|---|---|
+| ![Capabilities by role](website/static/img/screens/capabilities.png) | ![Starting a workflow](website/static/img/screens/workflows.png) |
+| ![The approval queue](website/static/img/screens/approvals.png) | ![The usage dashboard](website/static/img/screens/usage.png) |
+
+Every screen has an **i** button that plays a short animated walkthrough of it.
 
 ---
 
@@ -131,6 +142,8 @@ A modular monolith ([ADR-001](docs/architecture-decisions/ADR-001-modular-monoli
 **Cloud path** — Azure OpenAI / OpenAI, Azure AI Search, Blob Storage, Entra ID, Key Vault, Application Insights. None of it is required to run locally.
 
 ---
+
+![The chat screen](website/static/img/screens/chat.png)
 
 ## Quick start
 
@@ -230,6 +243,8 @@ Then:
 | `./scripts/stop.ps1` | Stops it all; `-Clean` also discards the data |
 | `./scripts/verify.ps1` | Every check CI runs: build, both test suites, mutation check |
 | `./scripts/restart-api.ps1` | Rebuild and restart just the API after a backend change |
+| `./scripts/seed-demo.ps1` | Adds fictional demo data to a running local stack |
+| `node scripts/capture-screenshots.mjs` | Retakes the documentation screenshots |
 
 `verify.ps1` runs every stage even when an earlier one fails, and summarises all of them at the
 end. Stopping at the first failure hides how much else is broken, which turns one fix into several
@@ -328,6 +343,8 @@ Separation of duties is the point of the last two rows: an Analyst may request a
 
 ## Provider switching
 
+For every provider, database and monitoring option, plus how to run from the command line, Visual Studio or VS Code, open [the configuration and run guide](website/static/configuration-guide.html) in a browser.
+
 Changing provider is a configuration change, never a code change ([ADR-002](docs/architecture-decisions/ADR-002-microsoft-extensions-ai.md)). No `if (provider == ...)` exists anywhere in business logic.
 
 ```bash
@@ -407,6 +424,16 @@ Follows OWASP Top 10 and the OWASP GenAI/LLM risks (prompt injection, sensitive 
 
 ---
 
+### Before you deploy
+
+The local account picker signs anyone in as any role, including Admin. It works only in the
+`Development` environment and uses a signing key that is public in this repository. **Never expose a
+`Development` instance to a network you do not trust.** A deployment sets
+`ASPNETCORE_ENVIRONMENT=Production`, `Identity:Mode=JwtBearer` and its own database passwords. The
+web app has no identity-provider sign-in yet. To report a problem, see [SECURITY.md](SECURITY.md).
+
+---
+
 ## Testing
 
 ```bash
@@ -417,7 +444,7 @@ Three test projects, deliberately. The split is by what each tier needs to run, 
 
 | Suite | Needs | Covers |
 |---|---|---|
-| `UnitTests` (596) | Nothing | Authorization decisions, policy monotonicity, argument hashing, output guardrails, parsers, SSRF policy, blob naming, quota and cost arithmetic, model and provider selection |
+| `UnitTests` (600) | Nothing | Authorization decisions, policy monotonicity, argument hashing, output guardrails, parsers, SSRF policy, blob naming, quota and cost arithmetic, model and provider selection |
 | `IntegrationTests` (23) | Docker, for a real PostgreSQL | The things whose correctness belongs to the database: approval storage under a unique constraint, clarification resume, trace redaction |
 | `AIEvaluationTests` – capability contracts and sandbox | A running API + PostgreSQL | That a tool returns the right thing for the arguments a model would plausibly choose, and that the sandbox refuses what it should. **No model involved** |
 | `AIEvaluationTests` – schema compilation | Ollama | That every structured-output contract compiles into a constrained decoder, since failure there is silent |

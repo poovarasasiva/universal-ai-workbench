@@ -1,0 +1,43 @@
+@let turn = message();
+
+<app-brand-mark [size]="28" />
+
+<div class="body">
+  @if (turn.problem; as failure) {
+    <div class="notice error">
+      <app-icon name="failed" [size]="14" />
+      <div>
+        <strong>{{ failure.title }}</strong>
+        <div>{{ failure.detail }}</div>
+        @if (failure.code) {
+          <div class="mono code">{{ failure.code }}</div>
+        }
+      </div>
+    </div>
+  }
+
+  @if (streaming()) {
+    <app-progress-panel
+      [live]="turn.live"
+      [hasText]="!!text()"
+      [stage]="stage()"
+      [elapsed]="elapsed()"
+    />
+  }
+
+  @if (text()) {
+    <app-streaming-text [text]="text()" [live]="streaming()" />
+
+    @for (warning of turn.result?.warnings ?? []; track warning) {
+      <div class="notice warn">{{ warning }}</div>
+    }
+  }
+
+  @if (turn.notice) {
+    <div class="notice warn" role="status">{{ turn.notice }}</div>
+  }
+
+  @if (!streaming() && !turn.problem) {
+    <app-step-summary [live]="turn.live" [audit]="turn.activity" [result]="turn.result" />
+  }
+</div>

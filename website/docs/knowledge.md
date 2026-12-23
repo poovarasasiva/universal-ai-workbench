@@ -22,6 +22,8 @@ what was indexed, with citations you can check.
 </ol>
 </div>
 
+![The knowledge screen](/img/screens/knowledge.png)
+
 ## The pipeline
 
 ```text

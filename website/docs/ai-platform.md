@@ -252,6 +252,15 @@ status must be considered deliberately instead of silently joining the results.
 `Application` owns the interfaces; `Infrastructure` implements them. Swapping one is a
 **registration change**.
 
+| To add | Where |
+|---|---|
+| An AI provider | A class implementing `ILlmProvider` in `AI/Providers`, a value in `AiProvider`, one registration |
+| A vector database | An `IVectorStore`, a value in `VectorStoreProvider`, one branch in `VectorStoreRegistration`, a health check |
+| A feature module | An `IWorkbenchModule`, listed in `Api/Setup/ModuleCatalog.cs`; switch off with `Modules:{name}:Enabled=false` |
+
+MongoDB and other vector stores are not included; the interface is where one would go. To switch
+between what is included, use the [configuration and run guide](pathname:///configuration-guide.html).
+
 ## 🛡️ Guardrails and prompt injection
 
 ### The two terms, plainly

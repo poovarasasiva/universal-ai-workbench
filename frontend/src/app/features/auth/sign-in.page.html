@@ -1,0 +1,101 @@
+<div class="page">
+  <div class="theme">
+    <app-theme-toggle />
+  </div>
+
+  <div class="layout">
+    <app-sign-in-showcase />
+
+    <main class="panel rise">
+      <div class="head">
+        <app-brand-mark [size]="40" />
+        <div>
+          <h1>{{ custom() ? 'Use another account' : 'Choose an account' }}</h1>
+          <p>to continue to AI Workbench</p>
+        </div>
+      </div>
+
+      @if (!custom()) {
+        <ul class="accounts" animate.enter="rise">
+          @for (persona of personas; track persona.user) {
+            <li>
+              <button type="button" class="plain account" [disabled]="busy()" (click)="pick(persona)">
+                <span class="avatar" [class.other]="persona.tenant !== 'acme'" aria-hidden="true">{{ persona.user.charAt(0) }}</span>
+                <span class="who">
+                  <span class="line">
+                    <strong>{{ persona.user }}</strong>
+                    <app-role-tag [role]="persona.role" />
+                    <span class="tenant">{{ persona.tenant }}</span>
+                  </span>
+                  <span class="can">{{ persona.can }}</span>
+                </span>
+                @if (pending() === persona) {
+                  <app-icon name="running" [size]="16" class="spin" />
+                } @else {
+                  <app-icon name="chevronRight" [size]="16" class="go" />
+                }
+              </button>
+            </li>
+          }
+          <li>
+            <button type="button" class="plain account another" [disabled]="busy()" (click)="custom.set(true)">
+              <span class="avatar ghost" aria-hidden="true"><app-icon name="add" [size]="16" /></span>
+              <span class="who"><strong>Use another account</strong></span>
+              <app-icon name="chevronRight" [size]="16" class="go" />
+            </button>
+          </li>
+        </ul>
+      } @else {
+        <form [formGroup]="form" (ngSubmit)="submit()" animate.enter="rise">
+          <div class="field">
+            <label>Role</label>
+            <app-select
+              label="Role"
+              [options]="roleOptions"
+              [value]="form.controls.role.value"
+              (valueChange)="form.controls.role.setValue($event)"
+            />
+          </div>
+
+          <div class="pair">
+            <div class="field">
+              <label for="tenant">Tenant</label>
+              <input id="tenant" formControlName="tenant" autocomplete="off" spellcheck="false" placeholder="acme" />
+            </div>
+            <div class="field">
+              <label for="user">User</label>
+              <input id="user" formControlName="user" autocomplete="off" spellcheck="false" placeholder="alice" />
+            </div>
+          </div>
+
+          <p class="assist">The tenant decides whose data you see. The user is recorded in the audit trail.</p>
+
+          <button type="submit" class="submit" [disabled]="busy() || form.invalid">
+            @if (busy()) {
+              <app-icon name="running" [size]="14" class="spin" />
+              Signing in…
+            } @else {
+              Sign in
+              <app-icon name="arrowRight" [size]="15" />
+            }
+          </button>
+
+          <button type="button" class="subtle back" (click)="custom.set(false)">
+            <app-icon name="back" [size]="14" /> Back to accounts
+          </button>
+        </form>
+      }
+
+      @if (error(); as message) {
+        <div class="notice error" animate.enter="rise">
+          <app-icon name="failed" [size]="14" />
+          <span>{{ message }}</span>
+        </div>
+      }
+
+      <p class="aside">
+        <app-icon name="lock" [size]="12" /> Local development sign-in. No password is needed or stored.
+      </p>
+    </main>
+  </div>
+</div>

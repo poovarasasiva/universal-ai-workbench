@@ -1,0 +1,93 @@
+/* Renders outside the shell (body scrolling is locked), so it owns a fallback scroller. */
+:host { display: block; height: 100vh; height: 100dvh; overflow: auto; }
+
+.page {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: safe center;
+  min-height: 100%;
+  padding: clamp(12px, 3vh, 32px) var(--s4);
+  background:
+    radial-gradient(60rem 34rem at 8% -8%, var(--accent-subtle), transparent 62%),
+    radial-gradient(48rem 30rem at 105% 108%, color-mix(in srgb, var(--accent-2) 14%, transparent), transparent 60%),
+    radial-gradient(var(--border) 1px, transparent 1px) 0 0 / 22px 22px,
+    var(--surface-sunken);
+}
+
+.theme { position: absolute; top: var(--s3); right: var(--s4); z-index: 1; }
+
+.layout { display: flex; align-items: center; justify-content: center; gap: clamp(32px, 5vw, 80px); width: 100%; }
+
+.panel {
+  flex: none;
+  width: min(420px, 100%);
+  padding: clamp(16px, 3vh, 28px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-overlay);
+}
+
+.head { display: flex; align-items: center; gap: var(--s3); margin-bottom: clamp(10px, 2vh, 18px); }
+.head h1 { margin: 0; font-size: 19px; }
+.head p { margin: 2px 0 0; color: var(--text-subtlest); font-size: 12.5px; }
+
+.accounts { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
+.accounts li + li { border-top: 1px solid var(--border-subtle); }
+
+button.account {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  width: 100%;
+  min-height: clamp(44px, 7.4vh, 56px);
+  padding: 4px var(--s3);
+  border-radius: 0;
+  transition: background-color var(--fast);
+}
+
+button.account:hover:not(:disabled) { background: var(--surface-hover); }
+button.account:disabled { opacity: 0.65; }
+
+.avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--grad);
+  color: var(--on-accent);
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.avatar.other { background: linear-gradient(135deg, #12b3a0, #0b6f8f); }
+.avatar.ghost { background: transparent; border: 1px dashed var(--border-strong); color: var(--text-subtle); }
+
+.who { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.line { display: flex; align-items: center; gap: 6px; font-size: 13.5px; }
+.line strong { text-transform: capitalize; }
+.tenant { margin-left: auto; color: var(--text-subtlest); font-size: 11.5px; }
+.can { overflow: hidden; color: var(--text-subtle); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
+.another strong { font-size: 13px; }
+.go { color: var(--text-subtlest); transition: transform var(--fast); }
+.account:hover .go { transform: translateX(3px); color: var(--accent-text); }
+
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
+.field { margin-bottom: var(--s3); }
+.assist { margin: 0 0 var(--s3); color: var(--text-subtlest); font-size: 12px; }
+button.submit { width: 100%; height: 40px; font-weight: 650; }
+button.back { width: 100%; margin-top: var(--s2); }
+.notice.error { align-items: center; margin: var(--s3) 0 0; }
+.aside { display: flex; align-items: center; justify-content: center; gap: 6px; margin: clamp(8px, 1.8vh, 16px) 0 0; color: var(--text-subtlest); font-size: 11.5px; }
+
+@media (max-width: 960px) {
+  app-sign-in-showcase { display: none; }
+}
+
+/* The theme switch sits over the panel's corner on small screens; give it its own row. */
+@media (max-width: 560px) {
+  .page { padding-top: 56px; }
+}

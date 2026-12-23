@@ -134,7 +134,10 @@ public sealed class CapabilityPolicyEvaluator
                 $"'{capability.Name}' has been turned off for this tenant by an administrator.");
         }
 
+        // Administrators pass any role list, including one saved before this held: they manage the
+        // list, so shutting them out protects nothing and only strands them.
         if (policy.AllowedRoles.Count > 0 &&
+            !caller.Roles.Contains(Roles.Admin, StringComparer.OrdinalIgnoreCase) &&
             !caller.Roles.Any(role => policy.AllowedRoles.Contains(role, StringComparer.OrdinalIgnoreCase)))
         {
             return Error.Forbidden(

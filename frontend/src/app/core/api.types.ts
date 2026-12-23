@@ -250,6 +250,14 @@ export interface PolicyRule {
   timeoutAction: 'Reject' | 'Escalate' | 'Cancel';
 }
 
+/** Every capability and the role map behind it. Readable by anyone signed in. */
+export interface CapabilityAccess {
+  capabilities: CapabilityPolicyRow[];
+  roles: string[];
+  rolePermissions: Record<string, string[]>;
+  canEdit: boolean;
+}
+
 export interface CapabilityPolicyRow {
   name: string;
   description: string;
@@ -257,11 +265,15 @@ export interface CapabilityPolicyRow {
   requiredPermission: string;
   requiresApproval: boolean;
   exposeViaMcp: boolean;
+  /** The argument names a rule may test. */
+  arguments: string[];
   enabled: boolean;
   /** Empty means no role restriction: the permission check alone governs. */
   allowedRoles: string[];
   /** Conditional rules. Always sent in full on save - a partial update cannot delete the last one. */
   rules: PolicyRule[];
+  /** Counted separately because only administrators receive the rules themselves. */
+  ruleCount: number;
   /** Bumped by the server on every save, and recorded against decisions made under these rules. */
   version: number;
   updatedBy: string | null;

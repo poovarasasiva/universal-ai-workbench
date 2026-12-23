@@ -7,6 +7,7 @@ import {
   inject,
   input,
   signal,
+  untracked,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -14,11 +15,18 @@ import { WorkbenchApi } from '../../core/workbench.api';
 import { RunStream } from '../../core/run-stream';
 import { AuditEntry, ProblemDetails, WorkflowRun } from '../../core/api.types';
 import { toProblem } from '../../core/problem';
-import { IconComponent } from '../../core/ui/icon';
-import { BadgeComponent, BadgeTone } from '../../core/ui/badge';
-import { BackLinkComponent } from '../../core/ui/back-link';
-import { EmptyStateComponent } from '../../core/ui/empty-state';
-import { isActive, lookFor, stopReasonLabel, stopReasonMeaning } from './run-status';
+import { IconComponent } from '../../shared/ui/icon';
+import { BadgeComponent } from '../../shared/ui/badge';
+import { BackLinkComponent } from '../../shared/ui/back-link';
+import { EmptyStateComponent } from '../../shared/ui/empty-state';
+import { RunProgress } from './components/run-progress/run-progress';
+import { RunCapabilities } from './components/run-capabilities/run-capabilities';
+import { RunStatusChip } from './components/run-status-chip/run-status-chip';
+import { RunTimeline } from './components/run-timeline/run-timeline';
+import { profileFor } from './data/agents.data';
+import { timelineFor } from './data/expected-steps.data';
+import { CapabilityCall, RunTrace, TraceState } from './data/run-trace';
+import { isActive, lookFor, stopReasonLabel, stopReasonMeaning } from './data/run-status';
 import { elapsedBetween } from '../../core/duration';
 
 /** While a run is live. Fast enough to feel live, slow enough not to be thousands of requests. */
@@ -56,350 +64,37 @@ const RETRY_POLL_MS = 5000;
 @Component({
   selector: 'app-workflow-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, IconComponent, BadgeComponent, BackLinkComponent, EmptyStateComponent],
-  template: `
-    <app-back-link to="/workflows" label="Workflows" />
-
-    @if (problem(); as failure) {
-      <div class="notice error">
-        <app-icon name="failed" [size]="14" />
-        <div>
-          <strong>{{ failure.title }}</strong>
-          <div>{{ failure.detail }}</div>
-        </div>
-      </div>
-    }
-
-    @if (run(); as workflow) {
-      <header class="run-head">
-        <div class="titles">
-          <h1 class="mono">{{ workflow.workflow }}</h1>
-
-          <div class="status-row">
-            <app-badge [tone]="look().tone" [icon]="look().icon">{{ workflow.status }}</app-badge>
-
-            @if (stopLabel(); as label) {
-              <app-badge tone="neutral">{{ label }}</app-badge>
-            }
-
-            <!--
-              The reason, where there is one, in place of the generic status meaning. "Stopped
-              deliberately" is accurate for a cancellation and unhelpful for a rejection - it
-              describes the shape of the event and hides the part that matters.
-            -->
-            <span class="meaning">{{ stopMeaning() ?? look().meaning }}</span>
-          </div>
-        </div>
-
-        @if (live()) {
-          <button class="secondary" (click)="cancel()">
-            <app-icon name="close" [size]="14" />
-            Cancel run
-          </button>
-        }
-      </header>
-
-      @if (live()) {
-        <div class="progress" role="status" aria-live="polite">
-          <app-icon name="running" [size]="14" class="spin" />
-          <span>{{ workflow.currentStep ?? 'Starting' }}&hellip;</span>
-          <span class="dim">{{
-            streaming() ? 'live' : 'refreshing every ' + pollSeconds + 's'
-          }}</span>
-        </div>
-      }
-
-      <div class="card identifiers">
-        <div class="pair">
-          <span class="key">Run</span>
-          <span class="mono value">{{ workflow.workflowId }}</span>
-        </div>
-        <div class="pair">
-          <span class="key">Correlation</span>
-          <span class="mono value">{{ workflow.correlationId }}</span>
-        </div>
-        @if (elapsed(); as duration) {
-          <div class="pair">
-            <span class="key">Took</span>
-            <span class="value">{{ duration }}</span>
-          </div>
-        }
-      </div>
-
-      @if (workflow.status === 'WaitingForApproval') {
-        <div class="notice warn approval">
-          <app-icon name="approvals" [size]="16" />
-          <div>
-            <strong>Waiting for approval.</strong>
-            Nothing has been changed. The action is held until an authorised person decides.
-            <div class="approval-action">
-              <a routerLink="/approvals">Review it &rarr;</a>
-            </div>
-          </div>
-        </div>
-      }
-
-      <h2>Steps</h2>
-
-      @if (workflow.steps.length === 0) {
-        <app-empty-state
-          icon="pending"
-          title="No steps yet"
-          [detail]="
-            live()
-              ? 'The run has started. Steps appear here as they complete.'
-              : 'This run recorded no steps before it ended.'
-          "
-        />
-      } @else {
-        <div class="card steps">
-          @for (step of workflow.steps; track step.sequence) {
-            <div class="step">
-              <div class="seq">{{ step.sequence }}</div>
-
-              <div class="detail">
-                <div class="actor">{{ step.actor }}</div>
-                <div class="name">{{ step.name }}</div>
-                @if (step.summary) {
-                  <div class="summary">{{ step.summary }}</div>
-                }
-              </div>
-
-              <div class="outcome">
-                <app-badge [tone]="stepTone(step.status)">{{ step.status }}</app-badge>
-                @if (step.durationMs > 0) {
-                  <div class="ms">{{ (step.durationMs / 1000).toFixed(1) }}s</div>
-                }
-              </div>
-            </div>
-          }
-        </div>
-      }
-
-      @if (workflow.result) {
-        <h2>Result</h2>
-        <div class="card">
-          <div class="answer">{{ workflow.result }}</div>
-        </div>
-      }
-
-      @if (workflow.error || stopMeaning()) {
-        <h2>Why it stopped</h2>
-        <!--
-          A rejection is not a failure, and colouring it red says it was. An approval gate doing
-          its job is the system working.
-        -->
-        <div class="notice" [class.error]="isFault()" [class.warn]="!isFault()">
-          <app-icon [name]="isFault() ? 'failed' : 'approvals'" [size]="14" />
-          <div>
-            @if (stopMeaning(); as meaning) {
-              <strong>{{ meaning }}</strong>
-            }
-            @if (workflow.error) {
-              <div>{{ workflow.error }}</div>
-            }
-          </div>
-        </div>
-      }
-
-      @if (tools().length > 0) {
-        <h2>Capabilities called</h2>
-        <div class="card table-card">
-          <table>
-            <thead>
-              <tr>
-                <th>Capability</th>
-                <th>Risk</th>
-                <th>Outcome</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (entry of tools(); track entry.timestampUtc) {
-                <tr>
-                  <td class="mono">{{ entry.tool }}</td>
-                  <td class="dim">{{ entry.risk }}</td>
-                  <td>
-                    <app-badge [tone]="auditTone(entry.result)">{{ entry.result }}</app-badge>
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
-      }
-    } @else if (!problem()) {
-      <div class="card loading">
-        <span class="skeleton" style="width:30%;height:22px"></span>
-        <span class="skeleton" style="width:18%;height:14px"></span>
-        <span class="skeleton" style="width:60%;height:14px"></span>
-      </div>
-    }
-  `,
-  styles: [
-    `
-      .run-head {
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: var(--s4);
-        margin-bottom: var(--s4);
-      }
-
-      .run-head h1 {
-        margin: 0 0 var(--s2);
-        font-size: 22px;
-      }
-
-      .status-row {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: var(--s2);
-      }
-
-      .meaning {
-        color: var(--text-subtle);
-        font-size: 12.5px;
-      }
-
-      .progress {
-        display: flex;
-        align-items: center;
-        gap: var(--s2);
-        padding: var(--s2) var(--s3);
-        margin-bottom: var(--s4);
-        background: var(--discovery-surface);
-        border-radius: var(--radius);
-        color: var(--discovery-text);
-        font-size: 13px;
-      }
-
-      .progress .dim {
-        margin-left: auto;
-        font-size: 11.5px;
-        opacity: 0.8;
-        color: inherit;
-      }
-
-      /* ---- Identifiers ---- */
-
-      .identifiers {
-        display: flex;
-        flex-wrap: wrap;
-        gap: var(--s6);
-        padding: var(--s3) var(--s4);
-      }
-
-      .pair {
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-        min-width: 0;
-      }
-
-      .pair .key {
-        color: var(--text-subtlest);
-        font-size: 11px;
-        font-weight: 700;
-        letter-spacing: 0.04em;
-        text-transform: uppercase;
-      }
-
-      .pair .value {
-        color: var(--text);
-      }
-
-      .approval {
-        align-items: flex-start;
-      }
-
-      .approval-action {
-        margin-top: var(--s2);
-      }
-
-      /* ---- Steps ---- */
-
-      .steps {
-        padding: 0 var(--s4);
-      }
-
-      .step {
-        align-items: flex-start;
-      }
-
-      .seq {
-        display: grid;
-        place-items: center;
-        width: 24px;
-        height: 24px;
-        flex: none;
-        border-radius: 50%;
-        background: var(--surface-hover);
-        color: var(--text-subtle);
-        font-size: 11.5px;
-        font-weight: 700;
-      }
-
-      .detail {
-        flex: 1;
-        min-width: 0;
-      }
-
-      .detail .actor {
-        color: var(--text-subtlest);
-        font-size: 11px;
-        font-weight: 700;
-        letter-spacing: 0.04em;
-        text-transform: uppercase;
-      }
-
-      .detail .name {
-        margin-top: 1px;
-        font-weight: 500;
-      }
-
-      .detail .summary {
-        margin-top: var(--s1);
-        color: var(--text-subtle);
-        font-size: 12.5px;
-      }
-
-      .outcome {
-        flex: none;
-        text-align: right;
-      }
-
-      .outcome .ms {
-        margin-top: var(--s1);
-        color: var(--text-subtlest);
-        font-size: 11.5px;
-      }
-
-      .table-card {
-        padding: 0;
-        overflow: hidden;
-      }
-
-      .loading {
-        display: flex;
-        flex-direction: column;
-        gap: var(--s3);
-      }
-    `,
+  imports: [
+    RouterLink,
+    IconComponent,
+    BadgeComponent,
+    BackLinkComponent,
+    EmptyStateComponent,
+    RunCapabilities,
+    RunProgress,
+    RunStatusChip,
+    RunTimeline,
   ],
+  templateUrl: './workflow-detail.page.html',
+  styleUrl: './workflow-detail.page.css',
 })
 export class WorkflowDetailPage {
   private readonly api = inject(WorkbenchApi);
   private readonly runStream = inject(RunStream);
+  private readonly runTrace = inject(RunTrace);
 
   /** Bound from the route by withComponentInputBinding. */
   readonly id = input.required<string>();
 
   protected readonly run = signal<WorkflowRun | null>(null);
-  protected readonly tools = signal<readonly AuditEntry[]>([]);
+  protected readonly calls = signal<readonly CapabilityCall[]>([]);
+  protected readonly trace = signal<TraceState>('ok');
+  protected readonly cancelling = signal(false);
   protected readonly problem = signal<ProblemDetails | null>(null);
 
   protected readonly pollSeconds = LIVE_POLL_MS / 1000;
+
+  protected readonly agent = computed(() => profileFor(this.run()?.workflow ?? ''));
 
   protected readonly look = computed(() => lookFor(this.run()?.status ?? ''));
 
@@ -419,7 +114,18 @@ export class WorkflowDetailPage {
     return status === 'Pending' || status === 'Running';
   });
 
+  /** Recorded steps plus, while the run is open, the ones still to come. */
+  protected readonly steps = computed(() => {
+    const run = this.run();
+
+    return run
+      ? timelineFor(run.workflow, run.steps, this.live(), isActive(run.status))
+      : [];
+  });
+
   private timer?: ReturnType<typeof setTimeout>;
+  /** The state of the run its tool calls were last loaded for, so they are not fetched twice. */
+  private toolsLoadedFor = '';
   private stopped = false;
 
   /** Aborts the journal stream when the run changes or the page goes away. */
@@ -453,12 +159,17 @@ export class WorkflowDetailPage {
       this.stopped = false;
 
       this.run.set(null);
-      this.tools.set([]);
+      this.calls.set([]);
+      this.cancelling.set(false);
       this.problem.set(null);
       this.lastSequence = 0;
+      this.toolsLoadedFor = '';
 
-      void this.poll(id);
-      void this.stream(id);
+      // Untracked so that nothing these read can restart the effect. Only a new id should.
+      untracked(() => {
+        void this.poll(id);
+        void this.stream(id);
+      });
     });
 
     inject(DestroyRef).onDestroy(() => {
@@ -512,8 +223,13 @@ export class WorkflowDetailPage {
 
           // Refresh immediately rather than waiting for the next poll. This is what makes the
           // page feel live: a step completes and the view updates within a request, not within
-          // the poll interval.
-          void this.poll(id);
+          // the poll interval. A finished run replays its whole journal, which changes nothing
+          // and would cost one request per event.
+          const status = this.run()?.status;
+
+          if (!status || isActive(status)) {
+            void this.poll(id);
+          }
         },
         abort.signal,
       );
@@ -543,32 +259,6 @@ export class WorkflowDetailPage {
     }
   }
 
-  protected stepTone(status: string): BadgeTone {
-    switch (status) {
-      case 'completed':
-        return 'success';
-      case 'failed':
-        return 'danger';
-      case 'running':
-        return 'running';
-      default:
-        return 'neutral';
-    }
-  }
-
-  protected auditTone(result: string): BadgeTone {
-    switch (result) {
-      case 'succeeded':
-        return 'success';
-      case 'denied':
-        return 'danger';
-      case 'approval_required':
-        return 'warning';
-      default:
-        return 'neutral';
-    }
-  }
-
   /**
    * How long the run took. Null for an abandoned run, which has no honest duration - see
    * elapsedBetween.
@@ -580,10 +270,13 @@ export class WorkflowDetailPage {
   }
 
   protected async cancel(): Promise<void> {
+    this.cancelling.set(true);
+
     try {
       await firstValueFrom(this.api.cancelWorkflow(this.id()));
     } catch (error: unknown) {
       this.problem.set(toProblem(error));
+      this.cancelling.set(false);
     }
   }
 
@@ -614,17 +307,19 @@ export class WorkflowDetailPage {
       if (isActive(run.status) && run.status !== 'WaitingForApproval') {
         // Slower behind a live stream, because the stream is what drives the updates. The poll
         // stays as the net that catches a dropped connection.
-        this.timer = setTimeout(
-          () => void this.poll(id),
-          this.streaming() ? STREAMED_POLL_MS : LIVE_POLL_MS,
-        );
+        this.schedule(id, this.streaming() ? STREAMED_POLL_MS : LIVE_POLL_MS);
 
         return;
       }
 
       // Terminal, or parked awaiting a person. Load the capability record once rather than on
       // every poll.
-      await this.loadTools(run.correlationId);
+      const state = `${run.correlationId}:${run.status}:${run.stepCount}`;
+
+      if (state !== this.toolsLoadedFor) {
+        this.toolsLoadedFor = state;
+        await this.loadTools(run.correlationId);
+      }
     } catch (error: unknown) {
       this.problem.set(toProblem(error));
 
@@ -636,13 +331,38 @@ export class WorkflowDetailPage {
     }
   }
 
+  /** A hidden tab has no reader, so the poll waits until it is looked at again. */
+  private schedule(id: string, delay: number): void {
+    this.timer = setTimeout(() => {
+      if (document.hidden) {
+        this.schedule(id, delay);
+      } else {
+        void this.poll(id);
+      }
+    }, delay);
+  }
+
   private async loadTools(correlationId: string): Promise<void> {
+    let entries: AuditEntry[];
+
     try {
       const audit = await firstValueFrom(this.api.audit(correlationId));
-      this.tools.set(audit.entries.filter((entry) => entry.tool));
+      entries = audit.entries.filter((entry) => entry.tool);
     } catch {
       // Needs admin.manage. Its absence is not an error worth showing here.
-      this.tools.set([]);
+      entries = [];
+    }
+
+    if (entries.length === 0) {
+      this.calls.set([]);
+      return;
+    }
+
+    const described = await this.runTrace.describe(correlationId, entries);
+
+    if (this.run()?.correlationId === correlationId) {
+      this.calls.set(described.calls);
+      this.trace.set(described.trace);
     }
   }
 }

@@ -1,0 +1,110 @@
+<app-back-link to="/workflows" label="Workflows" />
+
+@if (problem(); as failure) {
+  <div class="notice error">
+    <app-icon name="failed" [size]="14" />
+    <div>
+      <strong>{{ failure.title }}</strong>
+      <div>{{ failure.detail }}</div>
+    </div>
+  </div>
+}
+
+@if (run(); as workflow) {
+  <header class="card hero rise">
+    <span class="glyph"><app-icon [name]="agent().icon" [size]="22" /></span>
+
+    <div class="titles">
+      <h1>{{ agent().title }}</h1>
+      <div class="status-row">
+        <app-run-status-chip [status]="workflow.status" />
+        @if (stopLabel(); as label) {
+          <app-badge tone="neutral">{{ label }}</app-badge>
+        }
+        <span class="meaning">{{ stopMeaning() ?? look().meaning }}</span>
+      </div>
+      <div class="ids">
+        <code>{{ workflow.workflow }}</code>
+        <span>Run <code>{{ workflow.workflowId }}</code></span>
+        <span>Correlation <code>{{ workflow.correlationId }}</code></span>
+        @if (elapsed(); as duration) {
+          <span>Took {{ duration }}</span>
+        }
+      </div>
+    </div>
+
+    @if (live()) {
+      <button type="button" class="danger" [disabled]="cancelling()" (click)="cancel()">
+        <app-icon name="stop" [size]="13" /> {{ cancelling() ? 'Cancelling…' : 'Cancel run' }}
+      </button>
+    }
+  </header>
+
+  @if (live()) {
+    <app-run-progress
+      [step]="workflow.currentStep ?? 'Starting'"
+      [startedAt]="workflow.startedAt"
+      [mode]="streaming() ? 'live' : 'refreshing every ' + pollSeconds + 's'"
+    />
+  }
+
+  @if (workflow.status === 'WaitingForApproval') {
+    <div class="notice warn">
+      <app-icon name="approvals" [size]="16" />
+      <div>
+        <strong>Waiting for approval.</strong>
+        Nothing has been changed. The action is held until an authorised person decides.
+        <div><a routerLink="/approvals">Review it &rarr;</a></div>
+      </div>
+    </div>
+  }
+
+  @if (workflow.result) {
+    <section class="card result rise">
+      <h2><app-icon name="verified" [size]="16" /> Result</h2>
+      <div class="answer">{{ workflow.result }}</div>
+    </section>
+  }
+
+  @if (workflow.error || stopMeaning()) {
+    <h2>Why it stopped</h2>
+    <!-- A rejection is the approval gate working, so only real faults are red. -->
+    <div class="notice" [class.error]="isFault()" [class.warn]="!isFault()">
+      <app-icon [name]="isFault() ? 'failed' : 'approvals'" [size]="14" />
+      <div>
+        @if (stopMeaning(); as meaning) {
+          <strong>{{ meaning }}</strong>
+        }
+        @if (workflow.error) {
+          <div>{{ workflow.error }}</div>
+        }
+      </div>
+    </div>
+  }
+
+  <h2>Steps</h2>
+  @if (steps().length === 0) {
+    <app-empty-state
+      icon="pending"
+      title="No steps yet"
+      [detail]="
+        live()
+          ? 'The run has started. Steps appear here as they begin.'
+          : 'This run recorded no steps before it ended.'
+      "
+    />
+  } @else {
+    <div class="card"><app-run-timeline [steps]="steps()" /></div>
+  }
+
+  @if (calls().length > 0) {
+    <h2>Capabilities called</h2>
+    <div class="card"><app-run-capabilities [calls]="calls()" [trace]="trace()" /></div>
+  }
+} @else if (!problem()) {
+  <div class="card loading">
+    <span class="skeleton" style="width: 30%; height: 22px"></span>
+    <span class="skeleton" style="width: 18%; height: 14px"></span>
+    <span class="skeleton" style="width: 60%; height: 14px"></span>
+  </div>
+}

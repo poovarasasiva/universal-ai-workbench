@@ -38,7 +38,17 @@ system of design tokens in about 700 lines of CSS.
 <div class="card-tile"><div class="tile-title">🔄 Workflows</div><p>Start runs, watch their steps, see why one stopped.</p></div>
 <div class="card-tile"><div class="tile-title">✅ Approvals</div><p>The high-risk queue, with the exact arguments awaiting a decision.</p></div>
 <div class="card-tile"><div class="tile-title">🔧 Capabilities</div><p>What the assistant may do, per tenant. Changes take effect immediately.</p></div>
+<div class="card-tile"><div class="tile-title">📊 Usage</div><p>Tokens, spend and audited activity against your limits.</p></div>
 </div>
+
+![The usage dashboard](/img/screens/usage.png)
+
+### How it works
+
+Every screen has an **i** button beside its title. It plays a short animated walkthrough of that
+screen, and stays still when motion is turned off.
+
+![The animated walkthrough for Capabilities](/img/screens/how-it-works.png)
 
 ## 🔐 Session lifecycle
 
@@ -218,9 +228,10 @@ regenerated straight over those comments.
 
 ```text
 src/app/
-├── core/          things every feature needs — session, guards, interceptor, api, ui primitives
+├── core/          session, guards, interceptors, API client, connectivity
+├── shared/        reusable UI (modal, select, tooltip...) and the walkthrough content
 ├── features/      one folder per screen
-├── layout/        shell chrome: brand, navigation, theme toggle
+├── layout/        shell chrome: brand, top bar, sidebar, profile menu, offline screen
 └── styles.css     tokens and the design system
 ```
 

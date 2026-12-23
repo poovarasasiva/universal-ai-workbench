@@ -1,0 +1,64 @@
+:host { display: block; min-width: 0; }
+
+.approval {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  height: 100%;
+  margin: 0;
+  padding: var(--s4);
+}
+
+header { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+h2 { margin: 0; font-size: 17px; }
+p { margin: 0; }
+.who { color: var(--text-subtlest); font-size: 12px; }
+.why { font-size: 13px; }
+.why span { font-weight: 650; }
+small { display: block; color: var(--text-subtlest); font-size: 11.5px; }
+
+dl { margin: 0; border: 1px solid var(--border); border-radius: var(--radius); }
+dl > div { display: grid; grid-template-columns: 112px 1fr; gap: var(--s3); padding: 7px var(--s3); font-size: 13px; }
+dl > div + div { border-top: 1px solid var(--border); }
+dt { font-weight: 650; }
+.yes dt { color: var(--warning-text); }
+.no dt { color: var(--text-subtle); }
+dd { margin: 0; }
+
+.quorum {
+  display: flex;
+  gap: var(--s2);
+  padding: 6px var(--s3);
+  border-radius: var(--radius-sm);
+  background: var(--info-surface);
+  color: var(--info-text);
+  font-size: 12.5px;
+}
+
+summary { cursor: pointer; color: var(--text-subtle); font-size: 12.5px; font-weight: 600; }
+.hint { color: var(--text-subtlest); font-size: 12px; }
+details .hint { margin-top: var(--s1); }
+.hint.warn { color: var(--warning-text); }
+
+pre {
+  margin: var(--s2) 0 0;
+  padding: var(--s2) var(--s3);
+  max-height: 120px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  font: 12px/1.5 var(--font-mono);
+}
+
+.edit { width: 100%; margin: var(--s2) 0; font: 12px var(--font-mono); }
+.edit-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); margin-top: var(--s2); }
+
+.decide { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); margin-top: auto; }
+/* Mixed with black so white text stays readable in both themes. */
+.decide .approve { background: color-mix(in srgb, var(--success-bold) 72%, #000); color: #fff; box-shadow: none; }
+.decide .reject { background: color-mix(in srgb, var(--danger-bold) 85%, #000); color: #fff; box-shadow: none; }
+.decide .approve:hover:not(:disabled) { background: color-mix(in srgb, var(--success-bold) 62%, #000); }
+.decide .reject:hover:not(:disabled) { background: color-mix(in srgb, var(--danger-bold) 72%, #000); }
+
+footer { display: flex; justify-content: space-between; gap: var(--s3); color: var(--text-subtlest); font-size: 11.5px; }

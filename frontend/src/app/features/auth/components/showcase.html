@@ -1,0 +1,27 @@
+<h2>AI that decides what it needs.<br /><span>You decide what it may do.</span></h2>
+<p class="lede">An agentic AI platform for incident investigation, document answers and order operations, where every action is authorized and recorded.</p>
+
+<ol class="flow" aria-label="How a request flows">
+  @for (stop of flow; track stop.title) {
+    <li class="rise" [style.--i]="$index">
+      <span class="node" [style.--i]="$index"><app-icon [name]="stop.icon" [size]="16" /></span>
+      <strong>{{ stop.title }}</strong>
+      <small>{{ stop.detail }}</small>
+    </li>
+  }
+</ol>
+
+<ul class="modules">
+  @for (module of modules; track module.title) {
+    <li class="rise" [style.--i]="$index + 3">
+      <span class="glyph"><app-icon [name]="module.icon" [size]="15" /></span>
+      <span><strong>{{ module.title }}</strong><small>{{ module.detail }}</small></span>
+    </li>
+  }
+</ul>
+
+<ul class="guarantees">
+  @for (line of guarantees; track line) {
+    <li><app-icon name="check" [size]="12" /> {{ line }}</li>
+  }
+</ul>

@@ -128,6 +128,17 @@ public class ConnectionStringsTests
 
             act.Should().NotThrow();
         }
+
+        [Fact]
+        public void AcceptsTheLibpqSpellingsAProviderPutsInItsUri()
+        {
+            var result = ConnectionStrings.Postgres(
+                "postgresql://u:p@db.example.com/workbench?sslmode=verify-full&channel_binding=require");
+
+            var builder = new Npgsql.NpgsqlConnectionStringBuilder(result);
+            builder.SslMode.Should().Be(Npgsql.SslMode.VerifyFull);
+            builder.ChannelBinding.Should().Be(Npgsql.ChannelBinding.Require);
+        }
     }
 
     public class Redis

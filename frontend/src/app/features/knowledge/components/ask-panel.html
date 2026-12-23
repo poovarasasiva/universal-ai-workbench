@@ -1,0 +1,31 @@
+<div class="box">
+  <textarea
+    rows="1"
+    aria-label="Question"
+    placeholder="Ask your documents anything…"
+    [value]="question()"
+    (input)="question.set($any($event.target).value)"
+    (keydown.enter)="submit($event)"
+  ></textarea>
+  <button type="button" class="go" [disabled]="busy() || !question().trim()" (click)="submit()">
+    @if (busy()) {
+      <span class="ring" aria-hidden="true"></span> Retrieving
+    } @else {
+      <app-icon name="arrowUp" [size]="16" /> Ask
+    }
+  </button>
+</div>
+
+<div class="examples">
+  @for (example of examples; track example) {
+    <button
+      type="button"
+      class="plain chip"
+      [title]="example"
+      [disabled]="busy()"
+      (click)="use(example)"
+    >
+      {{ example }}
+    </button>
+  }
+</div>

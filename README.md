@@ -1,5 +1,7 @@
 # Universal AI Workbench
 
+**[Documentation site](https://poovarasasiva.github.io/universal-ai-workbench/)** · [Configuration and run guide](https://poovarasasiva.github.io/universal-ai-workbench/configuration-guide.html)
+
 A reusable, production-oriented Agentic AI platform built on .NET 10. Incident investigation, RAG, deep research and order-status lookup are **workflows plugged into the engine** — not the engine itself.
 
 The governing principle:

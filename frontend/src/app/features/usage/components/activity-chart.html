@@ -1,0 +1,96 @@
+<div class="head">
+  <h3>Events by outcome <span>{{ interval() }}</span></h3>
+  <div class="legend" role="group" aria-label="Show or hide outcomes">
+    @for (item of legend(); track item.key) {
+      <button type="button" class="plain" [class.off]="!item.on" [attr.aria-pressed]="item.on" (click)="toggle(item.key)">
+        <i [class]="item.key"></i>{{ item.label }} <strong>{{ item.total }}</strong>
+      </button>
+    }
+  </div>
+  <button type="button" class="subtle small" [attr.aria-pressed]="table()" (click)="table.set(!table())">
+    {{ table() ? 'Chart' : 'Table' }}
+  </button>
+</div>
+
+@if (table()) {
+  <div class="scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>Time</th>
+          @for (outcome of outcomes; track outcome.key) {
+            <th class="num">{{ outcome.label }}</th>
+          }
+        </tr>
+      </thead>
+      <tbody>
+        @for (bucket of buckets(); track $index) {
+          <tr>
+            <td>{{ bucket.label }}</td>
+            @for (outcome of outcomes; track outcome.key) {
+              <td class="num">{{ bucket[outcome.key] }}</td>
+            }
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+} @else {
+  <div class="chart">
+    <div class="axis" aria-hidden="true">
+      @for (tick of ticks(); track tick) {
+        <span [style.bottom.%]="(tick / max()) * 100">{{ tick }}</span>
+      }
+    </div>
+
+    <div class="plot" (mouseleave)="hover.set(null)">
+      @for (tick of ticks(); track tick) {
+        <div class="grid" [class.base]="tick === 0" [style.bottom.%]="(tick / max()) * 100"></div>
+      }
+
+      <div class="columns">
+        @for (bucket of buckets(); track $index) {
+          <div
+            class="column"
+            tabindex="0"
+            [class.on]="hover() === $index"
+            [attr.aria-label]="bucket.label + ': ' + bucket.total + ' events, ' + bucket.failed + ' denied or failed'"
+            (mouseenter)="hover.set($index)"
+            (focus)="hover.set($index)"
+            (blur)="hover.set(null)"
+          >
+            @for (outcome of shown(); track outcome.key) {
+              @if (bucket[outcome.key]) {
+                <i [class]="outcome.key" [style.height.%]="(bucket[outcome.key] / max()) * 100"></i>
+              }
+            }
+          </div>
+        }
+      </div>
+
+      @if (empty()) {
+        <p class="nothing">No events to show in this window.</p>
+      }
+
+      @if (tip(); as tip) {
+        <div class="tip" [class.flip]="tip.flip" [style.left.%]="tip.centre">
+          <strong>{{ tip.bucket.label }}</strong>
+          @if (tip.bucket.total) {
+            @for (outcome of shown(); track outcome.key) {
+              <span><i [class]="outcome.key"></i>{{ outcome.label }}<b>{{ tip.bucket[outcome.key] }}</b></span>
+            }
+            <span class="sum">Total<b>{{ tip.bucket.total }}</b></span>
+          } @else {
+            <span>No events</span>
+          }
+        </div>
+      }
+    </div>
+
+    <div class="times" aria-hidden="true">
+      @for (bucket of buckets(); track $index) {
+        <span>@if ($index % labelEvery() === 0) {<em>{{ bucket.label }}</em>}</span>
+      }
+    </div>
+  </div>
+}

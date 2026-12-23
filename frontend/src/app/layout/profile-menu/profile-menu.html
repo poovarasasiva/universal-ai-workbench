@@ -1,0 +1,90 @@
+<button
+  type="button"
+  class="plain trigger"
+  aria-haspopup="true"
+  [attr.aria-expanded]="open()"
+  aria-label="Account"
+  (click)="toggle()"
+>
+  <span class="avatar" aria-hidden="true">{{ initial() }}</span>
+  <span class="trigger-name">{{ name() }}</span>
+  <span class="trigger-tenant">{{ tenant() }}</span>
+  <app-icon name="chevronDown" [size]="14" class="chevron" />
+</button>
+
+@if (open()) {
+  <div class="panel">
+    <header>
+      <span class="avatar large" aria-hidden="true">{{ initial() }}</span>
+      <div class="identity">
+        <strong>{{ name() }}</strong>
+        <span>
+          @for (role of roles(); track role) {
+            <app-role-tag [role]="role" />
+          }
+          <app-icon name="users" [size]="12" /> {{ tenant() }}
+        </span>
+      </div>
+      <button type="button" class="secondary small signout" (click)="session.signOut()">
+        <app-icon name="logout" [size]="13" /> Sign out
+      </button>
+    </header>
+
+    <div class="search">
+      <app-icon name="search" [size]="14" />
+      <input
+        type="search"
+        placeholder="Search your permissions"
+        aria-label="Search permissions"
+        autocomplete="off"
+        [value]="query()"
+        (input)="query.set($any($event.target).value)"
+      />
+      <span class="count">{{ shown().length }}/{{ session.permissions().length }}</span>
+    </div>
+
+    <div class="tabs" role="tablist">
+      @for (tab of tabs(); track tab.id) {
+        <button
+          type="button"
+          role="tab"
+          class="plain tab"
+          [class.on]="category() === tab.id"
+          [attr.aria-selected]="category() === tab.id"
+          (click)="category.set(tab.id)"
+        >
+          {{ tab.label }} <small>{{ tab.count }}</small>
+        </button>
+      }
+    </div>
+
+    <ul class="permissions">
+      @for (item of shown(); track item.code) {
+        <li [title]="item.meaning + ' (' + item.code + ')'">
+          <span class="glyph"><app-icon [name]="item.group.icon" [size]="14" /></span>
+          <span class="what"><strong>{{ item.name }}</strong><small>{{ item.meaning }}</small></span>
+          <code>{{ item.code }}</code>
+        </li>
+      } @empty {
+        <li class="none">
+          <app-icon name="search" [size]="16" />
+          No permission matches “{{ query() }}”.
+        </li>
+      }
+    </ul>
+
+    <footer>
+      <span>Reduce animation</span>
+      <button
+        type="button"
+        role="switch"
+        class="plain switch"
+        aria-label="Reduce animation"
+        [attr.aria-checked]="motion.reduced()"
+        (click)="motion.toggle()"
+      >
+        <i></i>
+      </button>
+    </footer>
+  </div>
+}

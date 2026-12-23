@@ -150,6 +150,19 @@ describe('Conversation', () => {
     expect(updates).toBeLessThanOrEqual(2);
   });
 
+  it('stops an answer that is repeating itself, keeping one copy and saying why', async () => {
+    void conversation.send('Where is my order?');
+    stream.handlers!.onToken('The order has been delivered by DHL. '.repeat(5));
+    await nextFrame();
+    stream.handlers!.onToken('More of the same');
+    stream.resolve!();
+    await settle();
+
+    const answer = conversation.messages()[1];
+    expect(answer.text).toBe('The order has been delivered by DHL.');
+    expect(answer.notice).toContain('repeating');
+  });
+
   it('adopts the thread the server opened, and continues it on the next turn', async () => {
     // Before this, history was whatever the tab happened to be holding: it did not survive a
     // refresh and could not be continued anywhere else. The server owns the thread now, and the

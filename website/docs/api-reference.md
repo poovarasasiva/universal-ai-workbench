@@ -90,6 +90,7 @@ Paste `accessToken` into the Authorize box and every endpoint becomes callable f
 
 🔧 Capabilities
 ├── GET    /api/capabilities           what the assistant can do
+├── GET    /api/capabilities/policies  who can use what, any signed-in user
 └── PUT    /api/capabilities/{name}    tenant policy — admin.manage
 
 📋 Audit

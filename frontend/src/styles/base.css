@@ -1,0 +1,527 @@
+* {
+  box-sizing: border-box;
+}
+
+/*
+ * The application owns the viewport; the page does not scroll.
+ *
+ * This is what makes it an application layout rather than a document. The bar and the navigation
+ * are fixed, and exactly one region scrolls: the content column. Letting the body scroll as well
+ * produced two scrollbars on the chat screen - the page and the transcript - which is the usual
+ * way a web app announces that it was laid out as a document.
+ */
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  margin: 0;
+  background: var(--surface-sunken);
+  color: var(--text);
+  font-family: var(--font-text);
+  font-size: 14px;
+  line-height: 1.5;
+  font-feature-settings: 'cv11', 'ss01', 'tnum' 0;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* Respect a system preference for less motion. Every transition here is decoration; none of them
+   carry meaning that would be lost. */
+:root[data-motion='reduced'] *,
+:root[data-motion='reduced'] *::before,
+:root[data-motion='reduced'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+/* ============================================================================
+   Typography
+   ========================================================================== */
+
+h1 {
+  margin: 0 0 var(--s2);
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.008em;
+  color: var(--text);
+}
+
+h2 {
+  margin: var(--s6) 0 var(--s3);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.003em;
+  color: var(--text);
+}
+
+h3 {
+  margin: var(--s4) 0 var(--s2);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.subtitle {
+  margin: 0 0 var(--s5);
+  max-width: 68ch;
+  color: var(--text-subtle);
+  font-size: 14px;
+}
+
+.dim {
+  color: var(--text-subtle);
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12.5px;
+}
+
+a {
+  color: var(--link);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* A single focus treatment for the whole application. Visible, consistent, and only on keyboard
+   focus - a ring that also appears on mouse clicks trains people to ignore it. */
+:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+/* ============================================================================
+   Cards and surfaces
+   ========================================================================== */
+
+.card {
+  padding: var(--s5);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-raised);
+}
+
+.card + .card {
+  margin-top: var(--s4);
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  margin-bottom: var(--s4);
+}
+
+.card-head:last-child {
+  margin-bottom: 0;
+}
+
+/* ============================================================================
+   Buttons
+   ========================================================================== */
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  height: 32px;
+  padding: 0 var(--s3);
+  border: none;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--fast) var(--ease),
+    box-shadow var(--fast) var(--ease),
+    transform var(--fast) var(--ease);
+}
+
+button:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+/* A 1px press. Enough to feel mechanical; not enough to look like a toy. */
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+button:disabled {
+  background: var(--surface-pressed);
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+button.secondary {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+button.secondary:hover:not(:disabled) {
+  background: var(--surface-pressed);
+}
+
+button.secondary:disabled {
+  background: var(--surface-hover);
+  color: var(--text-disabled);
+}
+
+button.subtle {
+  background: transparent;
+  color: var(--text-subtle);
+}
+
+button.subtle:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+button.subtle:disabled {
+  background: transparent;
+  color: var(--text-disabled);
+}
+
+button.danger {
+  background: var(--danger-bold);
+  color: #ffffff;
+}
+
+button.danger:hover:not(:disabled) {
+  background: var(--danger-text);
+}
+
+button.small {
+  height: 26px;
+  padding: 0 var(--s2);
+  font-size: 12.5px;
+}
+
+button.icon-only {
+  width: 32px;
+  padding: 0;
+}
+
+button.icon-only.small {
+  width: 26px;
+}
+
+/* ============================================================================
+   Form controls
+   ========================================================================== */
+
+.field {
+  margin-bottom: var(--s4);
+}
+
+.field:last-child {
+  margin-bottom: 0;
+}
+
+label {
+  display: block;
+  margin-bottom: var(--s1);
+  color: var(--text-subtle);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  padding: var(--s2) var(--s3);
+  background: var(--surface-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.43;
+  transition:
+    background-color var(--fast) var(--ease),
+    border-color var(--fast) var(--ease),
+    box-shadow var(--fast) var(--ease);
+}
+
+input:hover:not(:focus):not(:disabled),
+select:hover:not(:focus):not(:disabled),
+textarea:hover:not(:focus):not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+/* Focus uses an inset ring rather than an outline, so the control does not shift by a pixel when
+   the border thickens - a layout that jumps on focus feels cheap. */
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  background: var(--surface-input-focus);
+  border-color: var(--border-focus);
+  box-shadow: inset 0 0 0 1px var(--border-focus);
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled {
+  background: var(--surface-hover);
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-subtlest);
+}
+
+textarea {
+  min-height: 92px;
+  resize: vertical;
+}
+
+/* ============================================================================
+   Badges
+   ========================================================================== */
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  padding: 2px var(--s2);
+  border-radius: var(--radius-sm);
+  background: var(--surface-hover);
+  color: var(--text-subtle);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.badge.ok,
+.badge.success {
+  background: var(--success-surface);
+  color: var(--success-text);
+}
+
+.badge.warn,
+.badge.warning {
+  background: var(--warning-surface);
+  color: var(--warning-text);
+}
+
+.badge.danger {
+  background: var(--danger-surface);
+  color: var(--danger-text);
+}
+
+.badge.info {
+  background: var(--info-surface);
+  color: var(--info-text);
+}
+
+.badge.running {
+  background: var(--discovery-surface);
+  color: var(--discovery-text);
+}
+
+/* ============================================================================
+   Notices
+   ========================================================================== */
+
+.notice {
+  display: flex;
+  gap: var(--s2);
+  padding: var(--s3);
+  margin: var(--s3) 0;
+  border-radius: var(--radius);
+  background: var(--surface-hover);
+  color: var(--text-subtle);
+  font-size: 13px;
+}
+
+.notice.info {
+  background: var(--info-surface);
+  color: var(--info-text);
+}
+
+.notice.error {
+  background: var(--danger-surface);
+  color: var(--danger-text);
+}
+
+.notice.warn {
+  background: var(--warning-surface);
+  color: var(--warning-text);
+}
+
+.notice strong {
+  font-weight: 600;
+}
+
+/* ============================================================================
+   Tables
+   ========================================================================== */
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+th {
+  padding: var(--s2) var(--s4);
+  background: var(--surface-sunken);
+  border-bottom: 1px solid var(--border);
+  color: var(--text-subtlest);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+td {
+  padding: var(--s3) var(--s4);
+  border-bottom: 1px solid var(--border-subtle);
+  vertical-align: top;
+}
+
+tbody tr:last-child td {
+  border-bottom: none;
+}
+
+tbody tr {
+  transition: background-color var(--fast) var(--ease);
+}
+
+/* ============================================================================
+   States: empty, loading, and the small pieces used across screens
+   ========================================================================== */
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s10) var(--s5);
+  background: var(--surface-raised);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  color: var(--text-subtle);
+  font-size: 13.5px;
+  text-align: center;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.spread {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s4);
+  margin-top: var(--s4);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-subtlest);
+  font-size: 12px;
+}
+
+.answer {
+  white-space: pre-wrap;
+  line-height: 1.6;
+}
+
+.citation {
+  padding: var(--s3);
+  margin-top: var(--s2);
+  background: var(--surface-sunken);
+  border-left: 2px solid var(--border-strong);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  font-size: 13px;
+}
+
+.citation .name {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.step {
+  display: flex;
+  gap: var(--s3);
+  padding: var(--s3) 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.step:last-child {
+  border-bottom: none;
+}
+
+/* A skeleton, for lists whose shape is known before their content is. Shows the layout that is
+   coming instead of a spinner that says only "something is happening". */
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--surface-hover) 25%,
+    var(--surface-pressed) 37%,
+    var(--surface-hover) 63%
+  );
+  background-size: 400% 100%;
+  border-radius: var(--radius-sm);
+  animation: skeleton 1.4s ease infinite;
+}
+
+@keyframes skeleton {
+  0% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0 50%;
+  }
+}

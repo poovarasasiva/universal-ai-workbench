@@ -26,17 +26,17 @@ itself — weighted towards bugs this project actually had, not towards a covera
 
 ```mermaid
 flowchart LR
-    A["🔧 Backend unit<br/><b>596</b>"] --> Q1["Does the logic<br/>do what it claims?"]
+    A["🔧 Backend unit<br/><b>600</b>"] --> Q1["Does the logic<br/>do what it claims?"]
     D["🗄️ Integration<br/><b>23</b>"] --> Q4["Does the database<br/>enforce what we claim?"]
-    B["🖥️ Frontend unit<br/><b>193</b>"] --> Q2["Does the interface<br/>do what it claims?"]
+    B["🖥️ Frontend unit<br/><b>194</b>"] --> Q2["Does the interface<br/>do what it claims?"]
     C["🤖 AI evaluation<br/><b>47</b>"] --> Q3["Does the model behave,<br/>against a real provider?"]
 ```
 
 | Suite | Count | Answers | Needs a model? |
 |---|---|---|---|
-| 🔧 **Backend unit** | **596** | Does the logic do what it claims? | No |
+| 🔧 **Backend unit** | **600** | Does the logic do what it claims? | No |
 | 🗄️ **Integration** | **23** | Does the database enforce what we claim? | No — Docker, for a real PostgreSQL |
-| 🖥️ **Frontend unit** | **193** | Does the interface do what it claims? | No |
+| 🖥️ **Frontend unit** | **194** | Does the interface do what it claims? | No |
 | 🤖 **AI evaluation** | **47** (3 opt-in) | Does the *model* behave? | **Yes** — a running stack |
 
 :::note These numbers are real

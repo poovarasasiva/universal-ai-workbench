@@ -1,0 +1,61 @@
+<app-page-header
+  title="Capabilities"
+  guide="capabilities"
+  subtitle="The tools the assistant can use, and who may ask it to use them."
+/>
+
+@if (loadProblem(); as failure) {
+  <div class="notice error">
+    <app-icon name="failed" [size]="14" />
+    <div>
+      <strong>{{ failure.title }}</strong>
+      <div>{{ failure.detail }}</div>
+      <button type="button" class="secondary small" (click)="load()">Try again</button>
+    </div>
+  </div>
+} @else if (access(); as data) {
+  <p class="step"><b>1</b> Choose whose view you want</p>
+  <app-role-lens [summaries]="summaries()" [mine]="mine()" [(role)]="role" />
+
+  <div class="bar">
+    <p class="step">
+      <b>2</b>
+      {{ data.canEdit ? 'Open a tool to change who may use it' : 'Open a tool to see who may use it' }}
+    </p>
+    <input type="search" aria-label="Search tools" placeholder="Search tools" [value]="search()" (input)="search.set($any($event.target).value)" />
+    <div class="views" role="tablist" aria-label="Layout">
+      <button type="button" role="tab" class="plain" [attr.aria-selected]="view() === 'role'" (click)="view.set('role')">{{ role() }} view</button>
+      <button type="button" role="tab" class="plain" [attr.aria-selected]="view() === 'everyone'" (click)="view.set('everyone')">Compare all roles</button>
+    </div>
+  </div>
+
+  @if (saveProblem(); as failure) {
+    @if (!opened()) {
+      <div class="notice error"><app-icon name="failed" [size]="14" /> {{ failure.detail || failure.title }}</div>
+    }
+  }
+
+  @if (view() === 'role') {
+    <app-access-lanes [rows]="rows()" [access]="data" [role]="role()" (opened)="open($event)" />
+  } @else {
+    <app-access-matrix class="card" [rows]="rows()" [access]="data" [lens]="role()" [saving]="saving()" (opened)="open($event)" (toggled)="toggleRole($event.name, $event.role)" />
+  }
+
+  @if (opened(); as row) {
+    <app-capability-drawer
+      [row]="row"
+      [access]="data"
+      [busy]="saving() === row.name"
+      [saved]="savedName() === row.name"
+      [problem]="saveProblem()"
+      (changed)="save(row, $event)"
+      (closed)="open(null)"
+    />
+  }
+} @else {
+  <div class="loading" aria-label="Loading capabilities">
+    @for (item of [1, 2, 3]; track item) {
+      <span class="skeleton"></span>
+    }
+  </div>
+}

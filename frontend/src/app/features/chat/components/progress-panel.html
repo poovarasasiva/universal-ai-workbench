@@ -1,0 +1,36 @@
+<div class="panel">
+  <div class="top">
+    <app-thinking-mark [size]="34" />
+    <div class="titles">
+      @for (word of [verb()]; track word) {
+        <span class="verb" aria-hidden="true" animate.enter="verb-in">{{ word }}…</span>
+      }
+      <span class="stage" role="status" aria-live="polite">{{ stage().label }}</span>
+    </div>
+    <span class="clock">{{ clock() }}</span>
+  </div>
+
+  <div class="bar" aria-hidden="true"><i></i></div>
+
+  <ol aria-label="Usual flow of an answer">
+    @for (step of stages(); track step.key) {
+      <li [class]="step.state">
+        <span class="node">
+          @switch (step.state) {
+            @case ('done') {
+              <app-icon name="check" [size]="10" />
+            }
+            @case ('failed') {
+              <app-icon name="close" [size]="10" />
+            }
+          }
+        </span>
+        <span class="label">{{ step.label }}</span>
+      </li>
+    }
+  </ol>
+
+  @if (reassurance(); as line) {
+    <p class="hint">{{ line }}</p>
+  }
+</div>

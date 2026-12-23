@@ -1,5 +1,5 @@
 import { ActivityItem } from '../../core/chat-stream';
-import { IconName } from '../../core/ui/icon';
+import { IconName } from '../../shared/ui/icon';
 
 /** What the assistant is doing right now, in words a user can act on. */
 export interface ChatStage {

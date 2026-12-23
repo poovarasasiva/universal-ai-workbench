@@ -139,7 +139,8 @@ internal sealed class ModelRouter : IModelRouter, IAsyncDisposable
         state._logger.LogInformation(
             "Creating chat client for provider {Provider} model {ModelId}", state._options.Provider, id);
 
-        var inner = ChatClientFactory.CreateInner(state._options, id, state._services);
+        var inner = LlmProviders.For(state._services, state._options.Provider)
+            .CreateChatClient(state._options, id);
         return AiPipeline.Build(inner, state._services);
     }, this);
 

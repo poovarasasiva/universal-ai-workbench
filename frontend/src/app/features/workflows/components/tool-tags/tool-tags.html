@@ -1,0 +1,46 @@
+<div class="tags">
+  @for (tool of tools(); track tool) {
+    <button type="button" class="plain tag" (click)="show(tool)">
+      <app-icon name="capability" [size]="12" />
+      {{ tool }}
+    </button>
+  }
+</div>
+
+<app-modal
+  [open]="detail() !== null"
+  (openChange)="close($event)"
+  [heading]="detail()?.name ?? 'Tool'"
+  width="min(480px, calc(100vw - 32px))"
+>
+  @if (detail(); as tool) {
+    @if (tool.loading) {
+      <span class="skeleton line"></span>
+      <span class="skeleton line short"></span>
+    } @else {
+      @let info = tool.capability ?? tool.policy;
+      @if (info) {
+        <p class="lead">{{ info.description }}</p>
+        <dl>
+          <dt>Risk</dt>
+          <dd>{{ risks[info.risk] ?? info.risk }}</dd>
+          <dt>Approval</dt>
+          <dd>{{ info.requiresApproval ? 'A person must approve first' : 'Not needed' }}</dd>
+          @if (tool.policy; as policy) {
+            <dt>Permission</dt>
+            <dd><code>{{ policy.requiredPermission }}</code></dd>
+            <dt>For your tenant</dt>
+            <dd>
+              {{ policy.enabled ? 'Enabled' : 'Turned off' }}
+              @if (policy.allowedRoles.length > 0) {
+                · only {{ policy.allowedRoles.join(', ') }}
+              }
+            </dd>
+          }
+        </dl>
+      } @else {
+        <p class="lead">Your role cannot call this tool, so its details are not shown.</p>
+      }
+    }
+  }
+</app-modal>

@@ -1,0 +1,115 @@
+<app-page-header title="Usage" guide="usage" subtitle="Spend and tokens today (reset at midnight UTC), and what the platform has been doing.">
+  <div class="ranges" role="group" aria-label="Activity window">
+    <button type="button" class="plain" [class.on]="range() === '24h'" [attr.aria-pressed]="range() === '24h'" (click)="range.set('24h')">24 hours</button>
+    <button type="button" class="plain" [class.on]="range() === '14d'" [attr.aria-pressed]="range() === '14d'" (click)="range.set('14d')">14 days</button>
+  </div>
+  <button class="subtle small icon-only" (click)="load()" [disabled]="loading()" aria-label="Refresh" title="Refresh">
+    <app-icon name="refresh" [size]="14" [class.spin]="loading()" />
+  </button>
+</app-page-header>
+
+@if (problem(); as failure) {
+  <div class="notice error">
+    <app-icon name="failed" [size]="14" />
+    <div>
+      <strong>{{ failure.title }}</strong>
+      <div>{{ failure.detail }}</div>
+      @if (isRetryable(failure)) {
+        <button class="secondary small retry" (click)="load()" [disabled]="loading()">
+          <app-icon name="refresh" [size]="13" [class.spin]="loading()" />
+          Try again
+        </button>
+      }
+    </div>
+  </div>
+}
+
+@if (usage(); as today) {
+  @if (!today.priced) {
+    <p class="unpriced">
+      <app-icon name="info" [size]="13" />
+      No model here has a price, so spend is zero because nothing costs anything — not because
+      nothing has run. Token counts are real.
+    </p>
+  }
+
+  <div class="kpis">
+    <app-kpi-tile
+      label="Tokens today"
+      [value]="(today.tokens.used | number) ?? '0'"
+      [share]="today.tokens.limit === null ? null : tokenShare()"
+      [ariaText]="tokenLabel()"
+    >
+      @if (today.tokens.limit !== null) {
+        of {{ today.tokens.limit | number }} · {{ today.tokens.remaining | number }} left
+      } @else {
+        no limit set
+      }
+    </app-kpi-tile>
+
+    <app-kpi-tile
+      label="Tenant spend today"
+      [value]="(today.spend.tenant | number: '1.2-4') ?? '0'"
+      [unit]="today.currency"
+      [share]="today.spend.tenantLimit === null ? null : tenantShare()"
+      [ariaText]="tenantLabel()"
+    >
+      @if (today.spend.tenantLimit !== null) {
+        of {{ today.spend.tenantLimit | number: '1.2-4' }} {{ today.currency }}
+      } @else {
+        no limit set
+      }
+    </app-kpi-tile>
+
+    <app-kpi-tile
+      label="Your spend today"
+      [value]="(today.spend.user | number: '1.2-4') ?? '0'"
+      [unit]="today.currency"
+      [share]="today.spend.userLimit === null ? null : userShare()"
+      [ariaText]="userLabel()"
+    >
+      @if (today.spend.userLimit !== null) {
+        of {{ today.spend.userLimit | number: '1.2-4' }} {{ today.currency }}
+      } @else {
+        no limit set
+      }
+    </app-kpi-tile>
+
+    @if (audit()) {
+      <app-kpi-tile label="Audit events" [value]="(inRange().length | number) ?? '0'" [series]="totals()">
+        last {{ range() === '24h' ? '24 hours' : '14 days' }}
+      </app-kpi-tile>
+      <app-kpi-tile label="Success rate" [value]="successRate()" [series]="successes()">
+        of events in the window
+      </app-kpi-tile>
+      <app-kpi-tile label="Denied or failed" [value]="(failedCount() | number) ?? '0'" [series]="failures()">
+        events in the window
+      </app-kpi-tile>
+    }
+  </div>
+}
+
+@if (audit(); as entries) {
+  @if (entries.length === 0) {
+    <div class="empty activity-empty">
+      <strong>No activity recorded yet</strong>
+      <span>Ask something in Chat or start a workflow, and it will appear here.</span>
+    </div>
+  } @else {
+    <div class="panels">
+      <app-activity-chart
+        class="full"
+        [buckets]="buckets()"
+        [interval]="range() === '24h' ? 'per hour' : 'per day (UTC)'"
+      />
+      <app-capability-table [entries]="inRange()" [now]="now()" />
+      <app-activity-feed [entries]="inRange()" [now]="now()" />
+    </div>
+    <p class="note">From the latest {{ entries.length }} audit entries the API returned.</p>
+  }
+} @else if (auditProblem(); as failure) {
+  <div class="notice">
+    <app-icon name="lock" [size]="14" />
+    <span>Activity history is not available: {{ failure.detail ?? failure.title }}</span>
+  </div>
+}

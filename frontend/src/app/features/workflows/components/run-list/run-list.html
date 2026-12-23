@@ -1,0 +1,83 @@
+@if (runs().length === 0) {
+  @if (loading()) {
+    <div class="card frame skeletons" aria-label="Loading runs">
+      @for (row of [1, 2, 3]; track row) {
+        <div class="skeleton-row">
+          <span class="skeleton" style="width: 22%"></span>
+          <span class="skeleton" style="width: 44%"></span>
+          <span class="skeleton" style="width: 12%"></span>
+        </div>
+      }
+    </div>
+  } @else if (filtered()) {
+    <app-empty-state
+      icon="filter"
+      title="No runs with that status"
+      detail="Nothing matches the filter you have selected. Try All."
+    />
+  } @else {
+    <app-empty-state
+      icon="workflows"
+      title="No runs yet"
+      detail="Start one above. It keeps going if you close the browser - a run is persisted, not held in this tab."
+    />
+  }
+} @else {
+  <div class="card frame">
+    <table>
+      <thead>
+        <tr>
+          <th>Agent</th>
+          <th>Request</th>
+          <th>Status</th>
+          <th>Steps</th>
+          <th>Started</th>
+          <th>Took</th>
+          <th><span class="sr-only">Open</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (run of runs(); track run.id) {
+          @let agent = profileFor(run.workflow);
+          <tr
+            tabindex="0"
+            role="link"
+            [attr.aria-label]="'Open run ' + run.workflow"
+            (click)="open(run.id)"
+            (keydown.enter)="open(run.id)"
+            (keydown.space)="open(run.id)"
+          >
+            <td class="agent">
+              <span class="glyph"><app-icon [name]="agent.icon" [size]="14" /></span>
+              {{ agent.title }}
+            </td>
+            <td class="request">
+              <div class="text">{{ run.input }}</div>
+              @if (run.error) {
+                <div class="error">{{ run.error }}</div>
+              }
+            </td>
+            <td><app-run-status-chip [status]="run.status" /></td>
+            <td class="dim nowrap">
+              {{ run.stepCount }}
+              @if (run.toolCallCount > 0) {
+                · {{ run.toolCallCount }} calls
+              }
+            </td>
+            <td class="dim nowrap" [title]="exact(run.createdAt)">{{ ago(run.createdAt) }}</td>
+            <td class="dim nowrap">
+              @if (run.abandoned) {
+                <span class="unknown" title="The run was abandoned, so how long it ran is not known."
+                  >&mdash;</span
+                >
+              } @else {
+                {{ duration(run) }}
+              }
+            </td>
+            <td class="go"><app-icon name="chevronRight" [size]="15" /></td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}

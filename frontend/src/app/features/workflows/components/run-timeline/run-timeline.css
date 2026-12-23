@@ -1,0 +1,84 @@
+:host { display: block; }
+
+ol { margin: 0; padding: 0; list-style: none; }
+
+li { position: relative; display: flex; gap: var(--s3); padding-bottom: var(--s4); }
+li:last-child { padding-bottom: 0; }
+
+li:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  top: 30px;
+  bottom: 2px;
+  left: 13px;
+  width: 2px;
+  background: var(--border);
+}
+
+li.done:not(:last-child)::before { background: var(--success-bold); animation: grow var(--slow) var(--ease); transform-origin: top; }
+li.active:not(:last-child)::before {
+  background: repeating-linear-gradient(var(--accent) 0 6px, transparent 6px 12px);
+  animation: flow 0.7s linear infinite;
+}
+
+@keyframes grow { from { transform: scaleY(0); } }
+@keyframes flow { to { background-position-y: 12px; } }
+
+.node {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text-subtlest);
+}
+
+.done .node { border-color: transparent; background: var(--success-surface); color: var(--success-text); }
+.failed .node { border-color: transparent; background: var(--danger-surface); color: var(--danger-text); }
+.active .node { border-color: transparent; animation: ring 1.8s var(--ease) infinite; }
+
+@keyframes ring {
+  from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); }
+  to { box-shadow: 0 0 0 10px transparent; }
+}
+
+.spinner {
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--accent-subtle);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: turn 0.9s linear infinite;
+}
+
+@keyframes turn { to { transform: rotate(360deg); } }
+
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--border-strong); }
+
+.body { flex: 1; min-width: 0; }
+.name { font-weight: 600; }
+.pending .name { color: var(--text-subtlest); font-weight: 500; }
+.actor { color: var(--text-subtlest); font-size: 11.5px; }
+.summary { margin-top: 2px; color: var(--text-subtle); font-size: 12.5px; overflow-wrap: anywhere; }
+
+.shimmer {
+  width: 100%;
+  height: 4px;
+  margin-top: 8px;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, var(--accent-subtle) 30%, var(--accent) 50%, var(--accent-subtle) 70%);
+  background-size: 250% 100%;
+  animation: sweep 1.3s linear infinite;
+}
+
+@keyframes sweep { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+
+.outcome { flex: none; text-align: right; }
+.state { color: var(--text-subtlest); font-size: 11.5px; font-weight: 700; }
+.done .state { color: var(--success-text); }
+.failed .state { color: var(--danger-text); }
+.active .state { color: var(--accent-text); }
+.ms { margin-top: 2px; color: var(--text-subtlest); font-size: 11.5px; }

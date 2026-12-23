@@ -23,6 +23,8 @@ where every action the AI takes is one a person was already allowed to take.
 <div class="card-tile"><div class="tile-title">🔌 MCP</div><p>Connect external AI clients to the same capabilities, under the same rules.</p></div>
 </div>
 
+![The chat screen](/img/screens/chat.png)
+
 ## The idea in one sentence
 
 > The **AI** decides *what* capability it needs.

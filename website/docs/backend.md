@@ -82,6 +82,18 @@ application logic. Controllers would add a class and a base class to gain attrib
 needs here.
 :::
 
+### Where startup lives
+
+`Program.cs` only reads as a list of steps. Each step is a file in `Api/Setup/`:
+
+| File | Registers |
+|---|---|
+| `OptionsSetup` | Every settings class, validated at startup |
+| `AiSetup`, `WorkflowSetup`, `McpSetup` | Chat, agents, workflows, MCP |
+| `ModuleCatalog`, `ModuleSetup` | Which modules exist and which are switched on |
+| `CacheSetup`, `DatabaseSetup`, `HealthSetup`, `TelemetrySetup` | Redis, migrations, health checks, monitoring |
+| `PipelineSetup`, `EndpointSetup` | Middleware order and routes |
+
 ## ✨ How one AI request is orchestrated
 
 ```mermaid
@@ -195,7 +207,15 @@ Identity__Audience=api://<application-id>
 AI__Provider=AzureOpenAI
 AI__TimeoutSeconds=300
 Rag__VectorStore=Qdrant
+Rag__QdrantApiKey=...                 # only for a secured Qdrant
+Modules__hr-policy__Enabled=true      # has a hyphen: set it in a container or app settings, not with export
+Telemetry__Otlp__Enabled=true
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
 ```
+
+Postgres accepts both `Host=...` form and a `postgres://` URL; Redis accepts `host:port`,
+`redis://` and `rediss://` (TLS). The [configuration and run guide](pathname:///configuration-guide.html) builds these for you.
+
 
 Double underscores map onto configuration sections: `Identity__Mode` → `Identity:Mode`.
 

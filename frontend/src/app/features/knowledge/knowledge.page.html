@@ -1,0 +1,78 @@
+<app-page-header
+  title="Knowledge"
+  subtitle="Answers come only from your indexed documents, with the passage they came from."
+  guide="knowledge"
+/>
+
+<div class="layout" [class.single]="!canRead() && !canWrite()">
+  <section class="panel">
+    <div class="ask">
+      @if (!canQuery()) {
+        <div class="denied">
+          <span class="glyph"><app-icon name="guardrail" [size]="18" /></span>
+          <div>
+            <strong>Knowledge is not available to your role.</strong>
+            <p>
+              Asking needs the <span class="mono">knowledge.read</span> permission, which
+              {{ roleNames() }} does not hold. The answer may well exist; an administrator can
+              change your role.
+            </p>
+          </div>
+        </div>
+      } @else {
+        <app-ask-panel [(question)]="question" [busy]="busy()" (ask)="ask()" />
+      }
+    </div>
+
+    <div class="result">
+      @if (problem(); as failure) {
+        <!-- A refusal is not a failure, and must not be dressed as one. -->
+        <div
+          class="notice"
+          role="alert"
+          [class.error]="!isDenial(failure)"
+          [class.warn]="isDenial(failure)"
+        >
+          <app-icon [name]="isDenial(failure) ? 'guardrail' : 'failed'" [size]="15" />
+          <div>
+            <strong>{{ isDenial(failure) ? 'Not permitted' : failure.title }}</strong>
+            <div>{{ failure.detail }}</div>
+            @if (isDenial(failure)) {
+              <div>The information may exist. Your role is not permitted to read it.</div>
+            }
+          </div>
+        </div>
+      }
+
+      @if (busy()) {
+        <app-retrieving animate.enter="rise" />
+      } @else if (answer(); as grounded) {
+        <app-answer-card animate.enter="rise" [answer]="grounded" [question]="asked()" />
+      } @else if (!problem() && canQuery()) {
+        <ol class="tips">
+          @for (tip of tips; track tip.title) {
+            <li class="rise" [style.--i]="$index">
+              <span class="glyph"><app-icon [name]="tip.icon" [size]="16" /></span>
+              <div>
+                <strong>{{ tip.title }}</strong>
+                <span>{{ tip.detail }}</span>
+              </div>
+            </li>
+          }
+        </ol>
+      }
+    </div>
+  </section>
+
+  @if (canRead() || canWrite()) {
+    <app-library-panel
+      class="panel"
+      [documents]="documents()"
+      [loading]="library.isLoading()"
+      [failed]="!!library.error()"
+      [canRead]="canRead()"
+      [canWrite]="canWrite()"
+      (refresh)="library.reload()"
+    />
+  }
+</div>

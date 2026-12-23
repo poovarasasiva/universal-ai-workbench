@@ -1,11 +1,23 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  linkedSignal,
+  signal,
+} from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { firstValueFrom } from 'rxjs';
 import { WorkbenchApi } from '../../core/workbench.api';
-import { ProblemDetails, UsageToday } from '../../core/api.types';
+import { AuditEntry, ProblemDetails, UsageToday } from '../../core/api.types';
 import { isRetryable, toProblem } from '../../core/problem';
-import { IconComponent } from '../../core/ui/icon';
-import { PageHeaderComponent } from '../../core/ui/page-header';
+import { IconComponent } from '../../shared/ui/icon';
+import { PageHeaderComponent } from '../../shared/ui/page-header';
+import { ActivityChart } from './components/activity-chart';
+import { ActivityFeed } from './components/activity-feed';
+import { CapabilityTable } from './components/capability-table';
+import { KpiTile } from './components/kpi-tile';
+import { Range, bucketise } from './data/activity';
 
 /**
  * What today's work has used and cost.
@@ -21,125 +33,16 @@ import { PageHeaderComponent } from '../../core/ui/page-header';
 @Component({
   selector: 'app-usage',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DecimalPipe, IconComponent, PageHeaderComponent],
-  template: `
-    <app-page-header
-      title="Usage today"
-      subtitle="What this tenant has spent since midnight UTC, against whatever limits apply."
-    >
-      <button
-        class="subtle small icon-only"
-        (click)="load()"
-        [disabled]="loading()"
-        aria-label="Refresh"
-        title="Refresh"
-      >
-        <app-icon name="refresh" [size]="14" [class.spin]="loading()" />
-      </button>
-    </app-page-header>
-
-    @if (problem(); as failure) {
-      <div class="notice error">
-        <app-icon name="failed" [size]="14" />
-        <div>
-          <strong>{{ failure.title }}</strong>
-          <div>{{ failure.detail }}</div>
-          @if (isRetryable(failure)) {
-            <button class="secondary small retry" (click)="load()" [disabled]="loading()">
-              <app-icon name="refresh" [size]="13" [class.spin]="loading()" />
-              Try again
-            </button>
-          }
-        </div>
-      </div>
-    }
-
-    @if (usage(); as today) {
-      <!-- Said plainly rather than shown as a zero. A local deployment spends nothing because
-           nothing is priced, and a bare "0.00" reads as a broken meter. -->
-      @if (!today.priced) {
-        <div class="notice info">
-          <app-icon name="info" [size]="15" />
-          <span>
-            No model in this deployment has a price configured, so spend is reported as zero
-            because nothing costs anything — not because nothing has run. Token use below is
-            still real.
-          </span>
-        </div>
-      }
-
-      <div class="grid">
-        <div class="card meter">
-          <div class="meter-head">
-            <span class="label">Tokens</span>
-            @if (today.tokens.limit === null) {
-              <span class="unlimited">no limit set</span>
-            }
-          </div>
-
-          <div class="value">{{ today.tokens.used | number }}</div>
-
-          @if (today.tokens.limit !== null) {
-            <div class="bar" role="img" [attr.aria-label]="tokenLabel()">
-              <div class="fill" [class.warn]="tokenShare() > 0.8" [style.width.%]="tokenShare() * 100"></div>
-            </div>
-            <div class="foot">
-              of {{ today.tokens.limit | number }} &middot;
-              {{ today.tokens.remaining | number }} left
-            </div>
-          } @else {
-            <div class="foot dim">Counted, not capped.</div>
-          }
-        </div>
-
-        <div class="card meter">
-          <div class="meter-head">
-            <span class="label">Tenant spend</span>
-            @if (today.spend.tenantLimit === null) {
-              <span class="unlimited">no limit set</span>
-            }
-          </div>
-
-          <div class="value">{{ today.spend.tenant | number: '1.2-4' }} {{ today.currency }}</div>
-
-          @if (today.spend.tenantLimit !== null) {
-            <div class="bar" role="img" [attr.aria-label]="tenantLabel()">
-              <div class="fill" [class.warn]="tenantShare() > 0.8" [style.width.%]="tenantShare() * 100"></div>
-            </div>
-            <div class="foot">of {{ today.spend.tenantLimit | number: '1.2-4' }}</div>
-          } @else {
-            <div class="foot dim">Counted, not capped.</div>
-          }
-        </div>
-
-        <div class="card meter">
-          <div class="meter-head">
-            <span class="label">Your spend</span>
-            @if (today.spend.userLimit === null) {
-              <span class="unlimited">no limit set</span>
-            }
-          </div>
-
-          <div class="value">{{ today.spend.user | number: '1.2-4' }} {{ today.currency }}</div>
-
-          @if (today.spend.userLimit !== null) {
-            <div class="bar" role="img" [attr.aria-label]="userLabel()">
-              <div class="fill" [class.warn]="userShare() > 0.8" [style.width.%]="userShare() * 100"></div>
-            </div>
-            <div class="foot">of {{ today.spend.userLimit | number: '1.2-4' }}</div>
-          } @else {
-            <div class="foot dim">Counted, not capped.</div>
-          }
-        </div>
-      </div>
-
-      <p class="note">
-        Everything here resets at midnight UTC — one moment for every tenant, rather than a
-        different one for each. Only priced model calls count towards spend, so the figure is a
-        floor on the bill and never an overstatement.
-      </p>
-    }
-  `,
+  imports: [
+    DecimalPipe,
+    IconComponent,
+    PageHeaderComponent,
+    KpiTile,
+    ActivityChart,
+    CapabilityTable,
+    ActivityFeed,
+  ],
+  templateUrl: './usage.page.html',
   styleUrl: './usage.page.css',
 })
 export class UsagePage {
@@ -150,6 +53,41 @@ export class UsagePage {
   protected readonly problem = signal<ProblemDetails | null>(null);
 
   protected readonly isRetryable = isRetryable;
+
+  /** Null until loaded, or when this caller may not read the audit trail. */
+  protected readonly audit = signal<readonly AuditEntry[] | null>(null);
+  protected readonly auditProblem = signal<ProblemDetails | null>(null);
+
+  /** Opens on the window that actually has something in it; the user can still switch. */
+  protected readonly range = linkedSignal<Range>(() => {
+    const dayAgo = Date.now() - 86_400_000;
+    return (this.audit() ?? []).some((e) => Date.parse(e.timestampUtc) >= dayAgo) ? '24h' : '14d';
+  });
+
+  /** When the trail was last read; every relative time and window is measured from it. */
+  protected readonly now = signal(Date.now());
+
+  /** The entries inside the chosen window, so every panel describes the same period. */
+  protected readonly inRange = computed(() => {
+    const since = this.now() - (this.range() === '24h' ? 1 : 14) * 86_400_000;
+    return (this.audit() ?? []).filter((entry) => Date.parse(entry.timestampUtc) >= since);
+  });
+
+  protected readonly buckets = computed(() => bucketise(this.inRange(), this.range(), this.now()));
+
+  protected readonly totals = computed(() => this.buckets().map((b) => b.total));
+  protected readonly failures = computed(() => this.buckets().map((b) => b.failed));
+  protected readonly successes = computed(() =>
+    this.buckets().map((b) => (b.total ? b.succeeded / b.total : 0)),
+  );
+
+  protected readonly failedCount = computed(() => this.failures().reduce((a, b) => a + b, 0));
+
+  protected readonly successRate = computed(() => {
+    const total = this.totals().reduce((a, b) => a + b, 0);
+    const ok = this.buckets().reduce((a, b) => a + b.succeeded, 0);
+    return total ? `${Math.round((ok / total) * 100)}%` : '—';
+  });
 
   // Clamped at 1, so a tenant already over its allowance shows a full bar rather than one
   // overflowing its container. Being over is the state the number itself reports.
@@ -175,9 +113,24 @@ export class UsagePage {
     void this.load();
   }
 
+  private async loadAudit(): Promise<void> {
+    this.auditProblem.set(null);
+
+    try {
+      const response = await firstValueFrom(this.api.audit());
+      this.now.set(Date.now());
+      this.audit.set(response.entries);
+    } catch (error: unknown) {
+      // The meters do not depend on the trail, so its failure stays in its own panel.
+      this.audit.set(null);
+      this.auditProblem.set(toProblem(error));
+    }
+  }
+
   protected async load(): Promise<void> {
     this.loading.set(true);
     this.problem.set(null);
+    void this.loadAudit();
 
     try {
       this.usage.set(await firstValueFrom(this.api.usageToday()));

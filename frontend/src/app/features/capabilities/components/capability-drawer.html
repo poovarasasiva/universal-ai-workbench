@@ -1,0 +1,106 @@
+<dialog #dialog (close)="closed.emit()" (click)="onBackdrop($event)" [attr.aria-label]="title()">
+  <div class="sheet">
+    <header>
+      <div>
+        <h2>{{ title() }}</h2>
+        <code>{{ row().name }}</code>
+      </div>
+      <button type="button" class="subtle small icon-only" aria-label="Close" (click)="closed.emit()">
+        <app-icon name="close" [size]="16" />
+      </button>
+    </header>
+
+    <p class="about">{{ row().description }}</p>
+    <div class="facts">
+      <app-risk-indicator [risk]="row().risk" />
+      <span>Needs the “{{ permission() }}” permission</span>
+    </div>
+
+    <p class="status" role="status">
+      @if (busy()) {
+        <app-icon name="running" [size]="13" class="spin" /> Saving…
+      } @else if (problem(); as failure) {
+        <span class="failed"><app-icon name="failed" [size]="13" /> {{ failure.detail || failure.title }}</span>
+      } @else if (saved()) {
+        <span class="ok"><app-icon name="check" [size]="13" /> Saved. It applies from the next request.</span>
+      }
+    </p>
+
+    @if (access().canEdit) {
+      <section class="power" [class.off]="!row().enabled">
+        <div>
+          <strong>{{ row().enabled ? 'Turned on' : 'Turned off' }}</strong>
+          <span>{{ row().enabled ? 'The assistant may use it for the roles below.' : 'Nobody can use it, admins included.' }}</span>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          class="plain switch"
+          [attr.aria-checked]="row().enabled"
+          [attr.aria-label]="'Available: ' + title()"
+          [disabled]="busy()"
+          (click)="changed.emit({ enabled: !row().enabled })"
+        ><span></span></button>
+      </section>
+    }
+
+    <section>
+      <h3>Who can use it</h3>
+      <ul class="people">
+        @for (person of people(); track person.role) {
+          <li [class]="person.verdict">
+            <app-role-tag [role]="person.role" />
+            <span class="why">{{ person.reason }}</span>
+            @if (access().canEdit && person.adjustable) {
+              <button
+                type="button"
+                role="switch"
+                class="plain switch"
+                [attr.aria-checked]="person.allowed"
+                [attr.aria-label]="person.role + ' may use it'"
+                [disabled]="busy()"
+                (click)="toggleRole(person.role)"
+              ><span></span></button>
+            } @else if (person.role === 'Admin' && person.allowed) {
+              <span class="fixed" title="Admins cannot be removed, so nobody can lock themselves out">Always</span>
+            } @else {
+              <app-icon [name]="person.allowed ? 'check' : 'lock'" [size]="14" class="fixed" />
+            }
+          </li>
+        }
+      </ul>
+      <p class="hint">Roles come from your sign-in provider. This page can remove a role’s access to a tool, never add a permission.</p>
+    </section>
+
+    <section>
+      <h3>Extra rules</h3>
+      @if (!access().canEdit) {
+        <p class="hint">{{ row().ruleCount ? 'An admin set ' + row().ruleCount + ' extra rule(s) for some calls.' : 'No extra rules.' }}</p>
+      } @else {
+        @for (rule of row().rules; track $index) {
+          <div class="rule">
+            <app-icon name="guardrail" [size]="14" />
+            <span>{{ describe(rule) }}</span>
+            <button type="button" class="subtle small icon-only" aria-label="Remove rule" [disabled]="busy()" (click)="removeRule(rule)">
+              <app-icon name="close" [size]="12" />
+            </button>
+          </div>
+        } @empty {
+          @if (!composing()) {
+            <p class="hint">None. Add one to ask for approval, or block it, only in certain cases.</p>
+          }
+        }
+
+        @if (composing()) {
+          <app-rule-builder [arguments]="row().arguments" [roles]="access().roles" [busy]="busy()" (saved)="addRule($event)" (closed)="composing.set(false)" />
+        } @else {
+          <button type="button" class="secondary small add" [disabled]="busy()" (click)="composing.set(true)">+ Add a rule</button>
+        }
+
+        @if (row().updatedBy) {
+          <p class="hint">Last changed by {{ row().updatedBy }}, {{ row().updatedAt | date: 'd MMM, HH:mm' }}</p>
+        }
+      }
+    </section>
+  </div>
+</dialog>

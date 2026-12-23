@@ -1,8 +1,33 @@
 # Universal AI Workbench UI
 
-Angular 22, standalone components, signals. No state library, no component framework, one
-stylesheet — the spec asks for a clean, simple UI, and eight screens of forms, lists and a
-timeline do not need more than that.
+Angular 22: standalone components, signals, zoneless change detection, lazy-loaded pages. No state
+library and no component framework.
+
+## Where things live
+
+```
+src/app/
+  core/       API client, session, streaming, theme, guards. No UI.
+  shared/ui/  Small reusable pieces (icon, modal, select, tooltip, badge).
+  shared/guides/  The "i" walkthroughs, written as data.
+  layout/     Top bar, side bar, profile menu, theme switch.
+  features/<name>/
+    <name>.page.ts   The route. Loads data and composes components.
+    components/      Presentational pieces: inputs in, outputs out.
+    data/            Static content and pure functions.
+src/styles/   tokens.css (colours, spacing), base.css, refinements.css
+```
+
+To change wording or examples, look in a feature's `data/` folder first. To add a page, add a route
+in `app.routes.ts` and an entry in `layout/navigation.ts`. Colours come from the tokens, never
+hex values in components, so both themes keep working.
+
+## Check
+
+```bash
+npm test
+npm run build
+```
 
 ## Run
 
@@ -22,7 +47,7 @@ Tokens come from the local development issuer, which runs the same authenticatio
 Entra ID deployment uses — only the issuer differs, and the endpoint does not exist outside the
 Development environment.
 
-The sign-in form exposes tenant, user and role because that is the most useful thing this UI can
+Sign-in offers sample accounts, or any tenant, user and role, because that is the most useful thing this UI can
 offer while building:
 
 - Sign in as **acme**, index a document, then sign in as **contoso** and run the same knowledge
@@ -37,9 +62,10 @@ offer while building:
 | Chat | The assistant, plus **which capabilities actually ran** |
 | Knowledge | Grounded answers with citations, including document version |
 | Workflows | Start a run; runs continue after you navigate away |
-| Workflow detail | Step timeline, polled; capability calls once terminal |
+| Workflow detail | Live step timeline from the run journal; capability calls with input and output |
 | Approvals | The exact arguments that will execute, and approve or reject |
 | Capabilities | What this caller may invoke, and how a call is authorised |
+| Usage | Tokens, spend and audit activity, with charts |
 
 ## Two design choices worth knowing
 
@@ -54,10 +80,3 @@ one cannot authorise another.
 
 Neither screen shows model reasoning. The API response contract excludes it, so there is nothing
 here to render.
-
-## What was removed from the scaffold
-
-The Angular CLI adds a vitest/jsdom/canvas test stack that trips a known npm peer-resolution bug
-on this toolchain. It was removed rather than worked around: the behaviour worth testing lives
-behind the API and is covered there, and a browser test runner for six screens of forms would cost
-more than it returns.

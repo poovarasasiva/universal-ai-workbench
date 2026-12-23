@@ -1,0 +1,115 @@
+/* The page fills the viewport; only the panels' own contents scroll. */
+:host {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.layout {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--s4);
+  min-height: 0;
+}
+
+.layout.single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.panel {
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-card);
+}
+
+section.panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.ask {
+  padding: var(--s3);
+  border-bottom: 1px solid var(--border);
+  background: radial-gradient(90% 140% at 0% 0%, var(--accent-subtle), transparent 70%);
+}
+
+.result {
+  flex: 1;
+  min-height: 0;
+  padding: var(--s4);
+  overflow-y: auto;
+}
+
+.result .notice {
+  margin-top: 0;
+}
+
+.tips {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--s3);
+  min-height: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tips li {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+.tips strong,
+.tips li div span {
+  display: block;
+}
+.tips li div span {
+  color: var(--text-subtlest);
+  font-size: 12px;
+}
+
+.glyph {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius);
+  background: var(--accent-subtle);
+  color: var(--accent-text);
+}
+
+.denied {
+  display: flex;
+  gap: var(--s3);
+}
+.denied .glyph {
+  background: var(--warning-surface);
+  color: var(--warning-text);
+}
+.denied p {
+  margin: var(--s1) 0 0;
+  color: var(--text-subtle);
+}
+
+/* Narrow screens stack the panels and let the page scroll. */
+@media (max-width: 900px) {
+  :host {
+    height: auto;
+  }
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+  }
+}

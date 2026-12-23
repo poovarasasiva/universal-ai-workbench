@@ -169,9 +169,20 @@ field it cannot use.
 
 ## ⚙️ Administration
 
-The Capabilities screen shows every registered capability with what it needs and what the tenant
-has decided. Everything there can only **take access away** — see
-[Authorization](./authorization.md).
+The Capabilities screen answers one question per role: what it **can do**, what **needs approval**,
+and what it **cannot do**. Everyone can read it; only `admin.manage` can change it. Everything
+there can only **take access away** — see [Authorization](./authorization.md). Admin is never
+removed from a tool's role list, so an administrator cannot lock themselves out by editing roles.
+
+![Capabilities seen as one role](/img/screens/capabilities.png)
+
+Compare every role side by side:
+
+![The role comparison table](/img/screens/capabilities-compare.png)
+
+Open a tool to turn it off, change its roles, or add a rule:
+
+![The side panel for Cancel order](/img/screens/capabilities-detail.png)
 
 <details>
 <summary><strong>Two deliberate interface decisions</strong></summary>

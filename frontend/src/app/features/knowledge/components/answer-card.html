@@ -1,0 +1,100 @@
+@let grounded = answer();
+
+<article>
+  <header>
+    <strong>Answer</strong>
+
+    @switch (grounded.grounding) {
+      @case ('Cited') {
+        <span class="badge ok"><app-icon name="succeeded" [size]="12" /> cited</span>
+      }
+      @case ('Uncited') {
+        <span class="badge warn"><app-icon name="warning" [size]="12" /> uncited</span>
+      }
+      @default {
+        <span class="badge"><app-icon name="info" [size]="12" /> no matching document</span>
+      }
+    }
+    <span class="time">{{ (grounded.durationMs / 1000).toFixed(1) }}s</span>
+  </header>
+
+  <!-- "Nothing matched" and "matched but not marked" are opposite facts, so they read differently. -->
+  @switch (grounded.grounding) {
+    @case ('Uncited') {
+      <div class="notice warn">
+        <app-icon name="warning" [size]="15" />
+        <div>
+          <strong>This answer does not say which passage supports which claim.</strong>
+          <div>Open the passages below and check it before relying on it.</div>
+        </div>
+      </div>
+    }
+    @case ('NoEvidence') {
+      <div class="notice">
+        <app-icon name="info" [size]="15" />
+        <div>
+          <strong>Nothing in your documents matched this question.</strong>
+          <div>No model was asked. Try rephrasing, or add the document that covers it.</div>
+        </div>
+      </div>
+    }
+  }
+
+  <p class="answer">
+    @for (part of parts(); track $index) {
+      @if (part.ref !== null) {
+        <button
+          type="button"
+          class="plain ref"
+          [attr.aria-label]="'Show source ' + part.ref"
+          (click)="setOpen(part.ref, true)"
+        >
+          {{ part.ref }}
+        </button>
+      } @else {
+        {{ part.text }}
+      }
+    }
+  </p>
+
+  @for (warning of grounded.warnings; track warning) {
+    <div class="notice warn">{{ warning }}</div>
+  }
+
+  @if (grounded.citations.length > 0) {
+    <h3>Sources</h3>
+    <div class="sources">
+      @for (source of grounded.citations; track source.index) {
+        <app-source-row
+          class="rise"
+          [style.--i]="$index"
+          [source]="source"
+          [context]="context()"
+          [open]="opened().has(source.index)"
+          (openChange)="setOpen(source.index, $event)"
+        />
+      }
+    </div>
+  }
+
+  @if (grounded.consulted.length > 0) {
+    <button
+      type="button"
+      class="plain disclosure"
+      [attr.aria-expanded]="showConsulted()"
+      (click)="showConsulted.set(!showConsulted())"
+    >
+      Passages consulted ({{ grounded.consulted.length }})
+      <app-icon name="chevronRight" [size]="15" class="chevron" />
+    </button>
+    <app-collapse [open]="showConsulted()">
+      <div class="sources">
+        @for (source of grounded.consulted; track $index) {
+          <app-source-row [source]="source" [cited]="false" [context]="context()" />
+        }
+      </div>
+    </app-collapse>
+  }
+
+  <footer class="mono" title="Correlation id">{{ grounded.correlationId }}</footer>
+</article>

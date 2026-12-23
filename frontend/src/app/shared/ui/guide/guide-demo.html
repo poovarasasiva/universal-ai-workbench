@@ -1,0 +1,95 @@
+<div class="rail">
+  @for (name of screens; track name) {
+    <span [class.on]="name === screen()"><app-icon [name]="name" [size]="12" /></span>
+  }
+</div>
+
+<div class="screen">
+  <!-- Keyed by title, so every step starts its animations afresh. -->
+  @for (current of [step()]; track current.title) {
+    @for (block of current.blocks; track $index) {
+      <div class="block" [class]="block.kind" [style.--at.ms]="block.at ?? 0">
+        @switch (block.kind) {
+          @case ('input') {
+            <span class="field"><span class="typed" [style.--chars]="block.text.length">{{ block.text }}</span></span>
+            @if (block.send; as send) {
+              <ng-container *ngTemplateOutlet="chip; context: { $implicit: send }" />
+            }
+          }
+          @case ('row') {
+            @for (item of block.items; track item.text) {
+              <ng-container *ngTemplateOutlet="chip; context: { $implicit: item }" />
+            }
+          }
+          @case ('card') {
+            <ng-container *ngTemplateOutlet="chip; context: { $implicit: block.item }" />
+          }
+          @case ('bubble') {
+            <span class="speech" [class.mine]="block.mine">{{ block.text }}</span>
+          }
+          @case ('checks') {
+            @for (label of block.items; track label) {
+              <span class="check" [style.--n]="$index">
+                <i><app-icon name="check" [size]="9" /></i>{{ label }}
+              </span>
+            }
+          }
+          @case ('columns') {
+            @for (column of block.columns; track column.title) {
+              <div class="column" [class]="column.tone ?? ''">
+                <strong>{{ column.title }}</strong>
+                @for (item of column.items; track item.text) {
+                  <ng-container *ngTemplateOutlet="chip; context: { $implicit: item }" />
+                } @empty {
+                  <small>Nothing here</small>
+                }
+              </div>
+            }
+          }
+          @case ('meter') {
+            <span>{{ block.text }}</span>
+            <i class="track"><b [style.width.%]="block.percent"></b></i>
+          }
+          @case ('bars') {
+            @for (value of block.values; track $index) {
+              <i [style.height.%]="value" [style.--n]="$index"></i>
+            }
+          }
+          @case ('panel') {
+            <strong>{{ block.title }}</strong>
+            @for (item of block.items; track item.text) {
+              <ng-container *ngTemplateOutlet="chip; context: { $implicit: item }" />
+            }
+          }
+        }
+      </div>
+    }
+  }
+</div>
+
+@if (cursor(); as at) {
+  <div class="cursor" [style.transform]="'translate(' + at.x + 'px,' + at.y + 'px)'">
+    @for (click of [clicks()]; track click) {
+      @if (click > 0) {
+        <span class="ripple"></span>
+      }
+    }
+    <svg viewBox="0 0 16 16" width="17" height="17">
+      <path d="M2 1l11 6.5-5 1.2-2.6 4.6z" />
+    </svg>
+  </div>
+}
+
+<ng-template #chip let-item>
+  <span class="chip" [class]="item.tone ?? ''" [attr.data-tap]="item.tap">
+    @if (item.icon) {
+      <app-icon [name]="item.icon" [size]="12" />
+    }
+    <span class="label">
+      {{ item.text }}
+      @if (item.sub) {
+        <small>{{ item.sub }}</small>
+      }
+    </span>
+  </span>
+</ng-template>

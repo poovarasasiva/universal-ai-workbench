@@ -1,0 +1,39 @@
+:host { display: block; }
+
+.box {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s2);
+  padding: 8px 8px 8px 18px;
+  border: 1px solid var(--border);
+  border-radius: 26px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-card);
+  transition: border-color var(--fast) var(--ease), box-shadow var(--medium) var(--ease);
+}
+
+.box:focus-within { border-color: var(--border-focus); box-shadow: var(--glow); }
+
+textarea,
+textarea:hover:not(:focus):not(:disabled),
+textarea:focus {
+  flex: 1;
+  min-height: 0;
+  max-height: 180px;
+  padding: 7px 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+  resize: none;
+  field-sizing: content;
+  font-size: 14.5px;
+}
+
+.action {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+}

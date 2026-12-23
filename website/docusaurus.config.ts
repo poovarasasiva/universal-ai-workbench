@@ -92,6 +92,7 @@ const config: Config = {
       },
       items: [
         { type: 'docSidebar', sidebarId: 'docs', position: 'left', label: 'Documentation' },
+        { href: 'pathname:///configuration-guide.html', label: 'Configure & run', position: 'left' },
         {
           href: 'https://github.com/poovarasasiva/universal-ai-workbench',
           label: 'GitHub',

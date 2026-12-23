@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
-import { IconComponent } from '../../core/ui/icon';
+import { IconComponent } from '../../shared/ui/icon';
 import { riskLook } from './risk';
 
 /**

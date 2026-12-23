@@ -1,0 +1,76 @@
+:host { display: block; min-width: 0; padding: var(--s4); background: var(--surface-raised); }
+
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); margin-bottom: var(--s4); }
+h3 { margin: 0; font-size: 13px; }
+h3 span { margin-left: var(--s2); color: var(--text-subtlest); font-size: 11.5px; font-weight: 500; }
+
+.legend { display: flex; flex-wrap: wrap; gap: var(--s4); margin-left: auto; }
+.legend button { display: flex; align-items: center; gap: 6px; color: var(--text-subtle); font-size: 12px; }
+.legend strong { color: var(--text); font-variant-numeric: tabular-nums; }
+.legend .off { opacity: 0.45; text-decoration: line-through; }
+.legend i, .tip i { width: 9px; height: 9px; border-radius: 2px; }
+
+.succeeded { background: var(--accent); }
+.waiting { background: var(--warning-bold); }
+.failed { background: var(--danger-bold); }
+
+/* Axis on the left, plot beside it, time labels under the plot. */
+.chart { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s2); }
+
+.axis, .plot { height: 220px; }
+.axis { position: relative; min-width: 28px; }
+.axis span { position: absolute; right: 0; transform: translateY(50%); }
+.axis, .times { color: var(--text-subtlest); font-size: 10.5px; line-height: 1; font-variant-numeric: tabular-nums; }
+
+.plot { position: relative; }
+.grid { position: absolute; left: 0; right: 0; border-top: 1px solid var(--border-subtle); }
+.grid.base { border-color: var(--border-strong); }
+
+.columns { position: absolute; inset: 0; display: flex; }
+
+/* Reverse order puts "succeeded" on the baseline; the gap separates the segments. */
+.column { position: relative; flex: 1; display: flex; flex-direction: column-reverse; align-items: center; gap: 2px; min-width: 0; }
+.column i { display: block; flex: none; width: 60%; max-width: 18px; min-height: 2px; }
+.column i:last-child { border-radius: 3px 3px 0 0; }
+
+/* The crosshair. */
+.column.on { background: color-mix(in srgb, var(--surface-hover) 60%, transparent); }
+.column.on::after { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; border-left: 1px dashed var(--border-strong); z-index: -1; }
+.column.on { isolation: isolate; }
+
+.times { grid-column: 2; display: flex; height: 16px; margin-top: 6px; }
+.times span { flex: 1; display: flex; justify-content: center; min-width: 0; }
+.times em { font-style: normal; white-space: nowrap; }
+
+.nothing { position: absolute; inset: 40% 0 auto; margin: 0; text-align: center; color: var(--text-subtlest); font-size: 12px; pointer-events: none; }
+
+.tip {
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 170px;
+  margin-left: 14px;
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-overlay);
+  box-shadow: var(--shadow-overlay);
+  font-size: 11.5px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.tip.flip { margin-left: -14px; transform: translateX(-100%); }
+.tip span { display: flex; align-items: center; gap: 6px; color: var(--text-subtle); }
+.tip b { margin-left: auto; padding-left: var(--s3); color: var(--text); font-variant-numeric: tabular-nums; }
+.tip .sum { padding-top: 4px; border-top: 1px solid var(--border-subtle); }
+
+.scroll { height: 242px; overflow: auto; }
+.num { text-align: right; }
+th, td { padding: 5px var(--s2); font-size: 12px; }
+
+/* Stepped down for dark surfaces: the warning token is too light to sit beside the other two. */
+:host-context([data-theme='dark']) .waiting { background: #c98e14; }
+:host-context([data-theme='dark']) .failed { background: #d93f4c; }

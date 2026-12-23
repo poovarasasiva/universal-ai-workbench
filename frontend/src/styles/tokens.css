@@ -1,0 +1,145 @@
+/*
+ * Design tokens. Components use ONLY the semantic names below, never a raw colour,
+ * so both themes stay correct by construction. Theme writes data-theme on <html>.
+ */
+:root {
+  --font-display: 'Segoe UI Variable Display', -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, system-ui, sans-serif;
+  --font-text: 'Segoe UI Variable Text', -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, system-ui, sans-serif;
+  --font-mono: 'Cascadia Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --surface-sunken: #f5f6f9;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-overlay: #ffffff;
+  --surface-hover: #eef0f5;
+  --surface-pressed: #e4e7ef;
+  --surface-selected: #e8efff;
+  --surface-input: #ffffff;
+  --surface-input-focus: #ffffff;
+  --surface-glass: rgba(255, 255, 255, 0.72);
+
+  --text: #0c1222;
+  --text-subtle: #4a5368;
+  --text-subtlest: #717a90;
+  --text-disabled: #a9b0c0;
+  --text-inverse: #ffffff;
+  --text-selected: #1745c4;
+  --link: #2458e6;
+
+  --border: #dfe3ec;
+  --border-subtle: #eaedf3;
+  --border-strong: #c6ccda;
+  --border-focus: #3b6cff;
+
+  --accent: #2f62f5;
+  --accent-hover: #2450d8;
+  --accent-pressed: #1d42b8;
+  --accent-subtle: #e8efff;
+  --accent-text: #2150dc;
+  --accent-2: #00b3d6;
+  --on-accent: #ffffff;
+  --grad: linear-gradient(135deg, #3d7bff 0%, #2f55f0 55%, #1d3fbf 100%);
+  --grad-text: linear-gradient(100deg, #2f62f5, #00a6cc);
+  --glow: 0 0 0 1px rgba(47, 98, 245, 0.22), 0 8px 28px -8px rgba(47, 98, 245, 0.45);
+
+  --success-surface: #e3f8ee;
+  --success-text: #0b6b46;
+  --success-bold: #12a36b;
+  --warning-surface: #fff3da;
+  --warning-text: #8a5200;
+  --warning-bold: #e8930c;
+  --danger-surface: #ffe8e8;
+  --danger-text: #b4232a;
+  --danger-bold: #e5484d;
+  --info-surface: #e8efff;
+  --info-text: #1d42b8;
+  --discovery-surface: #f0eaff;
+  --discovery-text: #5b3fc4;
+
+  --shadow-card: 0 1px 2px rgba(12, 18, 34, 0.06), 0 4px 16px -6px rgba(12, 18, 34, 0.1);
+  --shadow-overlay: 0 24px 64px -16px rgba(12, 18, 34, 0.28), 0 0 0 1px rgba(12, 18, 34, 0.08);
+  --shadow-raised: 0 1px 2px rgba(12, 18, 34, 0.05);
+
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 20px;
+  --s6: 24px;
+  --s8: 32px;
+  --s10: 40px;
+
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-pill: 999px;
+
+  --rail-width: 68px;
+  --nav-width: 236px;
+  --topbar-height: 56px;
+
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --spring: cubic-bezier(0.34, 1.4, 0.5, 1);
+  --fast: 130ms;
+  --medium: 240ms;
+  --slow: 420ms;
+
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --surface-sunken: #07090f;
+  --surface: #0b0e16;
+  --surface-raised: #10141f;
+  --surface-overlay: #141927;
+  --surface-hover: #171d2c;
+  --surface-pressed: #1f2638;
+  --surface-selected: #152550;
+  --surface-input: #0c101a;
+  --surface-input-focus: #0c101a;
+  --surface-glass: rgba(11, 14, 22, 0.72);
+
+  --text: #eef1f8;
+  --text-subtle: #a6aec2;
+  --text-subtlest: #737c93;
+  --text-disabled: #4b5266;
+  --text-inverse: #07090f;
+  --text-selected: #9cbaff;
+  --link: #7aa2ff;
+
+  --border: #222a3c;
+  --border-subtle: #1a2030;
+  --border-strong: #36405a;
+  --border-focus: #5b8bff;
+
+  --accent: #3b6cff;
+  --accent-hover: #5482ff;
+  --accent-pressed: #6c93ff;
+  --accent-subtle: #131f42;
+  --accent-text: #8fb0ff;
+  --accent-2: #2fd3f0;
+  --grad: linear-gradient(135deg, #4c86ff 0%, #3560f5 55%, #2444c8 100%);
+  --grad-text: linear-gradient(100deg, #8fb0ff, #4fe0f7);
+  --glow: 0 0 0 1px rgba(91, 139, 255, 0.35), 0 10px 36px -10px rgba(59, 108, 255, 0.6);
+
+  --success-surface: #0b251b;
+  --success-text: #4ee0a1;
+  --success-bold: #23b97c;
+  --warning-surface: #2a1f07;
+  --warning-text: #f5c14e;
+  --warning-bold: #e0a021;
+  --danger-surface: #2c1016;
+  --danger-text: #ff8b90;
+  --danger-bold: #f0555c;
+  --info-surface: #131f42;
+  --info-text: #9cbaff;
+  --discovery-surface: #1e1640;
+  --discovery-text: #bca8ff;
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 24px -12px rgba(0, 0, 0, 0.7);
+  --shadow-overlay: 0 32px 80px -16px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.07);
+  --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.5);
+
+  color-scheme: dark;
+}

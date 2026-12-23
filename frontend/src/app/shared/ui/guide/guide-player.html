@@ -1,0 +1,41 @@
+<div class="clip">
+  <app-guide-demo [step]="step()" [screen]="guide().screen" />
+
+  <div class="caption">
+    <button
+      type="button"
+      class="secondary small icon-only"
+      (click)="playing.set(!playing())"
+      [attr.aria-label]="playing() ? 'Pause' : 'Play'"
+    >
+      <app-icon [name]="playing() ? 'pause' : 'run'" [size]="13" />
+    </button>
+    <div>
+      <strong>{{ index() + 1 }}. {{ step().title }}</strong>
+      <p>{{ step().caption }}</p>
+    </div>
+  </div>
+
+  <div class="dots" [style.--step.ms]="duration()">
+    @for (item of guide().steps; track item.title) {
+      <button
+        type="button"
+        class="plain dot"
+        [class.on]="$index === index()"
+        [class.playing]="$index === index() && playing()"
+        [attr.aria-label]="'Step ' + ($index + 1) + ': ' + item.title"
+        (click)="go($index)"
+      ></button>
+    }
+  </div>
+</div>
+
+<div class="about">
+  <p class="solves">{{ guide().solves }}</p>
+  <h3>What you can do here</h3>
+  <ul>
+    @for (item of guide().canDo; track item) {
+      <li><app-icon name="check" [size]="14" /> <span>{{ item }}</span></li>
+    }
+  </ul>
+</div>

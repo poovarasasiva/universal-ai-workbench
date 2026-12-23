@@ -1,0 +1,89 @@
+<app-page-header
+  title="Approvals"
+  guide="approvals"
+  subtitle="Risky actions wait here for your yes or no."
+>
+  @if (canDecide()) {
+    <span class="updated">{{ stale() ? 'Could not refresh — showing the last queue' : updated() }}</span>
+    <button class="subtle small icon-only" (click)="refresh()" [disabled]="busy()" aria-label="Refresh" title="Refresh">
+      <app-icon name="refresh" [size]="14" [class.spin]="busy()" />
+    </button>
+  }
+</app-page-header>
+
+@if (!canDecide()) {
+  <!-- The queue itself is not requested: it holds the exact arguments of pending destructive actions. -->
+  <app-approval-explainer />
+} @else {
+  @if (problem(); as failure) {
+    <div class="notice error">
+      <app-icon name="failed" [size]="14" />
+      <div>
+        <strong>{{ failure.title }}</strong>
+        <div>{{ failure.detail }}</div>
+        @if (isRetryable(failure)) {
+          <button class="secondary small retry" (click)="refresh()" [disabled]="busy()">
+            <app-icon name="refresh" [size]="13" [class.spin]="busy()" />
+            Try again
+          </button>
+        }
+      </div>
+    </div>
+  }
+
+  @if (approvals().length === 0 && loaded() && !problem()) {
+    <!-- Only when the queue genuinely loaded empty. -->
+    <app-empty-state
+      icon="approved"
+      title="Nothing awaiting a decision"
+      detail="High-risk actions pause here before they run. When one is waiting, it appears with the exact arguments it would execute."
+    >
+      <a class="go" routerLink="/workflows">
+        <app-icon name="workflows" [size]="14" />
+        Start an order-action run to see one
+      </a>
+    </app-empty-state>
+
+    <div class="how">
+      <div class="rise">
+        <app-icon name="run" [size]="18" />
+        <strong>1. A run asks to act</strong>
+        <p>Ask a workflow to cancel an order.</p>
+      </div>
+      <div class="rise" style="--i: 1">
+        <app-icon name="pending" [size]="18" />
+        <strong>2. It pauses</strong>
+        <p>Nothing has changed yet.</p>
+      </div>
+      <div class="rise" style="--i: 2">
+        <app-icon name="verified" [size]="18" />
+        <strong>3. You decide</strong>
+        <p>Approve, correct or reject it here.</p>
+      </div>
+    </div>
+  } @else if (approvals().length) {
+    <p class="count">
+      {{ approvals().length }}
+      {{ approvals().length === 1 ? 'action is' : 'actions are' }} waiting on you. Nothing has
+      happened yet.
+    </p>
+  }
+
+  <div class="queue">
+    @for (approval of approvals(); track approval.approvalId) {
+      <app-approval-card
+        animate.enter="rise"
+        [approval]="approval"
+        [busy]="deciding() === approval.approvalId"
+        [editing]="editing() === approval.approvalId"
+        [(draft)]="draft"
+        [reason]="reasons[approval.approvalId] ?? ''"
+        (reasonChange)="reasons[approval.approvalId] = $event"
+        (decided)="decide(approval, $event)"
+        (editRequested)="startEditing(approval)"
+        (editCancelled)="editing.set(null)"
+        (editSaved)="saveEdit(approval)"
+      />
+    }
+  </div>
+}

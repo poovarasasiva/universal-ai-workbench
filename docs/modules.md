@@ -104,8 +104,11 @@ Referenced(typeof(HrPolicyModule).Assembly)
 Adding a module takes **one line** in the composition root naming it:
 
 ```csharp
-IWorkbenchModule[] modules = [new HrPolicyModule()];
+// src/UniversalAIWorkbench.Api/Setup/ModuleCatalog.cs
+public static IReadOnlyList<IWorkbenchModule> Available() => [new HrPolicyModule()];
 ```
+
+A listed module can be switched off without a code change: `Modules:hr-policy:Enabled=false`.
 
 That is a deliberate choice over assembly scanning, which would make the platform's surface depend
 on whatever happened to be in the output directory — and the set of things a model can ask for

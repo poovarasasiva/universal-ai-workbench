@@ -22,6 +22,12 @@ their state, so a long run continues from where it was.
 </ol>
 </div>
 
+![Choosing an agent and starting a run](/img/screens/workflows.png)
+
+Runs and their live steps are on the **Runs** tab:
+
+![The runs tab](/img/screens/workflow-runs.png)
+
 ## What a workflow looks like
 
 ```text

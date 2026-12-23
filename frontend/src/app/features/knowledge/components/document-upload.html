@@ -1,0 +1,110 @@
+<div
+  class="dropzone"
+  [class.over]="dragging()"
+  (dragenter)="onDragOver($event)"
+  (dragover)="$event.preventDefault()"
+  (dragleave)="onDragLeave($event)"
+  (drop)="onDrop($event)"
+  (click)="picker.click()"
+  (keydown.enter)="picker.click()"
+  (keydown.space)="$event.preventDefault(); picker.click()"
+  tabindex="0"
+  role="button"
+  aria-label="Upload a document. Drag files here or press Enter to browse."
+>
+  <span class="mark"><app-icon name="upload" [size]="22" /></span>
+  <strong>{{ dragging() ? 'Release to upload' : 'Drop files here or click to browse' }}</strong>
+
+  @if (formats(); as f) {
+    <span class="formats">
+      @for (extension of f.extensions; track extension) {
+        <span class="format">{{ extension }}</span>
+      }
+    </span>
+    <span class="limit">Up to {{ megabytes(f.maxUploadBytes) }} MB each</span>
+  } @else {
+    <span class="limit">Checking what this deployment accepts…</span>
+  }
+
+  <input
+    #picker
+    type="file"
+    multiple
+    [accept]="acceptAttribute()"
+    (change)="onPicked($event)"
+    hidden
+  />
+</div>
+
+@if (formats(); as f) {
+  <p class="note">{{ f.note }}</p>
+}
+
+@if (uploads().length > 0) {
+  <ul class="uploads">
+    @for (upload of uploads(); track upload.id) {
+      <li [class]="upload.stage" animate.enter="rise">
+        <app-file-badge [name]="upload.file.name" />
+
+        <div class="detail">
+          <div class="filename">
+            {{ upload.file.name }}
+            <span class="size">{{ fileSize(upload.file.size) }}</span>
+          </div>
+
+          @switch (upload.stage) {
+            @case ('queued') {
+              <div class="state">Waiting</div>
+            }
+            @case ('uploading') {
+              <div class="bar"><i [style.width.%]="upload.percent"></i></div>
+              <div class="state">Uploading · {{ upload.percent }}%</div>
+            }
+            @case ('processing') {
+              <!-- Indeterminate: the server reports no parse or embedding progress. -->
+              <div class="bar indeterminate"><i></i></div>
+              <div class="state">Extracting text and indexing…</div>
+            }
+            @case ('done') {
+              <div class="state ok">
+                @if (upload.result?.alreadyIndexed) {
+                  Already indexed — identical content, no new version created
+                } @else {
+                  Indexed as version {{ upload.result?.version }} ·
+                  {{ upload.result?.chunkCount }} chunk(s) · {{ upload.result?.extracted }}
+                }
+              </div>
+              @if (upload.result?.warning) {
+                <div class="notice warn">{{ upload.result?.warning }}</div>
+              }
+            }
+            @case ('failed') {
+              <div class="state bad">{{ upload.error }}</div>
+            }
+          }
+        </div>
+
+        <span class="status">
+          @switch (upload.stage) {
+            @case ('done') {
+              <app-icon name="succeeded" [size]="18" />
+            }
+            @case ('failed') {
+              <app-icon name="failed" [size]="18" />
+            }
+            @case ('queued') {
+              <app-icon name="pending" [size]="16" />
+            }
+            @default {
+              <app-icon name="running" class="spin" [size]="16" />
+            }
+          }
+        </span>
+      </li>
+    }
+  </ul>
+
+  @if (!busy()) {
+    <button type="button" class="subtle small" (click)="clear()">Clear list</button>
+  }
+}

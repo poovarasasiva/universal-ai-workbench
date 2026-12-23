@@ -1,0 +1,80 @@
+:host { display: block; }
+
+.panel {
+  max-width: 440px;
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+}
+
+.top { display: flex; align-items: center; gap: var(--s3); }
+.titles { display: flex; flex: 1; flex-direction: column; min-width: 0; line-height: 1.35; }
+
+.verb {
+  font-weight: 640;
+  background: linear-gradient(100deg, var(--text) 35%, var(--accent-2) 50%, var(--text) 65%) 0 0 / 250% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  animation: shimmer 1.9s linear infinite;
+}
+
+.verb.verb-in { animation: rise-in var(--medium) var(--ease), shimmer 1.9s linear infinite; }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(5px); } }
+
+.stage { color: var(--text-subtlest); font-size: 12px; }
+.clock { color: var(--text-subtle); font: 12px var(--font-mono); font-variant-numeric: tabular-nums; }
+
+.bar {
+  height: 2px;
+  margin: var(--s3) 0;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.bar i {
+  display: block;
+  width: 35%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  animation: sweep 1.5s linear infinite;
+}
+
+@keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+
+ol { margin: 0; padding: 0; list-style: none; }
+
+li {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: 3px 0;
+  color: var(--text-subtlest);
+  font-size: 12.5px;
+}
+
+.node {
+  display: grid;
+  place-items: center;
+  flex: none;
+  /* Even sizes all the way in (18 - 2 * 2 - 10 = 2 * 2), so the icon centres on whole pixels. */
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--border);
+  border-radius: 50%;
+}
+
+li.done { color: var(--text-subtle); }
+li.done .node { border-color: var(--success-text); color: var(--success-text); animation: pop var(--medium) var(--spring); }
+li.failed .node { border-color: var(--danger-bold); color: var(--danger-text); }
+li.skipped .node { border-style: dashed; }
+li.active { color: var(--text); font-weight: 600; }
+li.active .node { border-color: var(--border); border-top-color: var(--accent); animation: turn 0.8s linear infinite; }
+
+@keyframes turn { to { transform: rotate(360deg); } }
+@keyframes pop { from { transform: scale(0.4); } }
+
+.hint { margin: var(--s2) 0 0; color: var(--text-subtlest); font-size: 12px; }

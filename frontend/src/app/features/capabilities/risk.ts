@@ -1,5 +1,5 @@
-import { BadgeTone } from '../../core/ui/badge';
-import { IconName } from '../../core/ui/icon';
+import { BadgeTone } from '../../shared/ui/badge';
+import { IconName } from '../../shared/ui/icon';
 
 /** How one risk level should be presented, everywhere it appears. */
 export interface RiskLook {

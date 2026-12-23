@@ -18,6 +18,7 @@ using UniversalAIWorkbench.Application.Rag;
 using UniversalAIWorkbench.Application.Research;
 using UniversalAIWorkbench.Application.Workflows;
 using UniversalAIWorkbench.Infrastructure.Persistence;
+using UniversalAIWorkbench.Infrastructure.Rag;
 
 namespace UniversalAIWorkbench.Infrastructure;
 
@@ -25,6 +26,19 @@ public static class InfrastructureServiceCollectionExtensions
 {
     public static IServiceCollection AddWorkbenchInfrastructure(
         this IServiceCollection services, IConfiguration configuration)
+    {
+        // Order matters: capabilities are listed in the order they are registered.
+        services.AddPersistence(configuration);
+        services.AddBusinessCapabilities();
+        services.AddKnowledge(configuration);
+        services.AddResearchAndExecution(configuration);
+        services.AddPlatformServices();
+
+        return services;
+    }
+
+    /// <summary>PostgreSQL: the DbContext, its factory and the connection string.</summary>
+    private static void AddPersistence(this IServiceCollection services, IConfiguration configuration)
     {
         // Normalised, so a managed provider's postgres:// URI works as given. See ConnectionStrings.
         var connectionString = ConnectionStrings.Postgres(
@@ -45,7 +59,11 @@ public static class InfrastructureServiceCollectionExtensions
         // writes, which have to survive a rolled-back transaction.
         services.AddDbContextFactory<WorkbenchDbContext>(options => options
             .UseNpgsql(connectionString), lifetime: ServiceLifetime.Scoped);
+    }
 
+    /// <summary>Orders, customers, incidents, approvals: the business tools and their stores.</summary>
+    private static void AddBusinessCapabilities(this IServiceCollection services)
+    {
         services.AddScoped<IOrderReadStore, OrderReadStore>();
         services.AddScoped<ICustomerReadStore, CustomerReadStore>();
         services.AddScoped<IAuditSink, DatabaseAuditSink>();
@@ -67,28 +85,15 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IApprovalService>(sp => sp.GetRequiredService<Approvals.ApprovalStore>());
         services.AddScoped<IIncidentReadStore, IncidentReadStore>();
         services.AddScoped<IWorkflowStateStore, WorkflowStateStore>();
+    }
 
+    /// <summary>RAG: vector store, document parsers and document storage.</summary>
+    private static void AddKnowledge(this IServiceCollection services, IConfiguration configuration)
+    {
         // Shared by every Azure adapter so they hold one token cache between them.
         services.AddSingleton<Cloud.AzureCredentialFactory>();
 
-        // ---- RAG ----
-        //
-        // The vector store is chosen here, once, from configuration. Nothing downstream asks which
-        // one it got: the Retriever, the ingestion pipeline and every workflow see IVectorStore
-        // and could not tell the difference if they tried.
-        var vectorStore = ReadProvider(
-            configuration, $"{RagOptions.SectionName}:VectorStore", VectorStoreProvider.Qdrant);
-
-        if (vectorStore == VectorStoreProvider.AzureAISearch)
-        {
-            services.AddSingleton<IVectorStore, Rag.AzureAISearchVectorStore>();
-        }
-        else
-        {
-            var qdrantUri = new Uri(configuration.GetConnectionString("Qdrant") ?? "http://localhost:6334");
-            services.AddSingleton(_ => new Qdrant.Client.QdrantClient(qdrantUri.Host, qdrantUri.Port, https: qdrantUri.Scheme == "https"));
-            services.AddSingleton<IVectorStore, Rag.QdrantVectorStore>();
-        }
+        services.AddWorkbenchVectorStore(configuration);
         services.AddScoped<IDocumentStore, DocumentStore>();
         services.AddScoped<Retriever>();
         services.AddScoped<IngestionService>();
@@ -100,7 +105,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<IDocumentParser, Documents.PdfParser>();
         services.AddSingleton<IDocumentParser, Documents.DocxParser>();
         services.AddSingleton<DocumentParserRegistry>();
-        var documentStorage = ReadProvider(
+        var documentStorage = ProviderSetting.Read(
             configuration, "Documents:Storage", DocumentStorageProvider.LocalDisk);
 
         if (documentStorage == DocumentStorageProvider.AzureBlobStorage)
@@ -111,7 +116,11 @@ public static class InfrastructureServiceCollectionExtensions
         {
             services.AddSingleton<Application.Storage.IDocumentStorage, Documents.LocalFileStorage>();
         }
+    }
 
+    /// <summary>Web search, page fetching and sandboxed code.</summary>
+    private static void AddResearchAndExecution(this IServiceCollection services, IConfiguration configuration)
+    {
         // ---- Deep research ----
         //
         // The outbound policy is built once from configuration. A singleton rather than something
@@ -153,7 +162,11 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<ICapability, WebSearchCapability>();
         services.AddScoped<ICapability, FetchPageCapability>();
         services.AddScoped<ICapability, RunCodeCapability>();
+    }
 
+    /// <summary>Quotas, policy, memory, notifications, tracing and the capability pipeline.</summary>
+    private static void AddPlatformServices(this IServiceCollection services)
+    {
         // Quotas. Scoped because they reach the database; the pipeline resolves them per call
         // through a scope factory, since it is itself a singleton.
         services.AddScoped<ITokenQuotaStore, TokenQuotaStore>();
@@ -233,42 +246,5 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CapabilityRegistry>();
         services.AddScoped<CapabilityAuthorizer>();
         services.AddScoped<CapabilityInvoker>();
-
-        return services;
-    }
-
-    /// <summary>
-    /// Reads a provider choice, failing at startup when the name is not one of the options.
-    ///
-    /// Fails rather than falling back, which is the opposite of what Research:Provider does, and
-    /// deliberately so. An unrecognised search provider means no web search, which is a visible
-    /// absence. An unrecognised vector store would mean silently using an empty local one - and
-    /// what an operator sees then is retrieval that finds nothing, which reads as poor RAG rather
-    /// than as a typo in a settings file.
-    ///
-    /// The default binder already throws here. This exists for the message: it names the key, the
-    /// value, and the options, because an error that does not say what was allowed sends someone
-    /// to the source to find out.
-    /// </summary>
-    private static TProvider ReadProvider<TProvider>(
-        IConfiguration configuration, string key, TProvider fallback)
-        where TProvider : struct, Enum
-    {
-        var raw = configuration[key];
-
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return fallback;
-        }
-
-        if (Enum.TryParse<TProvider>(raw, ignoreCase: true, out var parsed)
-            && Enum.IsDefined(parsed))
-        {
-            return parsed;
-        }
-
-        throw new InvalidOperationException(
-            $"'{raw}' is not a valid value for {key}. Valid values are: "
-            + string.Join(", ", Enum.GetNames<TProvider>()) + ".");
     }
 }

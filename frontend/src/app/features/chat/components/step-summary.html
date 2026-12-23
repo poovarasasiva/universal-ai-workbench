@@ -1,0 +1,67 @@
+<div class="answer-meta">
+  @if (model(); as name) {
+    <span class="chip" title="Model used"><app-icon name="model" [size]="12" /> {{ name }}</span>
+  }
+  @for (tool of tools(); track $index) {
+    <span class="chip tool" title="Tool used"><app-icon name="capability" [size]="12" /> {{ tool.name }}</span>
+  } @empty {
+    <span class="chip">No tools</span>
+  }
+  <span class="chip" title="Time taken"><app-icon name="pending" [size]="12" /> {{ worked() }}</span>
+
+  <button type="button" class="plain head" [attr.aria-expanded]="open()" (click)="open.set(!open())">
+    <span>{{ steps().length }} {{ steps().length === 1 ? 'step' : 'steps' }} · Details</span>
+    <app-icon name="chevronRight" [size]="13" class="chevron" />
+  </button>
+  @if (unverified()) {
+    <span class="unverified"><app-icon name="warning" [size]="12" /> Not looked up</span>
+  }
+</div>
+
+@if (open()) {
+  <div class="detail" animate.enter="opening" animate.leave="closing">
+    @if (unverified()) {
+      <div class="notice warn">
+        <app-icon name="warning" [size]="14" />
+        <span>
+          Nothing was looked up. This answer came from the model itself rather than from your data
+          — treat any specific fact in it as unverified.
+        </span>
+      </div>
+    }
+
+    @if (calls().length > 0) {
+      <div class="calls">
+        @for (call of calls(); track $index) {
+          <app-tool-card [name]="call.name" [status]="call.status" [purpose]="call.purpose" [trace]="call.trace" />
+        }
+      </div>
+      @if (trace.isLoading()) {
+        <p class="foot">Loading input and output…</p>
+      } @else if (trace.hasValue() && trace.value()!.unavailable) {
+        <p class="foot">{{ trace.value()!.unavailable }}</p>
+      }
+    }
+
+    <ol>
+      @for (step of steps(); track step.id) {
+        <li [class]="step.tone" [style.--i]="$index">
+          <span class="node"><app-icon [name]="step.icon" [size]="13" /></span>
+          <span class="copy">
+            <span class="title">{{ step.title }}</span>
+            @if (step.detail) {
+              <span class="sub">{{ step.detail }}</span>
+            }
+          </span>
+          @if (step.note) {
+            <span class="note">{{ step.note }}</span>
+          }
+          @if (step.durationMs !== null) {
+            <span class="time">{{ seconds(step.durationMs) }}</span>
+          }
+        </li>
+      }
+    </ol>
+
+  </div>
+}

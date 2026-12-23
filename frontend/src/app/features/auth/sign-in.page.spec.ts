@@ -30,52 +30,54 @@ describe('SignInPage', () => {
 
   const element = (fixture: ReturnType<typeof render>) => fixture.nativeElement as HTMLElement;
 
-  it('offers every role the issuer will mint', () => {
-    const roles = element(render()).querySelectorAll('button.role');
-
-    expect(roles).toHaveLength(5);
-  });
-
-  it('shows all roles at once rather than hiding them behind a select', () => {
-    // The point of this screen during development is comparing what roles can do - signing in as
-    // Analyst, being refused, then signing in again as Admin.
-    const rendered = element(render()).textContent ?? '';
-
-    expect(rendered).toContain('May request a high-risk action');
-    expect(rendered).toContain('May approve one');
-  });
-
-  it('marks exactly one role as chosen', () => {
-    const picked = element(render()).querySelectorAll('button.role.picked');
-
-    expect(picked).toHaveLength(1);
-    expect(picked[0].getAttribute('aria-checked')).toBe('true');
-  });
-
-  it('changes the selection when another role is clicked', () => {
-    const fixture = render();
-    const roles = element(fixture).querySelectorAll('button.role');
-
-    (roles[0] as HTMLButtonElement).click();
+  const click = (fixture: ReturnType<typeof render>, selector: string, index = 0) => {
+    (element(fixture).querySelectorAll(selector)[index] as HTMLElement).click();
     fixture.detectChanges();
+  };
 
-    const picked = element(fixture).querySelectorAll('button.role.picked');
+  /** "Use another account" is the last row of the picker. */
+  const customForm = () => {
+    const fixture = render();
+    click(fixture, 'button.another');
+    return fixture;
+  };
 
-    expect(picked).toHaveLength(1);
-    expect(picked[0].textContent).toContain('Viewer');
+  it('offers ready-made accounts with their role and tenant', () => {
+    const rows = element(render()).querySelectorAll('button.account:not(.another)');
+
+    expect(rows).toHaveLength(5);
+    expect(rows[0].textContent).toContain('Admin');
+    expect(rows[0].textContent).toContain('acme');
   });
 
-  it('signs in with the values on the form', async () => {
+  it('signs in with one click on an account', async () => {
     const fixture = render();
-
-    (element(fixture).querySelector('button.submit') as HTMLButtonElement).click();
+    click(fixture, 'button.account');
     await fixture.whenStable();
 
     expect(signIn).toHaveBeenCalledWith('acme', 'alice', ['Admin']);
   });
 
+  it('offers every role the issuer will mint', () => {
+    const fixture = customForm();
+    click(fixture, 'app-select .trigger');
+
+    expect(element(fixture).querySelectorAll('li[role="option"]')).toHaveLength(5);
+    expect(element(fixture).textContent).toContain('May request a high-risk action');
+  });
+
+  it('signs in with the values on the form', async () => {
+    const fixture = customForm();
+    click(fixture, 'app-select .trigger');
+    click(fixture, 'li[role="option"]', 0);
+    click(fixture, 'button.submit');
+    await fixture.whenStable();
+
+    expect(signIn).toHaveBeenCalledWith('acme', 'alice', ['Viewer']);
+  });
+
   it('refuses to submit an empty tenant', () => {
-    const fixture = render();
+    const fixture = customForm();
     const input = element(fixture).querySelector('#tenant') as HTMLInputElement;
 
     input.value = '';
@@ -92,7 +94,7 @@ describe('SignInPage', () => {
     // reporting a status code the reader has to interpret.
     signIn.mockRejectedValue(new Error('connection refused'));
 
-    const fixture = render();
+    const fixture = customForm();
     (element(fixture).querySelector('button.submit') as HTMLButtonElement).click();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -105,7 +107,7 @@ describe('SignInPage', () => {
     // A sign-in screen stuck on "Signing in..." after an error is a dead end that needs a reload.
     signIn.mockRejectedValue(new Error('nope'));
 
-    const fixture = render();
+    const fixture = customForm();
     (element(fixture).querySelector('button.submit') as HTMLButtonElement).click();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -120,7 +122,7 @@ describe('SignInPage', () => {
     const router = TestBed.inject(Router);
     const navigate = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
 
-    const fixture = render();
+    const fixture = customForm();
     (element(fixture).querySelector('button.submit') as HTMLButtonElement).click();
     await fixture.whenStable();
 

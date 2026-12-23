@@ -1,0 +1,7 @@
+:host { display: flex; gap: var(--s3); }
+app-brand-mark { margin-top: 1px; }
+.body { flex: 1; min-width: 0; padding-top: 3px; }
+.notice { margin: 0 0 var(--s2); }
+app-streaming-text + .notice { margin-top: var(--s2); }
+.code { margin-top: var(--s1); opacity: 0.8; }
+app-progress-panel { margin-bottom: var(--s3); }
